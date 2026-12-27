@@ -43,6 +43,8 @@ inline void EncodeManifestRows(const std::vector<ManifestRow>& rows, std::string
   EncodeManifestRows(rows.data(), rows.size(), out);
 }
 
+bool LinkTargetStaysInRoot(std::string_view link_path, std::string_view target);
+
 bool DecodeManifestRows(std::string_view bytes, std::vector<ManifestRow>& rows, bool* path_outside_root = nullptr);
 
 void DiffManifests(const std::vector<ManifestRow>& before, const std::vector<ManifestRow>& after,

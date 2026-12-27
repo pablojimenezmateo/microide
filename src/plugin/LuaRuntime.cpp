@@ -53,6 +53,8 @@ std::unique_ptr<LuaRuntime> LuaRuntime::Create(std::string* error_message) {
   lua_pop(runtime->state_, 1);
   luaL_requiref(runtime->state_, LUA_UTF8LIBNAME, luaopen_utf8, 1);
   lua_pop(runtime->state_, 1);
+  lua_pushboolean(runtime->state_, 1);
+  lua_setfield(runtime->state_, LUA_REGISTRYINDEX, "LUA_NOENV");
   luaL_requiref(runtime->state_, LUA_LOADLIBNAME, luaopen_package, 1);
   lua_pop(runtime->state_, 1);
 

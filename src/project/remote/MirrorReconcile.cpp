@@ -70,7 +70,7 @@ Reconciled Put(MirrorStore::Entry entry, std::optional<Reconciled::HostChanged> 
 
 }
 
-ListingDiff AgainstListing(const MirrorStore& store, const std::vector<ManifestRow>& rows, std::uint64_t manifest_id) {
+ListingDiff AgainstListing(const MirrorStore& store, const std::vector<ManifestRow>& rows) {
   ListingDiff diff;
   auto listed = rows.cbegin();
   for (const auto& [path, entry] : store.entries()) {
@@ -81,8 +81,8 @@ ListingDiff AgainstListing(const MirrorStore& store, const std::vector<ManifestR
       ++listed;
     }
     if (listed == rows.cend() || listed->path != path) {
-      const bool pushed_before = entry.pushed_manifest != 0 && manifest_id > entry.pushed_manifest;
-      diff.unlisted.push_back({.path = path, .host_held = pushed_before ? HostHeld::ThePushToo : HostHeld::AsListed});
+      diff.unlisted.push_back(
+          {.path = path, .host_held = entry.pushed_manifest != 0 ? HostHeld::ThePushToo : HostHeld::AsListed});
     }
   }
   return diff;
@@ -214,31 +214,33 @@ Reconciled ReconcileUnlisted(const ReconcileInputs& inputs, const std::string& p
   return Put(std::move(entry), std::move(host_change));
 }
 
-RemovedByBase RemovedFromHost(const MirrorStore& store, const std::vector<ManifestRow>& rows,
-                              const std::vector<std::string>* deleted) {
-  RemovedByBase gone;
-  const auto consider = [&](const std::string& path) {
-    const MirrorStore::Entry* entry = store.Find(path);
-    if (entry != nullptr && entry->base.has_value() &&
-        ((entry->has_remote && entry->remote.kind == ManifestEntryKind::File) || entry->local_only)) {
-      gone[*entry->base].push_back(path);
-    }
-  };
-  if (deleted != nullptr) {
-    for (const std::string& path : *deleted) {
-      consider(path);
-    }
-    return gone;
+namespace {
+
+void NoteRemoved(const MirrorStore& store, const std::string& path, RemovedByBase& gone) {
+  const MirrorStore::Entry* entry = store.Find(path);
+  if (entry != nullptr && entry->base.has_value() &&
+      ((entry->has_remote && entry->remote.kind == ManifestEntryKind::File) || entry->local_only)) {
+    gone[*entry->base].push_back(path);
   }
-  auto listed = rows.cbegin();
-  for (const auto& [path, entry] : store.entries()) {
-    (void)entry;
-    while (listed != rows.cend() && listed->path < path) {
-      ++listed;
+}
+
+}
+
+RemovedByBase RemovedInListing(const MirrorStore& store, const std::vector<ManifestRow>& rows,
+                               const std::set<std::string>& held_unlisted) {
+  RemovedByBase gone;
+  for (const Unlisted& unlisted : AgainstListing(store, rows).unlisted) {
+    if (!held_unlisted.contains(unlisted.path)) {
+      NoteRemoved(store, unlisted.path, gone);
     }
-    if (listed == rows.cend() || listed->path != path) {
-      consider(path);
-    }
+  }
+  return gone;
+}
+
+RemovedByBase RemovedInDelta(const MirrorStore& store, const std::vector<std::string>& deleted) {
+  RemovedByBase gone;
+  for (const std::string& path : deleted) {
+    NoteRemoved(store, path, gone);
   }
   return gone;
 }

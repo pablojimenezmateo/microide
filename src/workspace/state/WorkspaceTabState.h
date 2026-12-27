@@ -247,6 +247,13 @@ inline bool IsTheSameConflictWithItsMergeHead(const MergeIndexConflict& expected
   return expected.conflicted && current.conflicted && expected.kind == current.kind && expected.merge_head.empty();
 }
 
+struct MergeUnresolvedPrompt {
+  std::uint64_t result_revision = 0;
+  std::size_t unresolved = 0;
+
+  bool operator==(const MergeUnresolvedPrompt&) const = default;
+};
+
 struct MergeTabState {
   editor::AsyncBufferWork pending_format_save;
   std::optional<StartedSave> save_writing;
@@ -260,6 +267,7 @@ struct MergeTabState {
   std::string current_label;
   std::string base_label;
   compare::MergeFileConflictMetadata file_conflict;
+  compare::MergeSidesPresent sides_present;
   std::size_t remaining_conflicted_files = 0;
   bool follows_index = false;
   std::optional<MergeIndexConflict> expected_index;
@@ -270,7 +278,7 @@ struct MergeTabState {
   bool external_result_stale = false;
   bool allow_conflict_marker_override = false;
   bool marker_override_prompt_pending = false;
-  bool unresolved_override_prompt_pending = false;
+  std::optional<MergeUnresolvedPrompt> unresolved_override_prompt;
   std::string status_message;
   editor::TextViewport::LineEnding result_line_ending = editor::TextViewport::LineEnding::LF;
   compare::MergeModel model;
@@ -281,12 +289,10 @@ struct MergeTabState {
   std::optional<std::string> persisted_output_baseline;
   std::vector<MergeTrackedConflict> conflicts;
   mutable std::vector<MergeTrackedConflict> visual_conflicts;
-  mutable std::uint64_t visual_conflicts_key = 0;
-  mutable bool visual_conflicts_valid = false;
   mutable const void* marker_scan_document = nullptr;
   mutable std::uint64_t marker_scan_revision = 0;
   mutable bool marker_scan_valid = false;
-  mutable bool marker_scan_complete = false;
+  mutable bool marker_scan_found_marker = false;
   std::optional<MergeHoverState> hover_state;
   std::size_t selected_hunk = 0;
   int scroll_row = 0;

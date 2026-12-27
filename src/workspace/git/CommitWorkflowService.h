@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -11,6 +12,7 @@
 #include "platform/ProcessLauncher.h"
 #include "project/CommitWorkflowTypes.h"
 #include "project/ProjectBackgroundExecutor.h"
+#include "project/ProjectLocality.h"
 #include "util/MainThreadMailbox.h"
 #include "workspace/git/CommitWorkflowPersistence.h"
 #include "workspace/git/CommitWorkflowState.h"
@@ -23,7 +25,7 @@ class GitRepositoryService;
 class CommitWorkflowService {
  public:
   struct Callbacks {
-    std::function<const platform::ProcessLauncher*()> project_launcher;
+    std::function<std::shared_ptr<const platform::ProcessLauncher>()> project_launcher;
     std::function<void()> request_git_refresh;
     std::function<void(std::string_view channel_id, std::string_view label, std::string line)>
         append_output;
@@ -56,14 +58,16 @@ class CommitWorkflowService {
 
   void Open(CommitWorkflowState& state);
   void Close(CommitWorkflowState& state);
-  void RefreshDerivedState(CommitWorkflowState& state, bool run_blocking_conflict_scan = false);
+  void RefreshDerivedState(CommitWorkflowState& state, bool run_blocking_conflict_scan = false,
+                           project::CommitOperationKind operation = project::CommitOperationKind::Create);
 
-  const platform::ProcessLauncher& ProjectLauncher() const;
+  std::shared_ptr<const platform::ProcessLauncher> ProjectLauncher() const;
   void OnDraftEdited(CommitWorkflowState& state);
   bool RequestCommit(CommitWorkflowState& state, project::CommitOperationKind operation);
   bool ConfirmPendingOperation(CommitWorkflowState& state);
   void CancelPendingConfirmation(CommitWorkflowState& state);
-  bool CanExecuteCommit(const CommitWorkflowState& state) const;
+  bool CanExecuteCommit(const CommitWorkflowState& state,
+                        project::CommitOperationKind operation = project::CommitOperationKind::Create) const;
   void RestorePersistedDraft(CommitWorkflowState& state,
                              const PersistedCommitDraftState& persisted);
 
@@ -83,6 +87,7 @@ class CommitWorkflowService {
   };
   void PublishResult(CommitWorkflowState& state, const std::filesystem::path& project_root,
                      const CommittedText& committed, const project::CommitOperationResult& result);
+  bool TakeRunningOperation(std::uint64_t generation);
   void FinishCommittedDraft(CommitWorkflowState& state, const CommittedText& committed);
   project::CommitDraftContext CurrentDraftContext() const;
 

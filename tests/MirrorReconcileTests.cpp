@@ -220,7 +220,7 @@ void TestAFileGoneAndTheSameBytesAddedIsARename() {
                                            row("other.md", "three\n"), row("stays.md", "two\n")};
   using project::remote::HostRename;
   using project::remote::RemovedByBase;
-  const RemovedByBase gone = project::remote::RemovedFromHost(mirror.store, listed, nullptr);
+  const RemovedByBase gone = project::remote::RemovedInListing(mirror.store, listed, {});
   Expect(gone.size() == 2 && gone.at(util::HashContent("one\n")) == std::vector<std::string>{"old.md"} &&
              gone.at(util::HashContent("twin\n")).size() == 2,
          "what a full listing no longer names is gone, by the bytes this side last agreed on");
@@ -229,7 +229,7 @@ void TestAFileGoneAndTheSameBytesAddedIsARename() {
          "one file gone and one added with its bytes is a rename; two candidates are not");
 
   const std::vector<std::string> deleted = {"old.md", "never-held.md"};
-  const RemovedByBase from_delta = project::remote::RemovedFromHost(mirror.store, {}, &deleted);
+  const RemovedByBase from_delta = project::remote::RemovedInDelta(mirror.store, deleted);
   Expect(from_delta.size() == 1 && from_delta.contains(util::HashContent("one\n")),
          "a delta names what is gone itself");
   mirror.store.Put("new.md", mirror.Agreed("new.md", "one\n"));
@@ -313,13 +313,13 @@ void TestAListingNamesWhatItAnswersAndWhatItNoLongerLists() {
   pushed_at("e-pushed-listed.md", 5);
   const std::vector<ManifestRow> rows = {ManifestRow{.path = "a-listed.md"}, ManifestRow{.path = "e-pushed-listed.md"},
                                          ManifestRow{.path = "f-new.md"}};
-  const project::remote::ListingDiff diff = project::remote::AgainstListing(mirror.store, rows, 7);
+  const project::remote::ListingDiff diff = project::remote::AgainstListing(mirror.store, rows);
   Expect(diff.acknowledged == std::vector<std::string>({"c-pushed-before.md", "d-pushed-at.md", "e-pushed-listed.md"}),
          "a full listing answers every push that waited for one");
   Expect(diff.unlisted == std::vector<Unlisted>({{"b-gone.md", HostHeld::AsListed},
                                                  {"c-pushed-before.md", HostHeld::ThePushToo},
-                                                 {"d-pushed-at.md", HostHeld::AsListed}}),
-         "what it does not name is gone; the host held a push only if the listing is newer than it");
+                                                 {"d-pushed-at.md", HostHeld::ThePushToo}}),
+         "what it does not name is gone, and the host held every push it answered before the listing was asked for");
 
   const std::vector<std::string> deleted = {"b-gone.md", "c-pushed-before.md", "d-pushed-at.md", "never-held.md"};
   Expect(project::remote::UnlistedByDelta(mirror.store, deleted, 7) ==

@@ -30,6 +30,10 @@ A save in a remote project SHALL write the mirror first and return, then push th
 - **WHEN** the user edits a clean file and saves
 - **THEN** the tab is clean at once and the host file holds the bytes within two round trips
 
+#### Scenario: Save a new file the host ignores
+- **WHEN** the user makes a file the host's `.gitignore` matches, and the project later reconnects
+- **THEN** the host holds the file and the mirror keeps its copy, though no listing of the content set names it
+
 #### Scenario: Save while disconnected
 - **WHEN** the user runs `remote-disconnect`, edits a file and saves, then `remote-reconnect`
 - **THEN** the save succeeds locally with the tab clean, and the host file holds the bytes within two round trips of the reconnect

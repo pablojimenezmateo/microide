@@ -5,6 +5,7 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -32,6 +33,7 @@ class TerminalTable {
     std::size_t credit_bytes = 256 * 1024;
     std::size_t prefetch_lines = 500;
     std::size_t max_terminals = 64;
+    std::size_t max_pending_requests = 16;
     std::chrono::milliseconds frame_interval{16};
     std::chrono::milliseconds congested_interval{33};
     std::chrono::milliseconds echo_timeout{50};
@@ -123,9 +125,11 @@ class TerminalTable {
     bool bell = false;
     std::optional<std::string> clipboard;
     std::optional<terminal::TerminalHostNotification> notification;
-    std::optional<std::string> open_url;
-    std::optional<terminal::TerminalHostEdit> edit;
-    bool signal_pending() const { return bell || clipboard || notification || open_url || edit; }
+    std::deque<std::string> open_urls;
+    std::deque<terminal::TerminalHostEdit> edits;
+    bool signal_pending() const {
+      return bell || clipboard || notification || !open_urls.empty() || !edits.empty();
+    }
   };
 
   struct Terminal {
@@ -138,6 +142,7 @@ class TerminalTable {
     std::atomic<std::uint64_t> output_generation{1};
 
     Client* FindClient(std::uint64_t connection);
+    Client* LastTypedIn();
   };
 
   void ApplySharedSizeLocked(Terminal& terminal);

@@ -15,6 +15,7 @@
 #include "render/Theme.h"
 #include "util/StaticText.h"
 #include "util/StringUtil.h"
+#include "workspace/UiMetrics.h"
 
 namespace microide::workspace {
 
@@ -89,7 +90,7 @@ struct CardPaint {
     const float lines = static_cast<float>(1 + std::count(text.begin(), text.end(), '\n'));
     float y = card.y + std::floor(std::max(0.0f, card.h - line_height * lines) * 0.5f);
     util::ForEachLine(text, [&](std::string_view line) {
-      Text(card.x + 8.0f, y, theme.text_primary, line);
+      Text(card.x + ui::kGapM, y, theme.text_primary, line);
       y += line_height;
     });
   }

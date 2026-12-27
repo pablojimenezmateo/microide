@@ -135,13 +135,13 @@ project are readable/writable.
   off-the-UI-thread, not detached: the worker blocks on the child and dispatches the callback inline
   when it exits. (The earlier event-loop-wake async-process subsystem was removed.)
 - Contributed language servers cause the host to launch the argv they declare on demand.
-- Contributed formatters (`ctx.formatters.add(...)`) and tasks (`ctx.tasks.add(...)`) likewise
+- Contributed formatters (`ctx.formatters.add(...)`) and debug adapters (`ctx.debug.add(...)`) likewise
   declare an argv that the host runs.
 
 Process execution is **default-deny**. A plugin must declare `capabilities.process.exec = true`
 before `ctx.process.run` / `run_async` will spawn anything, and may further restrict `argv[0]` with
 `capabilities.process.allow`. The same gate applies to spawnable contributions (language servers,
-formatters, tasks): a plugin that declares one without `process.exec` is rejected at load with a
+formatters, debug adapters): a plugin that declares one without `process.exec` is rejected at load with a
 clear error. A refused `process.run` raises a Lua error and records a diagnostic naming the missing
 capability. The process `cwd` is also contained to the project/data roots.
 
@@ -170,7 +170,7 @@ that needs to read or write outside the project — e.g. a package cache under `
 - `ctx.commands.add(name, fn)` — register a plugin command callable from the command prompt
 - `ctx.sidebar.add({...})` — host-rendered sidebar provider
 - `ctx.completion.add(...)`, `ctx.code_actions.add(...)`, `ctx.save_participants.add(...)`,
-  `ctx.tests.add(...)`, `ctx.scm.add(...)`, `ctx.annotations.add(...)`,
+  `ctx.tests.add(...)`,
   `ctx.keybindings.add(...)`, `ctx.settings.declare(...)`, `ctx.menus.add(...)`,
   `ctx.status.add(...)` / `ctx.status.update(...)`
 - Language contract contributions: `ctx.brackets.add(...)`, `ctx.comments.add(...)`,

@@ -203,9 +203,9 @@ EditorViewMetrics EditorViewRenderer::ComputeMetrics(const render::TextRenderer&
   metrics.gutter_width = ComputeGutterWidth(text_renderer, viewport.line_count(), show_line_numbers);
   metrics.text_x = rect.x + metrics.gutter_width + 12.0f;
   metrics.line_height = text_renderer.LineHeight();
-  metrics.sticky_band_top_y = rect.y + 8.0f;
+  metrics.sticky_band_top_y = rect.y + kEditorTextTopInset;
   const int max_total_rows =
-      std::max(1, static_cast<int>(std::floor((rect.h - 12.0f) / metrics.line_height)));
+      std::max(1, static_cast<int>(std::floor((rect.h - kEditorVerticalReserve) / metrics.line_height)));
   const std::size_t sticky_budget = static_cast<std::size_t>(std::max(0, max_total_rows - 1));
   const std::size_t sticky_clamped = std::min(sticky_scroll_rows, sticky_budget);
   metrics.sticky_scroll_rows = sticky_clamped;
@@ -689,11 +689,11 @@ void EditorViewRenderer::RunRows(SDL_Renderer* renderer, const RowsArgs& args,
         metrics.text_x + static_cast<float>(row_meta.indent) * char_width_px;
     std::span<const InlineTextDecoration> row_inline_texts;
     InlayRowDisplacement row_inlay;
-    if (plugin_decorations != nullptr && !soft_wrap) {
+    if (plugin_decorations != nullptr) {
       row_inline_texts =
           plugin_decorations->InlineTextsForLine(static_cast<std::uint32_t>(line_index));
-      BuildInlayRowSpans(row_inline_texts, &row_layout, nullptr, row_visual_origin,
-                         row_meta.visual_end, text_renderer, char_width_px, inlay_span_scratch_);
+      BuildShownRowInlaySpans(viewport, visual_row_index, row_inline_texts, text_renderer, char_width_px,
+                              inlay_span_scratch_);
       row_inlay = InlayRowDisplacement(inlay_span_scratch_);
     }
     const auto inlay_shift_px = [&](std::size_t absolute_visual) -> float {
@@ -1064,30 +1064,27 @@ void EditorViewRenderer::RunRows(SDL_Renderer* renderer, const RowsArgs& args,
     }
 
     if (plugin_decorations != nullptr && viewport.RowShowsTheEndOfItsLine(line_index, row_meta.visual_end)) {
-      const std::span<const InlineTextDecoration> inline_texts =
-          soft_wrap ? plugin_decorations->InlineTextsForLine(static_cast<std::uint32_t>(line_index))
-                    : row_inline_texts;
       const std::span<const CodeLensDecoration> code_lenses =
           (view_model != nullptr && view_model->code_lens_above)
               ? std::span<const CodeLensDecoration>{}
               : plugin_decorations->CodeLensesForLine(static_cast<std::uint32_t>(line_index));
-      if (!inline_texts.empty() || !code_lenses.empty()) {
+      if (!row_inline_texts.empty() || !code_lenses.empty()) {
         const std::size_t full_line_visual_columns =
             soft_wrap ? viewport.LogicalLineVisualWidth(line_index) : row_layout.visual_columns;
-        BuildEolDecorationSegments(text_renderer, inline_texts, code_lenses,
+        BuildEolDecorationSegments(text_renderer, row_inline_texts, code_lenses,
                                    EolDecorationRow{.text_x = row_text_x,
                                                     .line_cells = full_line_visual_columns + row_inlay.TotalInsertedCells(),
                                                     .first_visible_cell = row_visual_origin,
                                                     .y = y,
                                                     .line_height = metrics.line_height,
-                                                    .right_limit = rect.x + rect.w - 12.0f},
+                                                    .right_limit = rect.x + rect.w - kEditorInlineTextRightInset},
                                    eol_decoration_scratch_);
         for (const EolDecorationSegment& seg : eol_decoration_scratch_) {
           if (seg.kind == EolDecorationSegment::Kind::CodeLens) {
             record.trailing_texts.push_back(EditorRowRecord::TrailingText{
                 .x = seg.rect.x, .y = seg.rect.y, .foreground = theme.accent, .text = code_lenses[seg.index].text});
           } else {
-            const InlineTextDecoration& inl = inline_texts[seg.index];
+            const InlineTextDecoration& inl = row_inline_texts[seg.index];
             record.trailing_texts.push_back(EditorRowRecord::TrailingText{
                 .x = seg.rect.x,
                 .y = seg.rect.y,

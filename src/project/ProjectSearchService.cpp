@@ -305,11 +305,22 @@ void ProjectSearchService::WorkerMain(std::filesystem::path root,
   ProjectSearchCompletion completion =
       on_host.has_value()
           ? std::move(*on_host)
-          : RunProjectSearch(root, query, options, indexed_files, sink, cancel, token);
+          : RunProjectSearch(root, query, options, indexed_files, sink, cancel, token, worker_cap_);
   completion.searched_local_copy = host != nullptr && !on_host.has_value();
   if (!token.IsCancellationRequested()) {
     PublishFinished(run_id, completion);
   }
+}
+
+unsigned int SearchWorkerCapFromEnvironment() {
+  unsigned int worker_cap = 8;
+  if (const char* limit = std::getenv("MICROIDE_SEARCH_WORKER_LIMIT")) {
+    if (const auto parsed = util::ParseInt(limit); parsed.has_value() && *parsed >= 1) {
+      constexpr int kMaxSearchWorkerOverride = 64;
+      worker_cap = static_cast<unsigned int>(std::min(*parsed, kMaxSearchWorkerOverride));
+    }
+  }
+  return worker_cap;
 }
 
 ProjectSearchCompletion RunProjectSearch(const std::filesystem::path& root,
@@ -318,7 +329,8 @@ ProjectSearchCompletion RunProjectSearch(const std::filesystem::path& root,
                                          const SharedPathList& indexed_files,
                                          const ProjectSearchSink& sink,
                                          const std::atomic_bool& cancel,
-                                         const util::CancellationToken& token) {
+                                         const util::CancellationToken& token,
+                                         unsigned int worker_cap) {
   util::PerformanceTrace::Scope perf_scope("search::RunSearch");
   std::error_code error;
   const std::filesystem::path absolute_root = std::filesystem::absolute(root, error);
@@ -464,13 +476,6 @@ ProjectSearchCompletion RunProjectSearch(const std::filesystem::path& root,
     }
   };
 
-  unsigned int worker_cap = 8;
-  if (const char* limit = std::getenv("MICROIDE_SEARCH_WORKER_LIMIT")) {
-    if (const auto parsed = util::ParseInt(limit); parsed.has_value() && *parsed >= 1) {
-      constexpr int kMaxSearchWorkerOverride = 64;
-      worker_cap = static_cast<unsigned int>(std::min(*parsed, kMaxSearchWorkerOverride));
-    }
-  }
   const unsigned int hardware_threads = std::thread::hardware_concurrency();
   const std::size_t worker_count = std::min<std::size_t>(
       std::clamp<std::size_t>(hardware_threads == 0 ? 1 : hardware_threads, 1, worker_cap),

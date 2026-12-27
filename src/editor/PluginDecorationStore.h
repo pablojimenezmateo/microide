@@ -110,6 +110,7 @@ struct FileDecorations {
   std::vector<GutterMarkDecoration> gutter_marks;
   std::vector<InlineTextDecoration> inline_texts;
   std::vector<CodeLensDecoration> code_lenses;
+  std::uint64_t inline_text_hash = 0;
 
   std::span<const TextStyleDecoration> TextStylesForLine(std::uint32_t line) const;
   std::span<const GutterMarkDecoration> GutterMarksForLine(std::uint32_t line) const;

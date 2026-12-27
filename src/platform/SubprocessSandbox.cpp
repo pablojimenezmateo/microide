@@ -1,10 +1,8 @@
 #include "platform/SubprocessSandbox.h"
 
-#include "platform/AppDirectories.h"
 
 #include <algorithm>
 
-#include <cstdlib>
 
 #include <sys/resource.h>
 
@@ -226,13 +224,13 @@ SubprocessSandbox WithWritableRoot(SubprocessSandbox sandbox, const std::filesys
   return sandbox;
 }
 
-void AllowUserGitConfiguration(SubprocessSandbox& sandbox) {
-  const char* home = std::getenv("HOME");
-  if (home != nullptr && home[0] != '\0') {
-    sandbox.read_files.push_back(std::filesystem::path(home) / ".gitconfig");
+void AllowUserGitConfiguration(SubprocessSandbox& sandbox, const std::filesystem::path& home,
+                               const std::filesystem::path& config_root) {
+  if (!home.empty()) {
+    sandbox.read_files.push_back(home / ".gitconfig");
   }
-  if (const std::filesystem::path config = ResolveUserDirectory(UserDirectoryKind::Config); !config.empty()) {
-    sandbox.read_roots.push_back(config / "git");
+  if (!config_root.empty()) {
+    sandbox.read_roots.push_back(config_root / "git");
   }
 }
 

@@ -81,14 +81,20 @@ std::string ThisMachineArchitecture() {
   return {};
 }
 
-std::filesystem::path ResolveBundledServerBinary(std::string_view arch) {
-  std::error_code ec;
-  if (const std::filesystem::path explicit_binary = EnvironmentPath("MICROIDE_SERVER_BINARY");
-      !explicit_binary.empty()) {
-    return std::filesystem::is_regular_file(explicit_binary, ec) ? explicit_binary
-                                                                 : std::filesystem::path();
+ServerBinarySource LocateServerBinaries() {
+  ServerBinarySource source{.named = std::nullopt, .base = BasePath()};
+  if (std::filesystem::path named = EnvironmentPath("MICROIDE_SERVER_BINARY"); !named.empty()) {
+    source.named = std::move(named);
   }
-  return ResolveBundledServerBinaryForBasePath(BasePath(), arch);
+  return source;
+}
+
+std::filesystem::path ResolveBundledServerBinary(const ServerBinarySource& source, std::string_view arch) {
+  std::error_code ec;
+  if (source.named.has_value()) {
+    return std::filesystem::is_regular_file(*source.named, ec) ? *source.named : std::filesystem::path();
+  }
+  return ResolveBundledServerBinaryForBasePath(source.base, arch);
 }
 
 std::filesystem::path ResolveBundledServerBinaryForBasePath(const std::filesystem::path& base,

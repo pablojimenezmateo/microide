@@ -3,12 +3,14 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <optional>
 
 #include "platform/ProcessLauncher.h"
 #include "project/PatchApplyTypes.h"
 #include "project/ProjectBackgroundExecutor.h"
+#include "project/ProjectLocality.h"
 #include "util/MainThreadMailbox.h"
 #include "workspace/state/WorkspaceTabState.h"
 
@@ -20,7 +22,7 @@ class PatchApplyService {
  public:
   struct Callbacks {
     std::function<project::GitRepositoryState()> current_repository_state;
-    std::function<const platform::ProcessLauncher*()> project_launcher;
+    std::function<std::shared_ptr<const platform::ProcessLauncher>()> project_launcher;
     std::function<void()> request_git_refresh;
     std::function<void(const std::filesystem::path&)> refresh_compare_tab_for_path;
     std::function<void(const std::filesystem::path&)> invalidate_editor_blame_path;
@@ -90,6 +92,7 @@ class PatchApplyService {
                                 std::string_view empty_patch_detail, std::string summary);
   void ReportResult(const project::PatchApplyResult& result, std::string_view project_suffix = {});
   bool RejectIgnoreWhitespaceApply(const CompareTabState& compare_tab);
+  bool RejectApplyOverUnsavedEdits(const CompareTabState& compare_tab);
 
   project::ProjectBackgroundExecutor& background_executor_;
   GitRepositoryService& git_repository_service_;

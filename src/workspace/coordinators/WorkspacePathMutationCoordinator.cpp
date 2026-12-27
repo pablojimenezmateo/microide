@@ -149,8 +149,7 @@ void PathMutationCoordinator::ConfirmPromptSurface(DirtyPathResolution resolutio
     return;
   }
 
-  const project::FileWriteGate::TreeResult result = CurrentProjectState().write_gate().ApplyTreeOp(
-      {.kind = project::FileWriteGate::TreeOp::Kind::Trash, .path = state.path});
+  const project::FileWriteGate::TreeResult result = CurrentProjectState().write_gate().ApplyTreeOp(project::MoveToTrash(state.path));
   if (!result.ok) {
     if (operations_.notify) {
       std::string message = "Could not delete";

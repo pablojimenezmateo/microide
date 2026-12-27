@@ -4,6 +4,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -52,8 +53,9 @@ struct Reconciled {
 enum class HostHeld { AsListed, ThePushToo };
 
 using RemovedByBase = std::map<util::ContentHash, std::vector<std::string>>;
-[[nodiscard]] RemovedByBase RemovedFromHost(const MirrorStore& store, const std::vector<ManifestRow>& rows,
-                                            const std::vector<std::string>* deleted);
+[[nodiscard]] RemovedByBase RemovedInListing(const MirrorStore& store, const std::vector<ManifestRow>& rows,
+                                             const std::set<std::string>& held_unlisted);
+[[nodiscard]] RemovedByBase RemovedInDelta(const MirrorStore& store, const std::vector<std::string>& deleted);
 struct HostRename {
   std::string from;
   std::string to;
@@ -73,8 +75,7 @@ struct ListingDiff {
   std::vector<std::string> acknowledged;
   std::vector<Unlisted> unlisted;
 };
-[[nodiscard]] ListingDiff AgainstListing(const MirrorStore& store, const std::vector<ManifestRow>& rows,
-                                         std::uint64_t manifest_id);
+[[nodiscard]] ListingDiff AgainstListing(const MirrorStore& store, const std::vector<ManifestRow>& rows);
 [[nodiscard]] std::vector<Unlisted> UnlistedByDelta(const MirrorStore& store, const std::vector<std::string>& deleted,
                                                     std::uint64_t manifest_id);
 

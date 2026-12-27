@@ -109,6 +109,21 @@ GitPatchApplyOutcome ApplyGitPatch(const platform::ProcessLauncher& launcher,
 
 namespace {
 
+std::string ModeOfListedFile(const GitRepository::CommandResult& listing, std::string fallback) {
+  const std::string_view mode = std::string_view(listing.output).substr(0, listing.output.find(' '));
+  const bool is_a_mode = listing.success() && mode.size() == 6 && mode.find_first_not_of("01234567") == std::string_view::npos;
+  return is_a_mode ? std::string(mode) : fallback;
+}
+
+std::string ModeOfWorkingTreeFile(const std::filesystem::path& path, std::string fallback) {
+  std::error_code error;
+  const std::filesystem::perms permissions = std::filesystem::status(path, error).permissions();
+  if (error) {
+    return fallback;
+  }
+  return (permissions & std::filesystem::perms::owner_exec) != std::filesystem::perms::none ? "100755" : "100644";
+}
+
 std::variant<std::string, PatchApplyResult> RegenerateStagingPatch(
     const platform::ProcessLauncher& launcher,
     const PatchApplyRequest& request) {
@@ -130,9 +145,19 @@ std::variant<std::string, PatchApplyResult> RegenerateStagingPatch(
     worktree = working.ok() ? working.content : std::string();
     worktree_exists = working.status != util::TextFileReadStatus::Missing;
   }
+  PatchGenerationOptions options;
+  const std::string listed_path = target.relative_path.generic_string();
+  if (!index_blob.has_value()) {
+    options.added_file_mode =
+        stage ? ModeOfWorkingTreeFile(target.repository_root / target.relative_path, options.added_file_mode)
+              : ModeOfListedFile(repo.Execute({"ls-tree", "HEAD", "--", listed_path}), options.added_file_mode);
+  } else if (stage ? !worktree_exists : !head_blob.has_value()) {
+    options.deleted_file_mode =
+        ModeOfListedFile(repo.Execute({"ls-files", "-s", "--", listed_path}), options.deleted_file_mode);
+  }
   StagingPatchOutcome outcome = BuildStagingPatch(
       head, index, worktree, *target.change_span, stage, target.relative_path,
-      head_blob.has_value(), index_blob.has_value(), worktree_exists);
+      head_blob.has_value(), index_blob.has_value(), worktree_exists, options);
   if (outcome.already_applied) {
     return PatchApplyResult{
         .category = PatchApplyResultCategory::UnsupportedTarget,

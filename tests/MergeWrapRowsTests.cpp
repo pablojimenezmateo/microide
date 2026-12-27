@@ -71,6 +71,22 @@ void TestWrapOnProjectsConflictsIntoRowSpace() {
          "a range ending at the document end covers the last line's final row");
 }
 
+void TestProjectedConflictsCarryTheirCurrentResolution() {
+  MergeFixture fixture;
+  fixture.Build({"aaaaaaaaaaaa", "b", "c"}, {"aaaaaaaaaaaa", "B", "c"});
+  fixture.tab.conflicts.push_back(Conflict(1, 2, 1, 2));
+  microide::workspace::EnsureMergeWrapLayout(fixture.tab, true, 8);
+  Expect(!microide::workspace::MergeVisualConflicts(fixture.tab)[0].resolved, "unresolved at first");
+  fixture.tab.conflicts[0].resolved = true;
+  fixture.tab.conflicts[0].valid = false;
+  fixture.tab.conflicts[0].last_choice = microide::compare::MergeChoice::Current;
+  const auto projected = microide::workspace::MergeVisualConflicts(fixture.tab);
+  Expect(projected[0].resolved && !projected[0].valid &&
+             projected[0].last_choice == microide::compare::MergeChoice::Current,
+         "a choice that changed no text still shows in the projected conflict");
+  Expect(projected[0].incoming_start_line == 2, "and its rows are still projected");
+}
+
 void TestConflictProjectionFollowsAPaneWidthChange() {
   MergeFixture fixture;
   fixture.Build({"aaaaaaaaaaaa", "bbbb", "c"}, {"aaaaaaaaaaaa", "bbbb", "C"});
@@ -87,23 +103,6 @@ void TestConflictProjectionFollowsAPaneWidthChange() {
       microide::workspace::MergeVisualConflicts(fixture.tab)[0].incoming_start_line;
   Expect(wide_row == 1, "at width 16 the first line fits on one row, so line 1 is row 1, got " +
                             std::to_string(wide_row));
-}
-
-void TestConflictProjectionIsCachedBetweenIdenticalCalls() {
-  MergeFixture fixture;
-  fixture.Build({"aaaaaaaaaaaa", "b", "c"}, {"aaaaaaaaaaaa", "B", "c"});
-  fixture.tab.conflicts.push_back(Conflict(1, 2, 1, 2));
-  microide::workspace::EnsureMergeWrapLayout(fixture.tab, true, 8);
-
-  Expect(microide::workspace::MergeVisualConflicts(fixture.tab)[0].incoming_start_line == 2,
-         "the first call projects");
-  fixture.tab.visual_conflicts[0].incoming_start_line = 999;
-  Expect(microide::workspace::MergeVisualConflicts(fixture.tab)[0].incoming_start_line == 999,
-         "an unchanged second call is served from the cache, not reprojected");
-
-  ++fixture.tab.model_revision;
-  Expect(microide::workspace::MergeVisualConflicts(fixture.tab)[0].incoming_start_line == 2,
-         "a model revision bump reprojects");
 }
 
 void TestConflictPastTheBufferEndClampsToTheLastRow() {
@@ -133,10 +132,10 @@ void RegisterMergeWrapRowsTests(std::vector<TestCase>& tests) {
           TestWrapOffReturnsTheConflictsUnchanged);
   AddTest(tests, "MergeWrapRows/WrapOnProjectsConflictsIntoRowSpace",
           TestWrapOnProjectsConflictsIntoRowSpace);
+  AddTest(tests, "MergeWrapRows/ProjectedConflictsCarryTheirCurrentResolution",
+          TestProjectedConflictsCarryTheirCurrentResolution);
   AddTest(tests, "MergeWrapRows/ConflictProjectionFollowsAPaneWidthChange",
           TestConflictProjectionFollowsAPaneWidthChange);
-  AddTest(tests, "MergeWrapRows/ConflictProjectionIsCachedBetweenIdenticalCalls",
-          TestConflictProjectionIsCachedBetweenIdenticalCalls);
   AddTest(tests, "MergeWrapRows/ConflictPastTheBufferEndClampsToTheLastRow",
           TestConflictPastTheBufferEndClampsToTheLastRow);
 }

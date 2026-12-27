@@ -51,10 +51,11 @@ EditorTextRow PlaceEditorTextRow(const render::TextRenderer& text_renderer, cons
     row.text_x += static_cast<float>(placed.indent) * row.char_width;
     row.first_column = placed.visual_start;
     row.visible_columns = placed.visual_end - placed.visual_start;
-  } else if (decorations != nullptr) {
-    editor::BuildInlayRowSpans(decorations->InlineTextsForLine(static_cast<std::uint32_t>(row.line)),
-                               &viewport.VisibleLineLayoutRef(row.line), nullptr, row.first_column, placed.visual_end,
-                               text_renderer, row.char_width, row.hints);
+  }
+  if (decorations != nullptr) {
+    editor::BuildShownRowInlaySpans(viewport, visual_row,
+                                    decorations->InlineTextsForLine(static_cast<std::uint32_t>(row.line)),
+                                    text_renderer, row.char_width, row.hints);
   }
   return row;
 }

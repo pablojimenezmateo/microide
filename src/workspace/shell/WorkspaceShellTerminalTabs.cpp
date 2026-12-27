@@ -574,12 +574,11 @@ void WorkspaceShell::ConsumeTerminalSessionUpdates() {
           }
         }
         terminal::TerminalHostRequests requests = pane->session.ConsumeHostRequests();
-        if (requests.open_url.has_value()) {
-          (void)MakeTerminalPanelService().OpenUrlForPane(pane.get(), *requests.open_url);
+        for (const std::string& url : requests.open_urls) {
+          (void)MakeTerminalPanelService().OpenUrlForPane(pane.get(), url);
         }
-        if (requests.edit.has_value()) {
-          MakeRemoteHostService().BeginTerminalEdit(root, pane->session.host_identity().epoch,
-                                                    std::move(*requests.edit));
+        for (terminal::TerminalHostEdit& edit : requests.edits) {
+          MakeRemoteHostService().BeginTerminalEdit(root, pane->session.host_identity().epoch, std::move(edit));
         }
         if (pane->session.ConsumeOversizedOsc52Dropped()) {
           Notify(NotificationService::Tone::Info,

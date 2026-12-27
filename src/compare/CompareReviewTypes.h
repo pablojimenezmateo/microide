@@ -58,12 +58,8 @@ struct BranchReviewTargetIdentity {
   std::filesystem::path repository_root;
   std::string base_commit;
   std::string head_commit;
-  std::uint64_t snapshot_generation = 0;
 
-  bool operator==(const BranchReviewTargetIdentity& other) const;
-  bool operator!=(const BranchReviewTargetIdentity& other) const {
-    return !(*this == other);
-  }
+  bool operator==(const BranchReviewTargetIdentity&) const = default;
 };
 
 struct DiffSyntax;
@@ -91,7 +87,6 @@ WorkingTreeStagingView InferWorkingTreeStagingView(std::string_view left_ref,
 BranchReviewTargetIdentity MakeBranchReviewTargetIdentity(
     std::filesystem::path repository_root,
     std::string_view base_commit,
-    std::string_view head_commit,
-    std::uint64_t snapshot_generation);
+    std::string_view head_commit);
 
 }

@@ -45,6 +45,7 @@ class FileWriteGate {
     std::filesystem::path new_path;
     bool overwrite = false;
     bool recursive = false;
+    std::filesystem::path trash;
   };
 
   struct TreeResult {
@@ -68,6 +69,7 @@ class FileWriteGate {
 };
 
 FileWriteGate& LocalFileWriteGate();
+FileWriteGate::TreeOp MoveToTrash(std::filesystem::path path);
 
 FileWriteGate::Result WriteTextLocally(const std::filesystem::path& path, std::string_view text,
                                        const WriteExpectation& expect, FileWriteGate::Signature signature,

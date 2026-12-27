@@ -280,6 +280,17 @@ TERMINAL_SCREEN = [
     "read -rs -t 1 -d u at; echo",
 ]
 TERMINAL_LINES += [line + "\n" for line in TERMINAL_SCREEN]
+# A program in a host's terminal that asks for the user's editor or browser: the
+# host's server sets EDITOR and BROWSER to its own helpers, which hand the file
+# (as a tab that the program waits on) and the address to the app on this
+# machine. In a terminal of this machine neither is the helper, and the line
+# does nothing: a run never starts whatever editor the machine has.
+TERMINAL_HOST_HELPERS = [
+    'case "$EDITOR" in */microide-edit) "$EDITOR" +3 README.md;; esac',
+    'case "$EDITOR" in */microide-edit) "$EDITOR" --wait qa-host-edit-$RANDOM.txt;; esac',
+    'case "$BROWSER" in */microide-browser) "$BROWSER" http://127.0.0.1:9/qa;; esac',
+]
+TERMINAL_LINES += [line + "\n" for line in TERMINAL_HOST_HELPERS]
 # A program that asks for the mouse: each reporting mode with each encoding, held
 # for as long as `cat` reads (MOUSE_HOLD_S), then given back. What the pointer
 # does over the terminal meanwhile goes to the program as escape sequences
@@ -1358,8 +1369,11 @@ INVARIANT_EVERY = 5
 # about that.
 PROFILE_RELAUNCHES = {"crash": 12}
 # The remote faults with an oracle of their own, beside remote_host.FAULTS: the
-# host stops answering (mo.HostStall), the host refuses a save (mo.PushRefused).
-JUDGED_REMOTE_FAULTS = ("stall", "refuse")
+# host stops answering (mo.HostStall), the host refuses a save (mo.PushRefused),
+# a pull is cut inside one file's transfer (mo.PullCut), a file is changed on
+# both sides while apart and settled in the Host Conflicts section (mo.ConflictRows),
+# a host terminal is attached again and its history paged back (mo.HostHistory).
+JUDGED_REMOTE_FAULTS = ("stall", "refuse", "pullcut", "conflict", "history")
 # What follows a reminder the run set: the note clock moved to it (mo.ReminderClock).
 NOTE_CLOCK_FOLLOW_UP = "@note-clock"
 # Where a machine keeps its notes, under its home: the hub's, on the run's host.
@@ -1464,6 +1478,9 @@ class Monkey:
         remote = host is not None and project is not None
         self.host_stall = mo.HostStall(app, host, project) if remote else None
         self.push_refused = mo.PushRefused(app, project, host.root) if remote else None
+        self.pull_cut = mo.PullCut(app, host, project, host.root) if remote else None
+        self.conflict_rows = mo.ConflictRows(app, project, host.root) if remote else None
+        self.host_history = mo.HostHistory(app, project, self.data.wait_staged) if remote else None
         self.notes_converge = None
         self.notes_hub_steps: list[str] = []
         if remote:
@@ -2541,11 +2558,12 @@ class Monkey:
             kind = self.rng.choice(rh.FAULTS + JUDGED_REMOTE_FAULTS)
             self.counter += 1
             target = kind
-            if kind == "refuse":
+            if kind in ("refuse", "conflict"):
                 name = self.push_refused.candidate(self.files)
                 if name is None:
-                    return "remote:fault-refuse-nothing"
-                target = f"refuse:{name}"
+                    return f"remote:fault-{kind}-nothing"
+                target = f"refuse:{name}" if kind == "refuse" else \
+                    f"conflict:{self.rng.choice(mo.CONFLICT_WAYS)}:{name}"
             self.app.record_external({"external": "remote-fault", "target": target, "counter": self.counter})
             self._remote_fault(target, self.counter)
             return f"remote:fault-{kind}"
@@ -2656,8 +2674,33 @@ class Monkey:
             if name:
                 self._report(f"the host refused a save at step {self.step_index}",
                              self.push_refused.run(name, f"// refused by the host {counter}"))
+        elif kind == "conflict":
+            how, _, name = name.partition(":")
+            if name and how in mo.CONFLICT_WAYS and self._pointer_reaches_the_window(self.conflict_rows):
+                self._report(f"a conflict was settled by its rows at step {self.step_index}",
+                             self.conflict_rows.run(name, how, f"// changed on both sides {counter}"))
+                self._report_converged(f"after a conflict settled by its rows at step {self.step_index}")
+        elif kind == "history":
+            if self._pointer_reaches_the_window(self.host_history):
+                self._report(f"a host terminal's history was paged back at step {self.step_index}",
+                             self.host_history.run(counter))
+        elif kind == "pullcut":
+            self._report(f"a pull was cut mid-transfer at step {self.step_index}", self.pull_cut.run(counter))
+            self._report_converged(f"after a pull cut mid-transfer at step {self.step_index}")
         else:
             self.host.fault(kind)
+
+    def _pointer_reaches_the_window(self, oracle: Any) -> bool:
+        """Whether a click or a wheel turn would reach a row or a terminal: a
+        question, an overlay or an open menu in front takes the first of them,
+        so an oracle that works by the pointer counts the turn and leaves it."""
+        shown = self.app.ui()
+        menu, overlay = shown.get("menu") or {}, shown.get("overlay") or {}
+        if not (shown.get("modal") or overlay.get("visible") or menu.get("open") or menu.get("contextMenu") or
+                menu.get("overflow")):
+            return True
+        oracle.outcomes["something was in front"] += 1
+        return False
 
     def _check_converged(self, label: str) -> None:
         if self.converge is None:
@@ -3200,4 +3243,7 @@ class Monkey:
                 "cold_start": dict(self.cold_start.outcomes),
                 **({"converge": dict(self.converge.outcomes), "host_stall": dict(self.host_stall.outcomes),
                     "push_refused": dict(self.push_refused.outcomes),
+                    "pull_cut": dict(self.pull_cut.outcomes),
+                    "conflict_rows": dict(self.conflict_rows.outcomes),
+                    "host_history": dict(self.host_history.outcomes),
                     "notes_converge": dict(self.notes_converge.outcomes)} if self.converge is not None else {})}

@@ -17,6 +17,7 @@
 #include "util/TextFileIO.h"
 #include "util/Log.h"
 #include "util/Sha256.h"
+#include "util/TraceFlags.h"
 
 namespace microide::editor {
 namespace {
@@ -209,10 +210,7 @@ void TextViewport::RecordOpenedContentHash(std::size_t raw_content_hash, std::si
 
 namespace {
 
-bool BufferIoTraceEnabled() {
-  static const bool enabled = util::PerformanceTrace::FlagEnabled("MICROIDE_TRACE_BUFFER_IO");
-  return enabled;
-}
+bool BufferIoTraceEnabled() { return util::trace_flags::kBufferIo; }
 
 void TraceSaveWriting(const TextViewport::PreparedSave& prepared, const TextViewport::WrittenSave& written) {
   if (!BufferIoTraceEnabled()) {
@@ -392,6 +390,7 @@ bool TextViewport::ApplyWrittenSave(const PreparedSave& prepared, WrittenSave wr
   const bool history_holds_endings = !converts_endings || (unchanged && SetLineEnding(prepared.line_ending));
   document_->line_ending = prepared.line_ending;
   if (unchanged && written.normalized.has_value()) {
+    RetireRowInsets();
     const ViewState pre_normalize_view = CaptureViewState();
     ReplaceLines(0, document_->lines.size(), std::move(*written.normalized), true);
     RestoreViewState(pre_normalize_view);

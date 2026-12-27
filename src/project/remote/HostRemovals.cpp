@@ -25,6 +25,8 @@ bool HostRemovals::RemovedAsOf(std::string_view path, std::uint64_t manifest_id)
   return false;
 }
 
+void HostRemovals::Clear() { newest_removal_.clear(); }
+
 void HostRemovals::ForgetListedBefore(std::uint64_t manifest_id) {
   std::erase_if(newest_removal_, [manifest_id](const auto& removal) { return removal.second < manifest_id; });
 }

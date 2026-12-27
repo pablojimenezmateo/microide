@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "platform/ProcessLauncher.h"
+#include "plugin/PluginInstallRoot.h"
 #include "plugin/LiveBufferText.h"
 #include "project/FileWriteGate.h"
 
@@ -26,6 +27,7 @@ struct PluginHostSnapshot {
   };
 
   std::filesystem::path project_root;
+  PluginUserEnvironment user_environment;
   const platform::ProcessLauncher* project_launcher = &platform::LocalProcessLauncher();
   project::FileWriteGate* project_write_gate = &project::LocalFileWriteGate();
   ActiveBuffer active_buffer;

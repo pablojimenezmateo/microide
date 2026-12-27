@@ -39,10 +39,7 @@ std::string BranchLabel(const project::GitRepositoryState& state) {
 }
 
 std::string IncomingRefLabel(const project::GitRepositoryState& repository_state) {
-  if (!repository_state.pending_merge_head.empty()) {
-    return repository_state.pending_merge_head.substr(0, 7);
-  }
-  return "incoming";
+  return repository_state.pending_merge_head.substr(0, 7);
 }
 
 std::string PaneLabel(std::string_view role, std::string_view ref_context) {

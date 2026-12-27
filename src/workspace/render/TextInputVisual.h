@@ -54,6 +54,7 @@ inline TextInputVisual CaretTextInputVisual(const TextGridInteractionLayout& gri
   };
 }
 
+void PlaceGridOnCaretRow(TextGridInteractionLayout& grid, const editor::TextViewport& viewport);
 TextInputVisual EditorCaretVisual(const render::TextRenderer& editor_text, const ProjectWorkspaceState& state,
                                   const SettingValueGetter& get_setting_value,
                                   const editor::TextViewport& viewport, const SDL_FRect& pane, bool line_numbers,

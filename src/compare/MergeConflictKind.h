@@ -31,6 +31,12 @@ struct MergeFileConflictMetadata {
   std::string summary;
 };
 
+struct MergeSidesPresent {
+  bool base = true;
+  bool incoming = true;
+  bool current = true;
+};
+
 struct MergeConflictClassificationInput {
   const project::GitRepositoryEntry* repository_entry = nullptr;
   bool base_exists = true;

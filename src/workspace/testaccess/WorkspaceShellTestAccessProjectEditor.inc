@@ -229,6 +229,7 @@
   static WorkspaceShell::MergeTabState& ActiveMerge(WorkspaceShell& shell) {
     return shell.context_.current_project_state.focused_group().active_tab().merge.value();
   }
+  static void InvalidateStaleMergeTabs(WorkspaceShell& shell) { shell.InvalidateStaleMergeTabs(); }
   static void InvalidateMergeTabsForPath(WorkspaceShell& shell,
                                          const std::filesystem::path& path) {
     shell.InvalidateMergeTabsForPath(path);
@@ -396,7 +397,7 @@
     auto& merge = ActiveMerge(shell);
     const auto surface = ActiveMergeSurfaceLayout(shell);
     const auto interaction = ActiveMergeInteractionLayout(shell);
-    const auto& conflict = merge.conflicts[conflict_index];
+    const auto& conflict = MergeVisualConflicts(merge)[conflict_index];
     return shell.BuildMergeSourceActionButtonRect(surface, interaction, conflict, incoming);
   }
   static std::array<SDL_FRect, 4> MergeResultActionRects(WorkspaceShell& shell,
@@ -920,10 +921,6 @@
   static int PendingSaveFormatterCount(const WorkspaceShell& shell) {
     return shell.save_formatter_service_.PendingCount();
   }
-  static const std::vector<plugin::PluginHost::ContributedAuthProvider>& ContributedAuthProviders(
-      const WorkspaceShell& shell) {
-    return shell.plugin_runtime_.Host().ContributedAuthProviders();
-  }
   static void ClearPluginMessages(WorkspaceShell& shell) {
     shell.plugin_runtime_.Host().ClearMessages();
   }
@@ -1100,7 +1097,7 @@
     const std::size_t line_count = entries != nullptr ? entries->size() : 0;
     const WorkspaceShell::LogSurfaceLayout panel_layout =
         shell.ComputeBottomPanelLogLayout(layout, line_count);
-    return SDL_FPoint{panel_layout.content_rect.x + 12.0f,
+    return SDL_FPoint{panel_layout.content_rect.x + ui::kGapL,
                       panel_layout.text_y + panel_layout.line_height * (static_cast<float>(row) + 0.5f)};
   }
   static std::vector<SDL_FRect> OutputBodyPaintedRects(const WorkspaceShell& shell) {

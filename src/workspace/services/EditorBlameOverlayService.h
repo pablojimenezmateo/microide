@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <utility>
 
@@ -35,7 +36,7 @@ class EditorBlameOverlayService {
     std::size_t visible_columns = 0;
   };
 
-  void SetProjectLauncherSource(std::function<const platform::ProcessLauncher*()> source) {
+  void SetProjectLauncherSource(std::function<std::shared_ptr<const platform::ProcessLauncher>()> source) {
     project_launcher_ = std::move(source);
   }
 
@@ -89,8 +90,6 @@ class EditorBlameOverlayService {
   const editor::EditorBlameLine* LineAtPosition(float x, float y) const;
 
  private:
-  const platform::ProcessLauncher* ProjectLauncher() const;
-
   struct EditorOverlayKey {
     const editor::TextViewport* viewport = nullptr;
     std::uint64_t published_revision = 0;
@@ -127,7 +126,7 @@ class EditorBlameOverlayService {
                                                                const project::GitBlameService& git_blame_service,
                                                                const editor::TextViewport& viewport) const;
 
-  std::function<const platform::ProcessLauncher*()> project_launcher_;
+  std::function<std::shared_ptr<const platform::ProcessLauncher>()> project_launcher_;
   std::optional<editor::EditorBlameOverlay> owned_overlay_;
   bool shows_frame_overlay_ = false;
   struct OverlaySource {

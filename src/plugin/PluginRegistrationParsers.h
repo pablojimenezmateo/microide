@@ -34,10 +34,6 @@ struct TestProviderRegistration {
   bool has_runtime = false;
 };
 
-struct TaskRegistration {
-  PluginHost::ContributedTask contributed;
-};
-
 struct MenuEntryRegistration {
   PluginHost::ContributedMenuEntry contributed;
 };
@@ -80,28 +76,6 @@ struct LaunchConfigRegistration {
   PluginHost::ContributedLaunchConfig contributed;
 };
 
-struct ToolRegistration {
-  PluginHost::ContributedTool contributed;
-};
-
-struct ScmProviderRegistration {
-  PluginHost::ContributedScmProvider contributed;
-  runtime_types::ScmProviderRuntime runtime;
-  bool has_runtime = false;
-};
-
-struct AnnotationProviderRegistration {
-  PluginHost::ContributedAnnotationProvider contributed;
-  runtime_types::AnnotationProviderRuntime runtime;
-  bool has_runtime = false;
-};
-
-struct AuthProviderRegistration {
-  PluginHost::ContributedAuthProvider contributed;
-  runtime_types::AuthProviderRuntime runtime;
-  bool has_runtime = false;
-};
-
 struct BracketSetRegistration {
   PluginHost::ContributedBracketSet contributed;
 };
@@ -139,11 +113,6 @@ bool ParseTestProviderRegistration(lua_State* state,
                                    const std::string& plugin_id,
                                    TestProviderRegistration* out,
                                    std::string* error_message);
-
-bool ParseTaskRegistration(lua_State* state,
-                           const std::string& plugin_id,
-                           TaskRegistration* out,
-                           std::string* error_message);
 
 bool ParseMenuEntryRegistration(lua_State* state,
                                 const std::string& plugin_id,
@@ -193,26 +162,6 @@ bool ParseDebugAdapterRegistration(lua_State* state,
 bool ParseLaunchConfigRegistration(lua_State* state,
                                    const std::string& plugin_id,
                                    LaunchConfigRegistration* out,
-                                   std::string* error_message);
-
-bool ParseToolRegistration(lua_State* state,
-                           const std::string& plugin_id,
-                           ToolRegistration* out,
-                           std::string* error_message);
-
-bool ParseScmProviderRegistration(lua_State* state,
-                                  const std::string& plugin_id,
-                                  ScmProviderRegistration* out,
-                                  std::string* error_message);
-
-bool ParseAnnotationProviderRegistration(lua_State* state,
-                                         const std::string& plugin_id,
-                                         AnnotationProviderRegistration* out,
-                                         std::string* error_message);
-
-bool ParseAuthProviderRegistration(lua_State* state,
-                                   const std::string& plugin_id,
-                                   AuthProviderRegistration* out,
                                    std::string* error_message);
 
 bool ParseBracketSetRegistration(lua_State* state,

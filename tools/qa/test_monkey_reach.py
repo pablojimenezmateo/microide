@@ -568,6 +568,26 @@ class ReachSourceTests(unittest.TestCase):
         monkey._terminal_mouse()
         self.assertFalse(any(kind == "pointer" for kind, _ in monkey.app.sent))
 
+    def test_the_host_helper_lines_run_only_the_hosts_own_helpers(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            ran = Path(scratch) / "ran"
+            for name in ("microide-edit", "microide-browser", "vim"):
+                helper = Path(scratch) / name
+                helper.write_text(f'#!/bin/sh\necho "{name} $*" >> "{ran}"\n')
+                helper.chmod(0o755)
+            for line in mk.TERMINAL_HOST_HELPERS:
+                self.assertIn(line + "\n", mk.TERMINAL_LINES)
+                for editor, browser in (("microide-edit", "microide-browser"), ("vim", "vim"), ("", "")):
+                    env = {"PATH": os.environ["PATH"], "RANDOM": "7",
+                           "EDITOR": f"{scratch}/{editor}" if editor else "",
+                           "BROWSER": f"{scratch}/{browser}" if browser else ""}
+                    checked = subprocess.run(["bash", "-c", line], env=env, capture_output=True, text=True)
+                    self.assertEqual((checked.returncode, checked.stderr), (0, ""), line)
+            said = ran.read_text().splitlines()
+        self.assertEqual(said[0], "microide-edit +3 README.md")
+        self.assertRegex(said[1], r"^microide-edit --wait qa-host-edit-\d+\.txt$")
+        self.assertEqual(said[2:], ["microide-browser http://127.0.0.1:9/qa"], "and nothing of the machine's own")
+
     def test_the_screen_lines_are_shell_a_terminal_takes(self) -> None:
         for line in mk.TERMINAL_SCREEN:
             checked = subprocess.run(["bash", "-n", "-c", line], capture_output=True, text=True)

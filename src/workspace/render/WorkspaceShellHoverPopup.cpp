@@ -107,7 +107,7 @@ std::optional<EditorHoverPopupLayout> WorkspaceShell::ActiveEditorHoverPopupLayo
       return std::nullopt;
     }
 
-    const float copy_width = std::max(84.0f, text_renderer_.MeasureWidth("Copy SHA") + 18.0f);
+    const float copy_width = std::max(84.0f, text_renderer_.MeasureWidth("Copy SHA") + 2.0f * ui::kGapL);
     const float base_content_width = std::max(
         {text_renderer_.MeasureWidth(blame_line->author), text_renderer_.MeasureWidth(blame_line->date),
          copy_width});
@@ -122,7 +122,7 @@ std::optional<EditorHoverPopupLayout> WorkspaceShell::ActiveEditorHoverPopupLayo
     const auto summary_lines = WrapEditorHoverPopupText(
         blame_line->summary, std::max(0.0f, card_width - kEditorHoverPopupPadding * 2.0f),
         kEditorHoverPopupMaxSummaryLines);
-    const float button_height = line_height + 8.0f;
+    const float button_height = line_height + 2.0f * ui::kGapS;
     const float summary_height =
         static_cast<float>(summary_lines.size()) * line_height +
         (summary_lines.empty() ? 0.0f
@@ -213,9 +213,9 @@ std::optional<EditorHoverPopupLayout> WorkspaceShell::ActiveEditorHoverPopupLayo
   }
   const editor::PublishedDiagnostic& diagnostic = *active_editor_hover_target_->diagnostic;
   const bool offer_quick_fix = diagnostic.owner == "lsp";
-  const float button_height = line_height + 8.0f;
+  const float button_height = line_height + 2.0f * ui::kGapS;
   const float quick_fix_width =
-      offer_quick_fix ? std::max(96.0f, text_renderer_.MeasureWidth("Quick Fix") + 18.0f) : 0.0f;
+      offer_quick_fix ? std::max(96.0f, text_renderer_.MeasureWidth("Quick Fix") + 2.0f * ui::kGapL) : 0.0f;
   const float quick_fix_hint_width =
       offer_quick_fix ? text_renderer_.MeasureWidth(kQuickFixShortcutHint) : 0.0f;
   const float button_row_width =

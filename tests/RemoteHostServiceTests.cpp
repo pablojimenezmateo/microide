@@ -84,14 +84,12 @@ bool MirrorIsSynced(WorkspaceShell& shell) {
 
 void DisconnectAndWait(WorkspaceShell& shell, const std::string& target) {
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-disconnect " + target), "disconnects");
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return WorkspaceShellTestAccess::StatusBarSegmentText(shell, StatusBarSegmentId::Remote)
                           .find("disconnected") != std::string::npos;
              },
-             std::chrono::seconds(10), std::chrono::milliseconds(5)),
-         [&] {
+        [&] {
            return "the link goes down: '" +
                   WorkspaceShellTestAccess::StatusBarSegmentText(shell, StatusBarSegmentId::Remote) + "'";
          });
@@ -170,13 +168,11 @@ void TestRemoteProjectTerminalsSayWhereTheyRun() {
     }
     return std::nullopt;
   };
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return tab_with_prefix("ssh \xc2\xb7 ").has_value();
              },
-             std::chrono::seconds(30), std::chrono::milliseconds(5)),
-         [&] {
+        [&] {
            std::string shown;
            for (const std::string& label : labels()) {
              shown += (shown.empty() ? "" : ", ") + label;
@@ -188,13 +184,11 @@ void TestRemoteProjectTerminalsSayWhereTheyRun() {
   const auto segment = [&] {
     return WorkspaceShellTestAccess::StatusBarSegmentText(shell, StatusBarSegmentId::Remote);
   };
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return segment() == target;
              },
-             std::chrono::seconds(30), std::chrono::milliseconds(5)),
-         [&] { return "authenticated there, the project connects and the status bar names its host: '" + segment() + "'"; });
+        [&] { return "authenticated there, the project connects and the status bar names its host: '" + segment() + "'"; });
 
   const std::size_t before_host = WorkspaceShellTestAccess::TerminalTabCount(shell);
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "term"), "Terminal > New");
@@ -205,13 +199,11 @@ void TestRemoteProjectTerminalsSayWhereTheyRun() {
              WorkspaceShellTestAccess::TerminalTabLabelPrefix(shell, host_tab).empty(),
          "a host terminal through the project's launcher, with no prefix of its own");
   host_session.SendBytes("echo ON-HOST-$((20+22)) \"$HOME\"\n");
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return ScreenText(host_session).find("ON-HOST-42 " + host.home.string()) != std::string::npos;
              },
-             std::chrono::seconds(15), std::chrono::milliseconds(5)),
-         [&] { return "its shell runs on the host:\n" + ScreenText(host_session); });
+        [&] { return "its shell runs on the host:\n" + ScreenText(host_session); });
   {
     std::vector<std::string> opened;
     WorkspaceShellTestAccess::SetExternalUrlOpener(shell, [&](std::string_view url) {
@@ -219,21 +211,17 @@ void TestRemoteProjectTerminalsSayWhereTheyRun() {
       return true;
     });
     host_session.SendBytes("\"$BROWSER\" https://example.com/from-host; echo BROWSER=$?\n");
-    Expect(WaitUntil(
-               [&] {
+    Await([&] {
                  Pump(shell);
                  return !opened.empty();
                },
-               std::chrono::seconds(15), std::chrono::milliseconds(5)),
-           [&] { return "the host program's URL reaches this machine's opener:\n" + ScreenText(host_session); });
+          [&] { return "the host program's URL reaches this machine's opener:\n" + ScreenText(host_session); });
     Expect(opened.size() == 1 && opened[0] == "https://example.com/from-host", "exactly once, exactly it");
-    Expect(WaitUntil(
-               [&] {
+    Await([&] {
                  Pump(shell);
                  return ScreenText(host_session).find("BROWSER=0") != std::string::npos;
                },
-               std::chrono::seconds(15), std::chrono::milliseconds(5)),
-           "and the program is told it opened");
+          "and the program is told it opened");
   }
   {
     WriteFile(host_root / "COMMIT_EDITMSG", "subject\n\nbody\n");
@@ -241,13 +229,11 @@ void TestRemoteProjectTerminalsSayWhereTheyRun() {
     const auto editing = [&] {
       return WorkspaceShellTestAccess::ActiveEditor(shell).path().filename() == "COMMIT_EDITMSG";
     };
-    Expect(WaitUntil(
-               [&] {
+    Await([&] {
                  Pump(shell);
                  return editing();
                },
-               std::chrono::seconds(15), std::chrono::milliseconds(5)),
-           [&] { return "the host program's file opens in a tab:\n" + ScreenText(host_session); });
+          [&] { return "the host program's file opens in a tab:\n" + ScreenText(host_session); });
     if (editing()) {
       editor::TextViewport& viewport = WorkspaceShellTestAccess::ActiveEditor(shell);
       const std::filesystem::path copy = viewport.path();
@@ -263,22 +249,18 @@ void TestRemoteProjectTerminalsSayWhereTheyRun() {
              "a save alone neither writes the host file nor releases the program");
       Expect(WorkspaceShellTestAccess::ExecuteAction(shell, WorkspaceShell::ActionId::CloseActiveTab, {}),
              "the tab closes");
-      Expect(WaitUntil(
-                 [&] {
+      Await([&] {
                    Pump(shell);
                    return ScreenText(host_session).find("EDITOR-0-DONE") != std::string::npos;
                  },
-                 std::chrono::seconds(15), std::chrono::milliseconds(5)),
-             [&] { return "closing it releases the program:\n" + ScreenText(host_session); });
+            [&] { return "closing it releases the program:\n" + ScreenText(host_session); });
       Expect(util::ReadTextFile(host_root / "COMMIT_EDITMSG") == "new subject\n\nbody\n",
              "with what was saved, in the host's file");
-      Expect(WaitUntil(
-                 [&] {
+      Await([&] {
                    Pump(shell);
                    return !std::filesystem::exists(copy);
                  },
-                 std::chrono::seconds(10), std::chrono::milliseconds(5)),
-             "and the copy is gone once the host has it");
+            "and the copy is gone once the host has it");
     }
   }
 
@@ -298,13 +280,11 @@ void TestRemoteProjectTerminalsSayWhereTheyRun() {
              WorkspaceShellTestAccess::TerminalTabLabelPrefix(shell, local_tab) == "local \xc2\xb7 ",
          "it runs here, prefixed local");
   local_session.SendBytes("echo LOCAL-$((40+2))-$QA_SHELL_MARK\n");
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return ScreenText(local_session).find("LOCAL-42-local-shell") != std::string::npos;
              },
-             std::chrono::seconds(15), std::chrono::milliseconds(5)),
-         [&] { return "its shell is terminal.shell, on this machine:\n" + ScreenText(local_session); });
+        [&] { return "its shell is terminal.shell, on this machine:\n" + ScreenText(local_session); });
   {
     const auto all = labels();
     Expect(all.size() == before_host + 2 && all[host_tab].rfind(target + " \xc2\xb7 ", 0) == 0 &&
@@ -337,13 +317,11 @@ void TestRemoteProjectTerminalsSayWhereTheyRun() {
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-forward-port 39218"),
          "the forward is accepted (the only host)");
   const std::string forward_key = "remote.forward." + target + ".39218";
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return FindRow(shell, forward_key) != nullptr;
              },
-             std::chrono::seconds(15), std::chrono::milliseconds(5)),
-         "a row reports the forward");
+        "a row reports the forward");
   {
     const auto* row = FindRow(shell, forward_key);
     Expect(row != nullptr && row->message.find("is available at localhost:") != std::string::npos &&
@@ -365,13 +343,11 @@ void TestRemoteProjectTerminalsSayWhereTheyRun() {
   Expect(!WorkspaceShellTestAccess::RemoteHosts(shell).OpenHostLocalUrl(
              WorkspaceShellTestAccess::TerminalTabLauncher(shell, local_tab), "http://localhost:39220/"),
          "the local terminal's link is not the host's");
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return !opened.empty();
              },
-             std::chrono::seconds(15), std::chrono::milliseconds(5)),
-         "and opens once forwarded");
+        "and opens once forwarded");
   Expect(opened.size() == 1 && opened[0].rfind("http://localhost:", 0) == 0 &&
              opened[0].ends_with("/app?x=1"),
          "at the local end of the forward: '" + (opened.empty() ? std::string() : opened[0]) + "'");
@@ -414,13 +390,11 @@ void TestRemoteProjectTerminalsSayWhereTheyRun() {
          "the clicked port's forward stops too");
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-unforward-port 39218"),
          "stop forwarding is accepted");
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return segment() == target;
              },
-             std::chrono::seconds(15), std::chrono::milliseconds(5)),
-         "and the count goes");
+        "and the count goes");
 
   const std::size_t remote_index = WorkspaceShellTestAccess::ActiveProjectIndex(shell);
   Expect(WorkspaceShellTestAccess::OpenProjectTabWithLocality(shell, local_project.path(), {}), "a local project");
@@ -439,25 +413,21 @@ void TestRemoteProjectTerminalsSayWhereTheyRun() {
 
   TerminalSessionTestAccess::SetDetachGrace(host_session, std::chrono::milliseconds(300));
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-disconnect"), "disconnect");
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return !host_session.running();
              },
-             std::chrono::seconds(10), std::chrono::milliseconds(5)),
-         "the host terminal shows its link ended");
+        "the host terminal shows its link ended");
   Expect(local_session.running(), "the local one is not the host's to end");
   if (!host_session.host_status().detached) {
     const WorkspaceShell::IdleWaitState wait = shell.CurrentIdleWaitState();
     Expect(wait.hint != WorkspaceShell::IdleHint::Idle && wait.caret_remaining_ms <= 300,
            "a down link bounds the idle wait by what is left of the grace");
   }
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                return WorkspaceShellTestAccess::HandleScheduledWake(shell).handled && host_session.host_status().detached;
              },
-             std::chrono::seconds(10), std::chrono::milliseconds(20)),
-         "the grace's end is a scheduled wake that shows the tab detached");
+        "the grace's end is a scheduled wake that shows the tab detached");
   host_session.SendBytes("typed while away");
   Pump(shell);
   WorkspaceShellTestAccess::RefreshStatusBar(shell);
@@ -494,13 +464,11 @@ void TestRemoteProjectTerminalsSayWhereTheyRun() {
            "Enter on a detached tab starts nothing: handle " + std::to_string(host_session.host_handle()) + " was " +
                std::to_string(handle));
     Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-reconnect"), "reconnect");
-    Expect(WaitUntil(
-               [&] {
+    Await([&] {
                  Pump(shell);
                  return host_session.running();
                },
-               std::chrono::seconds(20), std::chrono::milliseconds(5)),
-           "the tab gets its shell back");
+          "the tab gets its shell back");
     Expect(host_session.host_handle() == handle && WorkspaceShellTestAccess::TerminalTabCount(shell) == tabs,
            "the same shell, in the same tab, and no tab added: handle " +
                std::to_string(host_session.host_handle()) + " was " + std::to_string(handle));
@@ -528,35 +496,29 @@ void TestAClosedProjectDoesNotAnswerForItsHost() {
     Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open " + target + ":" + root.string()),
            "a remote project opens: " + root.string());
     mirrors.push_back(WorkspaceShellTestAccess::ProjectRoot(shell));
-    Expect(WaitUntil(
-               [&] {
+    Await([&] {
                  Pump(shell);
                  return state_of(mirrors.back()) == State::Ready;
                },
-               std::chrono::seconds(30), std::chrono::milliseconds(5)),
-           "and connects");
+          "and connects");
   }
   const std::size_t closed = mirrors[0] < mirrors[1] ? 0 : 1;
   const std::filesystem::path open_mirror = mirrors[1 - closed];
   WorkspaceShellTestAccess::CloseProject(shell, closed);
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return state_of(mirrors[closed]) == State::Disconnected;
              },
-             std::chrono::seconds(10), std::chrono::milliseconds(5)),
-         "the closed project's connection goes");
+        "the closed project's connection goes");
   Expect(hosts.SoleHost() == target, "the open project's host is the only host");
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-show-log " + target),
          "Show Log reaches the open project's live session, not the closed one's");
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-reconnect " + target), "reconnect");
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return state_of(open_mirror) == State::Ready;
              },
-             std::chrono::seconds(30), std::chrono::milliseconds(5)),
-         "the open project is connected");
+        "the open project is connected");
   Expect(state_of(mirrors[closed]) == State::Disconnected,
          "and the closed one stays down: its tab is gone");
   RemoveFakeMaster(target);
@@ -649,14 +611,12 @@ void TestAFailedInstallOffersTheInstallCommand() {
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open " + target + ":" + host_root.string()),
          "the remote project opens");
   const std::string key = "remote.project." + WorkspaceShellTestAccess::ProjectRoot(shell).string();
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return workspace::HostBannerKind(WorkspaceShellTestAccess::ProjectRemoteStatus(shell)) ==
                       std::optional(Kind::HostInstallFailed);
              },
-             std::chrono::seconds(30), std::chrono::milliseconds(5)),
-         "the connection fails with the install banner");
+        "the connection fails with the install banner");
   const auto buttons = workspace::EditorBannerButtonsFor(Kind::HostInstallFailed);
   Expect(buttons.size() == 3 && buttons[0].label == "Reconnect" && buttons[1].label == "Copy ssh command" &&
              buttons[2].label == "Copy install command",
@@ -712,13 +672,11 @@ void TestARefusedConnectionIsOneBannerAndRecoveryClearsIt() {
          "the remote project opens");
   const std::string key = "remote.project." + WorkspaceShellTestAccess::ProjectRoot(shell).string();
   const auto banner = [&]() { return workspace::HostBannerKind(WorkspaceShellTestAccess::ProjectRemoteStatus(shell)); };
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return banner() == std::optional(Kind::HostDisconnected);
              },
-             std::chrono::seconds(30), std::chrono::milliseconds(5)),
-         "a refused connection raises the disconnected banner");
+        "a refused connection raises the disconnected banner");
   const auto fresh = [&](const std::string& what) {
     const auto diff = PaintAndDiffWithFullRepaint(shell, canvas, kWidth, kHeight,
                                                   shell.ConsumePendingRenderInvalidation(), [] {});
@@ -746,14 +704,12 @@ void TestARefusedConnectionIsOneBannerAndRecoveryClearsIt() {
   WriteFile(reachable, "");
   const auto outcome = WorkspaceShellTestAccess::ExecuteControlCommand(shell, "banner-action Reconnect");
   Expect(outcome.ok, "the banner's Reconnect is pressable: " + outcome.error);
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return !banner().has_value() &&
                       WorkspaceShellTestAccess::ProjectRemoteStatus(shell).stages.size() >= 2;
              },
-             std::chrono::seconds(30), std::chrono::milliseconds(5)),
-         [&] {
+        [&] {
            const auto& status = WorkspaceShellTestAccess::ProjectRemoteStatus(shell);
            return "recovering takes the banner down: link_down " + std::to_string(status.link_down) + " error '" +
                   status.link_error + "' stages " + std::to_string(status.stages.size()) + " " +
@@ -790,13 +746,11 @@ void TestASignInIsReachedFromTheHostSegment() {
   const auto segment = [&]() -> const workspace::StatusBarSegmentValue& {
     return WorkspaceShellTestAccess::StatusBarSegment(shell, StatusBarSegmentId::Remote);
   };
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return segment().command == "remote-sign-in";
              },
-             std::chrono::seconds(30), std::chrono::milliseconds(5)),
-         [&] { return "a host that needs a sign-in makes its segment the way to the sign-in: '" + segment().text + "'"; });
+        [&] { return "a host that needs a sign-in makes its segment the way to the sign-in: '" + segment().text + "'"; });
   Expect(segment().command_arg == target && segment().menu == workspace::MenuId::None &&
              segment().tone == workspace::StatusTone::Warning,
          "the segment names the host to sign in to, in the warning tone");
@@ -848,13 +802,11 @@ void TestASignInIsReachedFromTheHostSegment() {
   Expect(open_failures() == 0, [&] { return "and takes the warning down: " + WhatTheShellSaid(shell); });
 
   std::filesystem::remove(hold);
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return segment().menu == workspace::MenuId::Remote;
              },
-             std::chrono::seconds(30), std::chrono::milliseconds(5)),
-         [&] {
+        [&] {
            return "signing in gives the segment its menu back: '" + segment().text + "' " + WhatTheShellSaid(shell);
          });
   Expect(segment().command.empty(), "and takes the sign-in command away");
@@ -898,22 +850,19 @@ void TestASignInNeededBeforeTheProjectIsShownStillGetsItsTerminal() {
   std::string error;
   Expect(WorkspaceShellTestAccess::RemoteHosts(shell).PrepareRemoteFolder(folder, &error).has_value(),
          "the host's session starts before its project is shown: " + error);
-  Expect(WaitUntil([&] { return std::filesystem::exists(refused); }, std::chrono::seconds(30),
-                   std::chrono::milliseconds(5)),
-         "the host refuses the key while the shell is still busy elsewhere");
+  Await([&] { return std::filesystem::exists(refused); },
+        "the host refuses the key while the shell is still busy elsewhere");
   std::this_thread::sleep_for(std::chrono::milliseconds(300));
 
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open " + folder), "the remote project opens");
   const auto segment = [&]() -> const workspace::StatusBarSegmentValue& {
     return WorkspaceShellTestAccess::StatusBarSegment(shell, StatusBarSegmentId::Remote);
   };
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return segment().command == "remote-sign-in";
              },
-             std::chrono::seconds(30), std::chrono::milliseconds(5)),
-         [&] { return "the segment offers the sign-in: '" + segment().text + "'"; });
+        [&] { return "the segment offers the sign-in: '" + segment().text + "'"; });
   const std::size_t tabs = WorkspaceShellTestAccess::TerminalTabCount(shell);
   Expect(tabs >= 2 && WorkspaceShellTestAccess::ActiveTerminalTabIndex(shell) == tabs - 1 &&
              WorkspaceShellTestAccess::TerminalTabLabelPrefix(shell, tabs - 1).starts_with("ssh"),
@@ -965,13 +914,11 @@ void TestUnfetchedFilesAreListedAndOpenWhenFetched() {
     const std::vector<std::string> paths = WorkspaceShellTestAccess::ProjectFinderPaths(shell);
     return std::find(paths.begin(), paths.end(), "logs/big.log") != paths.end();
   };
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return std::filesystem::exists(mirror / "main.c") && listed();
              },
-             std::chrono::seconds(30), std::chrono::milliseconds(10)),
-         "the small file arrives, and quick-open lists the big one too");
+        "the small file arrives, and quick-open lists the big one too");
   Expect(!std::filesystem::exists(mirror / "logs" / "big.log"), "which is not on disk");
   const auto row = [&](const std::filesystem::path& path) -> const project::TreeEntry* {
     for (const auto& entry : WorkspaceShellTestAccess::TreeEntries(shell)) {
@@ -995,23 +942,19 @@ void TestUnfetchedFilesAreListedAndOpenWhenFetched() {
     return false;
   };
   Expect(fetching_row(), "a row says it is being fetched");
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return WorkspaceShellTestAccess::ActiveEditor(shell).path() == mirror / "logs" / "big.log";
              },
-             std::chrono::seconds(30), std::chrono::milliseconds(10)),
-         "opening it fetches it, then opens it");
+        "opening it fetches it, then opens it");
   Expect(!fetching_row(), "and the row goes");
   Expect(ReadFile(mirror / "logs" / "big.log") == big, "with the host's bytes");
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                const project::TreeEntry* fetched = row(mirror / "logs");
                return fetched != nullptr && !fetched->pending;
              },
-             std::chrono::seconds(20), std::chrono::milliseconds(10)),
-         "and nothing is pending any more");
+        "and nothing is pending any more");
   RemoveFakeMaster(target);
 }
 
@@ -1026,13 +969,11 @@ void TestConflictMergesThreeWaysToTheHost() {
          "the command is accepted");
   const std::filesystem::path mirror = WorkspaceShellTestAccess::ProjectRoot(shell);
   const std::filesystem::path file = mirror / "notes.txt";
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return std::filesystem::exists(file) && ReadFile(file) == "a\nb\nc\n" && MirrorIsSynced(shell);
              },
-             std::chrono::seconds(30), std::chrono::milliseconds(10)),
-         "the mirror fills");
+        "the mirror fills");
   WorkspaceShellTestAccess::OpenFile(shell, file);
   DisconnectAndWait(shell, target);
   WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(2, 0);
@@ -1049,38 +990,32 @@ void TestConflictMergesThreeWaysToTheHost() {
     }
     return nullptr;
   };
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return find_row() != nullptr;
              },
-             std::chrono::seconds(20), std::chrono::milliseconds(10)),
-         "a conflict row appears");
+        "a conflict row appears");
   const auto* row = find_row();
   Expect(row != nullptr && row->actions.size() == 3 && row->actions[0].label == "Merge",
          "with Merge first");
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-resolve " + file.string() + " merge"),
          "Merge is accepted");
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return WorkspaceShellTestAccess::ActiveTabIsMerge(shell);
              },
-             std::chrono::seconds(20), std::chrono::milliseconds(10)),
-         "the merge editor opens");
+        "the merge editor opens");
   Expect(WorkspaceShellTestAccess::ActiveMerge(shell).result_viewport.SerializeDocumentText() == "A\nb\nXc\n",
          "both sides' edits merge cleanly: '" + WorkspaceShellTestAccess::ActiveMerge(shell).result_viewport.SerializeDocumentText() +
              "'");
   WorkspaceShellTestAccess::MarkMergeResolved(shell);
   Expect(WorkspaceShellTestAccess::ActiveMerge(shell).marked_resolved,
          "Mark Resolved is accepted: " + WorkspaceShellTestAccess::ActiveMerge(shell).status_message);
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return ReadFile(host_root / "notes.txt") == "A\nb\nXc\n" && find_row() == nullptr;
              },
-             std::chrono::seconds(20), std::chrono::milliseconds(10)),
-         [&] { return "the result reaches the host and the row goes: '" + ReadFile(host_root / "notes.txt") + "'"; });
+        [&] { return "the result reaches the host and the row goes: '" + ReadFile(host_root / "notes.txt") + "'"; });
   RemoveFakeMaster(target);
 }
 
@@ -1095,13 +1030,11 @@ void TestAOneSidedConflictOffersNoMerge() {
          "the command is accepted");
   const std::filesystem::path mirror = WorkspaceShellTestAccess::ProjectRoot(shell);
   const std::filesystem::path file = mirror / "changes/x/design.md";
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return std::filesystem::exists(file) && MirrorIsSynced(shell);
              },
-             std::chrono::seconds(30), std::chrono::milliseconds(10)),
-         "the mirror fills");
+        "the mirror fills");
   DisconnectAndWait(shell, target);
   WorkspaceShellTestAccess::OpenFile(shell, file);
   WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 0);
@@ -1125,13 +1058,11 @@ void TestAOneSidedConflictOffersNoMerge() {
     for (const auto& n : WorkspaceShellTestAccess::ActiveNotifications(shell)) all += " | " + n.message;
     return all;
   };
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return find(row_key) != nullptr;
              },
-             std::chrono::seconds(30), std::chrono::milliseconds(10)),
-         [&] {
+        [&] {
            std::string host_files;
            for (const auto& entry : std::filesystem::recursive_directory_iterator(host_root)) {
              host_files += " " + std::filesystem::relative(entry.path(), host_root).string();
@@ -1156,25 +1087,21 @@ void TestAOneSidedConflictOffersNoMerge() {
   }
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-resolve " + file.string() + " merge"),
          "a Merge asked for anyway is answered");
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return messages().find("nothing to merge") != std::string::npos;
              },
-             std::chrono::seconds(10), std::chrono::milliseconds(10)),
-         [&] { return "it says there is nothing to merge:" + messages(); });
+        [&] { return "it says there is nothing to merge:" + messages(); });
   for (const auto& n : WorkspaceShellTestAccess::ActiveNotifications(shell)) {
     Expect(n.tone != workspace::NotificationService::Tone::Error, "and raises no error: " + n.message);
   }
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-resolve " + file.string() + " remote"),
          "Take Remote is accepted");
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return !std::filesystem::exists(file) && find(row_key) == nullptr;
              },
-             std::chrono::seconds(20), std::chrono::milliseconds(10)),
-         [&] { return "the local copy goes as the remote's did, and the row with it:" + messages(); });
+        [&] { return "the local copy goes as the remote's did, and the row with it:" + messages(); });
   for (const auto& n : WorkspaceShellTestAccess::ActiveNotifications(shell)) {
     Expect(n.tone != workspace::NotificationService::Tone::Error, "no error after Take Remote: " + n.message);
   }
@@ -1194,13 +1121,11 @@ void TestASaveTheHostRefusesHasARowWithRetry() {
          "the command is accepted");
   const std::filesystem::path mirror = WorkspaceShellTestAccess::ProjectRoot(shell);
   const std::filesystem::path file = mirror / "locked/a.txt";
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return std::filesystem::exists(file) && MirrorIsSynced(shell);
              },
-             std::chrono::seconds(30), std::chrono::milliseconds(10)),
-         "the mirror fills");
+        "the mirror fills");
   namespace fs = std::filesystem;
   fs::permissions(host_root / "locked", fs::perms::owner_read | fs::perms::owner_exec);
   WorkspaceShellTestAccess::OpenFile(shell, file);
@@ -1222,13 +1147,11 @@ void TestASaveTheHostRefusesHasARowWithRetry() {
     for (const auto& n : WorkspaceShellTestAccess::ActiveNotifications(shell)) all += " | " + n.message;
     return all;
   };
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return find() != nullptr;
              },
-             std::chrono::seconds(30), std::chrono::milliseconds(10)),
-         [&] { return "a blocked-save row appears:" + messages(); });
+        [&] { return "a blocked-save row appears:" + messages(); });
   {
     const auto* row = find();
     std::string labels;
@@ -1250,13 +1173,11 @@ void TestASaveTheHostRefusesHasARowWithRetry() {
   fs::permissions(host_root / "locked", fs::perms::owner_all);
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-blocked " + file.string() + " retry"),
          "Retry is accepted");
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return ReadFile(host_root / "locked/a.txt") == "mine base\n" && find() == nullptr;
              },
-             std::chrono::seconds(20), std::chrono::milliseconds(10)),
-         [&] { return "the retried save lands on the host and the row goes:" + messages(); });
+        [&] { return "the retried save lands on the host and the row goes:" + messages(); });
   Expect(WorkspaceShellTestAccess::ControlQuery(shell, "status")["remote"]["blocked"].AsInt(-1) == 0,
          "nothing is blocked any more");
   Expect(!WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-blocked " + file.string() + " retry"),
@@ -1275,8 +1196,7 @@ void TestConflictsBatchIntoOneRowAndTheConflictsView() {
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open " + target + ":" + host_root.string()),
          "the command is accepted");
   const std::filesystem::path mirror = WorkspaceShellTestAccess::ProjectRoot(shell);
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                const auto holds = [&](const char* name, const char* bytes) {
                  return std::filesystem::exists(mirror / name) && ReadFile(mirror / name) == bytes;
@@ -1284,8 +1204,7 @@ void TestConflictsBatchIntoOneRowAndTheConflictsView() {
                return holds("a.txt", "a\n") && holds("b.txt", "b\n") && holds("c.txt", "c\n") &&
                       MirrorIsSynced(shell);
              },
-             std::chrono::seconds(30), std::chrono::milliseconds(10)),
-         "the mirror fills");
+        "the mirror fills");
   DisconnectAndWait(shell, target);
   for (std::size_t i = 0; const char* name : {"a.txt", "b.txt", "c.txt"}) {
     WorkspaceShellTestAccess::OpenFile(shell, mirror / name);
@@ -1311,14 +1230,12 @@ void TestConflictsBatchIntoOneRowAndTheConflictsView() {
     }
     return count;
   };
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                const auto* row = row_with_key(summary_key);
                return row != nullptr && row->message.rfind("3 files changed locally and on", 0) == 0;
              },
-             std::chrono::seconds(30), std::chrono::milliseconds(10)),
-         "one counted row for the three conflicts");
+        "one counted row for the three conflicts");
   {
     const auto* row = row_with_key(summary_key);
     Expect(row != nullptr && row->actions.size() == 3 && row->actions[0].label == "Keep All Local" &&
@@ -1376,15 +1293,13 @@ void TestConflictsBatchIntoOneRowAndTheConflictsView() {
   Expect(WorkspaceShellTestAccess::OpenGitSidebarEntry(shell, rows()[5].entry_index), "Enter on b.txt is taken");
   Expect(rows()[5].label == "[x] b.txt" && rows()[0].detail == "2 of 3 selected", "b.txt too:" + row_ids());
   Expect(WorkspaceShellTestAccess::OpenGitSidebarEntry(shell, rows()[1].entry_index), "Keep Local is taken");
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return ReadFile(host_root / "a.txt") == "mine a\n" && ReadFile(host_root / "b.txt") == "mine b\n" &&
                       row_with_key(summary_key) == nullptr && own_rows() == 1 &&
                       row_with_key("remote.conflict." + (mirror / "c.txt").string()) != nullptr;
              },
-             std::chrono::seconds(30), std::chrono::milliseconds(10)),
-         "the host takes the two; the one left has its own row and the counted row is gone");
+        "the host takes the two; the one left has its own row and the counted row is gone");
   Expect(rows().size() == 5 && rows()[4].id == "c.txt" && rows()[4].label == "[ ] c.txt" &&
              rows()[0].detail == "0 of 1 selected",
          "the view follows: one file left, its tick gone with the settled ones:" + row_ids());
@@ -1393,13 +1308,11 @@ void TestConflictsBatchIntoOneRowAndTheConflictsView() {
          "every file is ticked and the row offers to clear:" + row_ids());
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-resolve-all " + mirror.string() + " remote"),
          "Take All Remote is accepted");
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return ReadFile(mirror / "c.txt") == "agent c.txt\n" && own_rows() == 0 && rows().empty();
              },
-             std::chrono::seconds(30), std::chrono::milliseconds(10)),
-         [&] { return "the mirror takes the host's c.txt; no row and no conflict is left:" + row_ids(); });
+        [&] { return "the mirror takes the host's c.txt; no row and no conflict is left:" + row_ids(); });
   Expect(!WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-resolve-all remote"),
          "with nothing in conflict the command is rejected");
   RemoveFakeMaster(target);
@@ -1478,13 +1391,11 @@ bool TerminalShows(terminal::TerminalSession& session, std::string_view text) {
 void PrintBannerOnTheHost(WorkspaceShell& shell, terminal::TerminalSession& session, std::uint16_t port) {
   session.SendBytes("printf '  Local:   http://localhost:%s/\\n' " + std::to_string(port) + "\r");
   const std::string banner = "localhost:" + std::to_string(port) + "/";
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return TerminalShows(session, banner);
              },
-             std::chrono::seconds(30), std::chrono::milliseconds(10)),
-         "the host terminal printed " + banner);
+        "the host terminal printed " + banner);
 }
 
 void TestMentionsLocalPortReadsADevServersBanner() {
@@ -1509,19 +1420,18 @@ void TestAPortTheProjectsTerminalPrintedIsTheProjects() {
   const std::string target = "dev@fake-printed-" + std::to_string(::getpid());
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open " + target + ":" + host_root.string()),
          "connect");
-  const auto pump_until = [&](auto predicate, std::chrono::milliseconds timeout) {
-    return WaitUntil(
+  const auto pump_until = [&](auto predicate, std::string_view what) {
+    Await(
         [&] {
           Pump(shell);
           return predicate();
         },
-        timeout, std::chrono::milliseconds(10));
+        what);
   };
   terminal::TerminalSession& terminal = WorkspaceShellTestAccess::TerminalTabSession(shell, 0);
-  Expect(pump_until([&] { return WorkspaceShellTestAccess::RemoteHosts(shell).PortsWatched(target) &&
+  pump_until([&] { return WorkspaceShellTestAccess::RemoteHosts(shell).PortsWatched(target) &&
                                  terminal.running() && terminal.is_host_terminal(); },
-                    std::chrono::seconds(30)),
-         "connected, ports watched, the project's host terminal up");
+      "connected, ports watched, the project's host terminal up");
   const auto forwarded = [&](std::uint16_t port) {
     return WorkspaceShellTestAccess::RemoteHosts(shell).CommandText(target, "port:" + std::to_string(port)).has_value();
   };
@@ -1531,9 +1441,9 @@ void TestAPortTheProjectsTerminalPrintedIsTheProjects() {
   Expect(::listen(server, 1) == 0, "the server listens");
   auto [unprinted, unprinted_port] = ListenOnAChosenPort(static_cast<std::uint16_t>(port + 1));
   Expect(unprinted >= 0, "and a listener nobody printed");
-  Expect(pump_until([&] { return forwarded(port); }, std::chrono::seconds(30)),
-         "the printed one is forwarded as the project's");
-  (void)pump_until([] { return false; }, kServerSampleInterval * 3);
+  pump_until([&] { return forwarded(port); }, "the printed one is forwarded as the project's");
+  pump_until([&] { return WorkspaceShellTestAccess::RemoteHosts(shell).WaitsForItsBanner(target, unprinted_port); },
+             "the host's sample finds the unprinted one, and it waits for its banner");
   Expect(!forwarded(unprinted_port), "the unprinted one is left alone");
   ::close(server);
   ::close(unprinted);
@@ -1580,19 +1490,27 @@ struct PrintedPortHost {
     Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open " + target + ":" + host_root.string()),
            "connect");
     terminal = &WorkspaceShellTestAccess::TerminalTabSession(shell, 0);
-    Expect(PumpUntil([&] { return WorkspaceShellTestAccess::RemoteHosts(shell).PortsWatched(target) &&
+    PumpUntil([&] { return WorkspaceShellTestAccess::RemoteHosts(shell).PortsWatched(target) &&
                                   terminal->running() && terminal->is_host_terminal(); },
-                     std::chrono::seconds(30)),
-           "connected, ports watched, the project's host terminal up");
+        "connected, ports watched, the project's host terminal up");
   }
 
-  bool PumpUntil(const std::function<bool()>& predicate, std::chrono::milliseconds timeout) {
-    return WaitUntil(
+  void PumpUntil(const std::function<bool()>& predicate, std::string_view what) {
+    Await(
         [&] {
           Pump(shell);
           return predicate();
         },
-        timeout, std::chrono::milliseconds(10));
+        what);
+  }
+
+  void AwaitAListenerPrintedAfter(std::uint16_t port) {
+    auto [later, later_port] = BindSharingAChosenPort(static_cast<std::uint16_t>(port + 1));
+    Expect(later >= 0 && ::listen(later, 1) == 0, "a later program listens");
+    Print(later_port);
+    PumpUntil([&] { return Forwarded(later_port) && Announced(later_port); },
+              "a listener printed later is forwarded and announced: the samples and banners before it were all decided");
+    ::close(later);
   }
 
   void Print(std::uint16_t port) { PrintBannerOnTheHost(shell, *terminal, port); }
@@ -1613,15 +1531,15 @@ void TestAListenerThatReplacesOneFromBeforeTheConnectionIsDecided() {
   auto [before, port] = BindSharingAChosenPort(static_cast<std::uint16_t>(ProcessPortBase(23000) + 10));
   Expect(before >= 0 && ::listen(before, 1) == 0, "a dev server listens before the connection");
   fixture.Connect();
-  (void)fixture.PumpUntil([] { return false; }, kServerSampleInterval * 3);
+  fixture.AwaitAListenerPrintedAfter(port);
   Expect(!fixture.Forwarded(port), "a port listening at connect is left alone");
   const int after = BindSharingThePort(port);
   Expect(after >= 0, "the dev server restarts on the same port");
   fixture.Print(port);
   Expect(::listen(after, 1) == 0, "and listens again, having printed where");
   ::close(before);
-  Expect(fixture.PumpUntil([&] { return fixture.Forwarded(port); }, std::chrono::seconds(30)),
-         "the listener that replaced the one from before the connection is forwarded as the project's");
+  fixture.PumpUntil([&] { return fixture.Forwarded(port); },
+      "the listener that replaced the one from before the connection is forwarded as the project's");
   ::close(after);
 }
 
@@ -1632,8 +1550,8 @@ void TestARestartOfAForwardedPortKeepsItsForwardSilently() {
   Expect(first >= 0, "a dev server binds its port");
   fixture.Print(port);
   Expect(::listen(first, 1) == 0, "and listens, having printed where");
-  Expect(fixture.PumpUntil([&] { return fixture.Forwarded(port) && fixture.Announced(port); }, std::chrono::seconds(30)),
-         "it is forwarded and announced");
+  fixture.PumpUntil([&] { return fixture.Forwarded(port) && fixture.Announced(port); },
+      "it is forwarded and announced");
   (void)WorkspaceShellTestAccess::ExpireNotificationsAt(fixture.shell, std::numeric_limits<std::uint64_t>::max());
   Expect(!fixture.Announced(port), "the announcement is gone");
   for (int restart = 0; restart < 3; ++restart) {
@@ -1642,8 +1560,7 @@ void TestARestartOfAForwardedPortKeepsItsForwardSilently() {
     fixture.Print(port);
     ::close(first);
     first = next;
-    (void)fixture.PumpUntil([&] { return fixture.Announced(port) || !fixture.Forwarded(port); },
-                            kServerSampleInterval * 3);
+    fixture.AwaitAListenerPrintedAfter(port);
     Expect(fixture.Forwarded(port), "the forward is kept through restart " + std::to_string(restart + 1));
     Expect(!fixture.Announced(port), "and nothing is shown for it");
   }
@@ -1655,14 +1572,13 @@ void TestAPortThatListensBeforeItsBannerIsForwardedWhenPrinted() {
   fixture.Connect();
   auto [server, port] = BindSharingAChosenPort(static_cast<std::uint16_t>(ProcessPortBase(23000) + 5));
   Expect(server >= 0 && ::listen(server, 1) == 0, "a dev server listens before it prints where");
-  Expect(fixture.PumpUntil([&] { return WorkspaceShellTestAccess::RemoteHosts(fixture.shell).WaitsForItsBanner(
+  fixture.PumpUntil([&] { return WorkspaceShellTestAccess::RemoteHosts(fixture.shell).WaitsForItsBanner(
                                             fixture.target, port); },
-                           std::chrono::seconds(30)),
-         "the host's sample finds it, and it waits for its banner");
+      "the host's sample finds it, and it waits for its banner");
   Expect(!fixture.Forwarded(port), "unprinted, it is not forwarded yet");
   fixture.Print(port);
-  Expect(fixture.PumpUntil([&] { return fixture.Forwarded(port) && fixture.Announced(port); }, std::chrono::seconds(30)),
-         "once the project's terminal prints it, it is forwarded as the project's and announced");
+  fixture.PumpUntil([&] { return fixture.Forwarded(port) && fixture.Announced(port); },
+      "once the project's terminal prints it, it is forwarded as the project's and announced");
   Expect(!WorkspaceShellTestAccess::RemoteHosts(fixture.shell).WaitsForItsBanner(fixture.target, port),
          "and no longer waits");
   ::close(server);
@@ -1674,13 +1590,13 @@ void TestAPortWaitingForItsBannerIsForgottenWhenItStopsListening() {
   auto [server, port] = BindSharingAChosenPort(static_cast<std::uint16_t>(ProcessPortBase(23000) + 18));
   Expect(server >= 0 && ::listen(server, 1) == 0, "a program listens and prints nothing");
   workspace::RemoteHostService& hosts = WorkspaceShellTestAccess::RemoteHosts(fixture.shell);
-  Expect(fixture.PumpUntil([&] { return hosts.WaitsForItsBanner(fixture.target, port); }, std::chrono::seconds(30)),
-         "it waits for its banner");
+  fixture.PumpUntil([&] { return hosts.WaitsForItsBanner(fixture.target, port); },
+      "it waits for its banner");
   ::close(server);
-  Expect(fixture.PumpUntil([&] { return !hosts.WaitsForItsBanner(fixture.target, port); }, std::chrono::seconds(30)),
-         "once it stops listening it is forgotten");
+  fixture.PumpUntil([&] { return !hosts.WaitsForItsBanner(fixture.target, port); },
+      "once it stops listening it is forgotten");
   fixture.Print(port);
-  (void)fixture.PumpUntil([] { return false; }, std::chrono::seconds(1));
+  fixture.AwaitAListenerPrintedAfter(port);
   Expect(!fixture.Forwarded(port), "and a later banner forwards nothing that is not listening");
 }
 
@@ -1693,22 +1609,22 @@ void TestTwoProjectsOnAHostSubscribeToItsPortsOnceEach() {
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(
              fixture.shell, "remote-open " + fixture.target + ":" + second.string()),
          "a second project on the same host");
-  Expect(fixture.PumpUntil([&] { return subscriptions() == 2; }, std::chrono::seconds(30)),
-         "each connection subscribes to the host's ports");
+  fixture.PumpUntil([&] { return subscriptions() == 2; },
+      "each connection subscribes to the host's ports");
   const std::filesystem::path first = fixture.host.home / "src" / "restart";
   for (const std::string text : {"once\n", "twice\n", "thrice\n"}) {
     for (const std::filesystem::path& file : {first / "a.txt", second / "b.txt"}) {
       const std::filesystem::path mirrored =
           project::ProjectId::ForRemote(fixture.target, file.parent_path().string()).IoRoot() / file.filename();
       WriteFile(file, text);
-      Expect(fixture.PumpUntil([&] { return ReadFile(mirrored) == text; }, std::chrono::seconds(30)),
-             "a change on the host reaches its project");
+      fixture.PumpUntil([&] { return Holds(mirrored, text); },
+          "a change on the host reaches its project");
     }
   }
   const auto [listener, port] = BindSharingAChosenPort(static_cast<std::uint16_t>(ProcessPortBase(23000) + 21));
   Expect(listener >= 0 && WorkspaceShellTestAccess::RemoteHosts(fixture.shell).ForwardPort(fixture.target, port),
          "a job queued behind whatever the switches asked for");
-  Expect(fixture.PumpUntil([&] { return fixture.Forwarded(port); }, std::chrono::seconds(30)), "and done");
+  fixture.PumpUntil([&] { return fixture.Forwarded(port); }, "and done");
   ::close(listener);
   Expect(subscriptions() == 2, "and not again: " + std::to_string(subscriptions()));
 }
@@ -1726,13 +1642,11 @@ void TestAPortThatStartsListeningIsForwarded() {
   const std::string target = "dev@fake-ports-" + std::to_string(::getpid());
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open " + target + ":" + host_root.string()),
          "connect");
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return WorkspaceShellTestAccess::RemoteHosts(shell).PortsWatched(target);
              },
-             std::chrono::seconds(30), std::chrono::milliseconds(5)),
-         "connected, and the host's ports are watched");
+        "connected, and the host's ports are watched");
   const auto row_for = [&](std::uint16_t port) -> const workspace::NotificationService::Notification* {
     const std::string key = "remote.forward." + target + "." + std::to_string(port);
     for (const auto& row : WorkspaceShellTestAccess::ActiveNotifications(shell)) {
@@ -1749,28 +1663,28 @@ void TestAPortThatStartsListeningIsForwarded() {
   const auto forwarded = [&](std::uint16_t port) {
     return WorkspaceShellTestAccess::RemoteHosts(shell).CommandText(target, "port:" + std::to_string(port)).has_value();
   };
-  const auto pump_until = [&](auto predicate) {
-    return WaitUntil(
+  const auto pump_until = [&](auto predicate, auto&& what) {
+    Await(
         [&] {
           Pump(shell);
           return predicate();
         },
-        std::chrono::seconds(30), std::chrono::milliseconds(10));
+        what);
   };
 
   auto [fd, port] = ListenOnAChosenPort(ProcessPortBase(20000));
   Expect(fd >= 0, "a dev server starts listening on the host");
-  Expect(pump_until([&] { return announced(port); }), "it is forwarded and announced");
+  pump_until([&] { return announced(port); }, "it is forwarded and announced");
   ::close(fd);
-  Expect(pump_until([&] { return row_for(port) == nullptr && !forwarded(port); }),
-         [&] {
+  pump_until([&] { return row_for(port) == nullptr && !forwarded(port); },
+      [&] {
            return std::string("when it stops listening the automatic forward goes, quietly (row ") +
                   (row_for(port) != nullptr ? "still shown" : "gone") + ", forward " +
                   (forwarded(port) ? "still registered" : "gone") + ")";
          });
   auto [again, again_port] = ListenOnAChosenPort(port);
   Expect(again >= 0 && again_port == port, "the dev server restarts on its port");
-  Expect(pump_until([&] { return forwarded(port); }), "its forward is made again");
+  pump_until([&] { return forwarded(port); }, "its forward is made again");
   Expect(row_for(port) == nullptr, "without a second row");
   ::close(again);
 
@@ -1807,12 +1721,12 @@ void TestAPortThatStartsListeningIsForwarded() {
   (void)spawn_listener(ephemeral, 0);
   platform::AsyncSubprocess dev_server;
   const std::uint16_t chosen = spawn_listener(dev_server, static_cast<std::uint16_t>(stranger_port + 1));
-  Expect(pump_until([&] {
+  pump_until([&] {
            const auto* row = row_for(chosen);
            return row != nullptr && row->message.find(" on " + target + " in ports is available at localhost:") !=
                                         std::string::npos;
-         }),
-         "the project's dev server is forwarded and announced as the project's");
+         },
+      "the project's dev server is forwarded and announced as the project's");
   Expect(!forwarded(stranger_port) && row_for(stranger_port) == nullptr,
          "a listener no project started is not forwarded");
   std::ifstream range_file("/proc/sys/net/ipv4/ip_local_port_range");
@@ -1836,13 +1750,13 @@ void TestAPortThatStartsListeningIsForwarded() {
   dev_server.Shutdown(1000);
   ephemeral.Shutdown(1000);
   ::close(stranger);
-  Expect(pump_until([&] { return !forwarded(chosen); }), "the dev server's forward goes with it");
+  pump_until([&] { return !forwarded(chosen); }, "the dev server's forward goes with it");
 
   Expect(WorkspaceShellTestAccess::SetSettingValueTransient(shell, "remote.auto_forward_ports_notify", "false"),
          "announcements off");
   platform::AsyncSubprocess quiet_server;
   const std::uint16_t quiet = spawn_listener(quiet_server, static_cast<std::uint16_t>(chosen + 1));
-  Expect(pump_until([&] { return forwarded(quiet); }), "the project's dev server is forwarded");
+  pump_until([&] { return forwarded(quiet); }, "the project's dev server is forwarded");
   Expect(row_for(quiet) == nullptr, "with no row");
   quiet_server.Shutdown(1000);
   RemoveFakeMaster(target);
@@ -1885,7 +1799,7 @@ void TestProjectHomeStatusBlockFollowsTheConnection() {
              syncing.stages[2].text == "syncing 3 / 10 files" &&
              syncing.stages[2].state == Stage::Active,
          "a first sync's progress: '" + (syncing.stages.size() == 3 ? syncing.stages[2].text : std::string()) + "'");
-  sync.synced_once = true;
+  sync.passes_completed = 1;
   sync.absent = 0;
   sync.dirty = 2;
   const editor::WelcomeRemoteStatus synced = block(State::Ready);
@@ -1910,23 +1824,19 @@ void TestRemoveMirrorDimsForAMirrorDeletedOutsideTheEditor() {
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open " + target + ":" + host_root.string()),
          "the remote project opens");
   const std::filesystem::path mirror = WorkspaceShellTestAccess::ProjectRoot(shell);
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return std::filesystem::exists(mirror / "a.txt");
              },
-             std::chrono::seconds(30), std::chrono::milliseconds(10)),
-         "the mirror fills");
+        "the mirror fills");
   Expect(!WorkspaceShellTestAccess::IsActionEnabled(shell, ActionId::RemoteRemoveMirror),
          "an open project's mirror is not removable: dimmed");
   WorkspaceShellTestAccess::CloseProject(shell, 0);
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return WorkspaceShellTestAccess::IsActionEnabled(shell, ActionId::RemoteRemoveMirror);
              },
-             std::chrono::seconds(10), std::chrono::milliseconds(10)),
-         "closed, its mirror is removable");
+        "closed, its mirror is removable");
   for (int attempt = 0; attempt < 100 && std::filesystem::exists(mirror.parent_path()); ++attempt) {
     std::error_code ignored;
     std::filesystem::remove_all(mirror.parent_path(), ignored);
@@ -1954,13 +1864,11 @@ void TestRemoveMirrorDeletesAClosedMirrorAndKeepsUnsentSaves() {
                                                       "remote-open " + target + ":" + host_root.string()),
          "the remote project opens");
   const std::filesystem::path mirror = WorkspaceShellTestAccess::ProjectRoot(shell);
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return std::filesystem::exists(mirror / "main.c") && MirrorIsSynced(shell);
              },
-             std::chrono::seconds(30), std::chrono::milliseconds(10)),
-         "the mirror fills from the host");
+        "the mirror fills from the host");
   const std::weak_ptr<const platform::ProcessLauncher> launcher = WorkspaceShellTestAccess::SharedProjectLauncher(shell);
   auto outcome = WorkspaceShellTestAccess::ExecuteControlCommand(shell, "remote-remove-mirror " + mirror.string());
   Expect(!outcome.ok && outcome.error.find("close the project first") != std::string::npos,
@@ -1968,26 +1876,22 @@ void TestRemoveMirrorDeletesAClosedMirrorAndKeepsUnsentSaves() {
   Expect(std::filesystem::exists(mirror / "main.c"), "and nothing was deleted");
 
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-disconnect"), "disconnect");
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return WorkspaceShellTestAccess::StatusBarSegmentText(shell, StatusBarSegmentId::Remote)
                           .find("disconnected") != std::string::npos;
              },
-             std::chrono::seconds(10), std::chrono::milliseconds(10)),
-         "disconnected");
+        "disconnected");
   WorkspaceShellTestAccess::OpenFile(shell, mirror / "main.c");
   WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 0);
   WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("// offline\n");
   ExpectSavedLocally(shell, 0, "the offline save succeeds locally");
   WorkspaceShellTestAccess::CloseProject(shell, 0);
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return !WorkspaceShellTestAccess::StatusBarSegmentVisible(shell, StatusBarSegmentId::Remote);
              },
-             std::chrono::seconds(10), std::chrono::milliseconds(10)),
-         "the project is closed");
+        "the project is closed");
 
   Expect(WorkspaceShellTestAccess::IsActionEnabled(shell, ActionId::RemoteRemoveMirror),
          "Remove Mirror is available for a closed remote project");
@@ -2031,19 +1935,20 @@ void TestRemoveMirrorDeletesAClosedMirrorAndKeepsUnsentSaves() {
     (void)shell.HandleEvent(escape);
   }
   const std::string removal_key = "remote.remove-mirror." + mirror.string();
-  const auto removal_said = [&](workspace::NotificationService::Tone tone, std::string_view text) {
-    return WaitUntil(
+  const auto removal_said = [&](workspace::NotificationService::Tone tone, std::string_view text,
+                                const std::function<std::string()>& describe) {
+    Await(
         [&] {
           Pump(shell);
           const auto* row = FindRow(shell, removal_key);
           return row != nullptr && row->tone == tone && row->message.find(text) != std::string::npos;
         },
-        std::chrono::seconds(30), std::chrono::milliseconds(10));
+        describe);
   };
   outcome = WorkspaceShellTestAccess::ExecuteControlCommand(shell, "remote-remove-mirror " + mirror.string());
   Expect(outcome.ok, "the removal is taken without the window waiting on the disk: " + outcome.error);
-  Expect(removal_said(workspace::NotificationService::Tone::Warning, "1 change that never reached"),
-         "a mirror with an unsent save is kept, and the refusal names the count: " + WhatTheShellSaid(shell));
+  removal_said(workspace::NotificationService::Tone::Warning, "1 change that never reached",
+      [&] { return "a mirror with an unsent save is kept, and the refusal names the count: " + WhatTheShellSaid(shell); });
   Expect(FindRow(shell, removal_key)->message.find("discard") != std::string::npos,
          "and says how to remove it anyway: " + WhatTheShellSaid(shell));
   Expect(std::filesystem::exists(mirror / "main.c"), "the mirror is still there");
@@ -2051,8 +1956,8 @@ void TestRemoveMirrorDeletesAClosedMirrorAndKeepsUnsentSaves() {
   outcome = WorkspaceShellTestAccess::ExecuteControlCommand(
       shell, "remote-remove-mirror " + mirror.string() + " discard");
   Expect(outcome.ok, "with discard the removal is taken: " + outcome.error);
-  Expect(removal_said(workspace::NotificationService::Tone::Info, "Removed the mirror of"),
-         "and the mirror is removed: " + WhatTheShellSaid(shell));
+  removal_said(workspace::NotificationService::Tone::Info, "Removed the mirror of",
+               [&] { return "and the mirror is removed: " + WhatTheShellSaid(shell); });
   Expect(!std::filesystem::exists(mirror.parent_path()),
          "the tree and its metadata are gone: " + mirror.parent_path().string());
   Expect(!launcher.expired(), "a git command or search still running through the launcher keeps a live one");
@@ -2083,13 +1988,11 @@ void TestARemoteProjectIsOpenInOneWindowAtATime() {
   PointAtFakeHost(first, host);
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(first, open), "the first window opens the project");
   const std::filesystem::path mirror = WorkspaceShellTestAccess::ProjectRoot(first);
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(first);
                return std::filesystem::exists(mirror / "main.c");
              },
-             std::chrono::seconds(30), std::chrono::milliseconds(10)),
-         "its mirror fills");
+        "its mirror fills");
 
   WorkspaceShell second;
   PointAtFakeHost(second, host);
@@ -2103,25 +2006,21 @@ void TestARemoteProjectIsOpenInOneWindowAtATime() {
   Expect(!WorkspaceShellTestAccess::RemoteHosts(second).IsRemoteProject(mirror), "it holds no project of it");
   outcome = WorkspaceShellTestAccess::ExecuteControlCommand(second, "remote-remove-mirror " + mirror.string() + " discard");
   Expect(outcome.ok, "a removal is taken: " + outcome.error);
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(second);
                const auto* row = FindRow(second, "remote.remove-mirror." + mirror.string());
                return row != nullptr && row->message.find(why) != std::string::npos;
              },
-             std::chrono::seconds(30), std::chrono::milliseconds(10)),
-         [&] { return "and refused while the first window has the project open: " + WhatTheShellSaid(second); });
+        [&] { return "and refused while the first window has the project open: " + WhatTheShellSaid(second); });
   Expect(ReadFile(mirror / "main.c") == "int main(void) { return 0; }\n", "the first window's mirror is untouched");
 
   WorkspaceShellTestAccess::CloseProject(first, 0);
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(first);
                Pump(second);
                return WorkspaceShellTestAccess::ExecuteCommandLine(second, open);
              },
-             std::chrono::seconds(30), std::chrono::milliseconds(20)),
-         [&] { return "closing the project in the first window, still running, lets the second open it: " +
+        [&] { return "closing the project in the first window, still running, lets the second open it: " +
              WhatTheShellSaid(second); });
   outcome = WorkspaceShellTestAccess::ExecuteControlCommand(first, open);
   Expect(!outcome.ok && outcome.error.find(why) != std::string::npos, "now the first is refused: " + outcome.error);
@@ -2138,24 +2037,20 @@ void ReopenRightAfterClosingWithAnUnsentSave(bool connected) {
   PointAtFakeHost(shell, host);
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, open), "the project opens");
   const std::filesystem::path mirror = WorkspaceShellTestAccess::ProjectRoot(shell);
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return MirrorIsSynced(shell) && std::filesystem::exists(mirror / "main.c") &&
                       ReadFile(mirror / "main.c") == "int x;\n";
              },
-             std::chrono::seconds(30), std::chrono::milliseconds(10)),
-         "its mirror fills");
+        "its mirror fills");
   if (!connected) {
     Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-disconnect"), "disconnect");
-    Expect(WaitUntil(
-               [&] {
+    Await([&] {
                  Pump(shell);
                  return WorkspaceShellTestAccess::StatusBarSegmentText(shell, StatusBarSegmentId::Remote)
                             .find("disconnected") != std::string::npos;
                },
-               std::chrono::seconds(10), std::chrono::milliseconds(10)),
-           "disconnected");
+          "disconnected");
   }
   WorkspaceShellTestAccess::OpenFile(shell, mirror / "main.c");
   WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 0);
@@ -2166,13 +2061,11 @@ void ReopenRightAfterClosingWithAnUnsentSave(bool connected) {
     Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, open),
            "closed and reopened at once, it is not refused as open elsewhere: " + WhatTheShellSaid(shell));
   }
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return ReadFile(host_root / "main.c") == "// unsent\nint x;\n";
              },
-             std::chrono::seconds(60), std::chrono::milliseconds(10)),
-         [&] { return "the save reaches the host: '" + ReadFile(host_root / "main.c") + "' " + WhatTheShellSaid(shell); });
+        [&] { return "the save reaches the host: '" + ReadFile(host_root / "main.c") + "' " + WhatTheShellSaid(shell); });
   RemoveFakeMaster(target);
 }
 
@@ -2222,8 +2115,7 @@ void TestOnlyQuittingWaitsForAHeldTableSaveAndOnlyItsBudget() {
   Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, local_project.path()), "a local project opens");
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, open), "the remote project opens");
   const std::filesystem::path mirror = WorkspaceShellTestAccess::ProjectRoot(shell);
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                for (int i = 0; i < kFiles; ++i) {
                  const std::filesystem::path file = mirror / ("f" + std::to_string(i) + ".c");
@@ -2233,8 +2125,7 @@ void TestOnlyQuittingWaitsForAHeldTableSaveAndOnlyItsBudget() {
                }
                return true;
              },
-             std::chrono::seconds(30), std::chrono::milliseconds(10)),
-         "its mirror fills");
+        "its mirror fills");
   WorkspaceShellTestAccess::RemoteHosts(shell).SettleForQuit();
 
   const std::filesystem::path meta = mirror.parent_path() / "meta";
@@ -2269,13 +2160,11 @@ void TestOnlyQuittingWaitsForAHeldTableSaveAndOnlyItsBudget() {
          "the second reopen is accepted: " + WhatTheShellSaid(shell));
   quit_gives_up();
   held_save.LetWritersThrough();
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return ReadFile(host_root / "f0.c") == "// held\nint x;\n";
              },
-             std::chrono::seconds(60), std::chrono::milliseconds(10)),
-         [&] { return "once the save ends, the edit is on the host: '" + ReadFile(host_root / "f0.c") + "'"; });
+        [&] { return "once the save ends, the edit is on the host: '" + ReadFile(host_root / "f0.c") + "'"; });
   RemoveFakeMaster(target);
 }
 
@@ -2290,21 +2179,17 @@ void TestASaveRightBeforeOrAfterAProjectClosesReachesTheHost() {
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, open), "the project opens");
   const std::filesystem::path mirrored = WorkspaceShellTestAccess::ProjectRoot(shell) / "main.c";
   const auto host_gets = [&](const std::string& text, const std::string& what) {
-    Expect(WaitUntil(
-               [&] {
+    Await([&] {
                  Pump(shell);
                  return ReadFile(host_root / "main.c") == text;
                },
-               std::chrono::seconds(30), std::chrono::milliseconds(10)),
-           [&] { return what + ": '" + ReadFile(host_root / "main.c") + "' " + WhatTheShellSaid(shell); });
+          [&] { return what + ": '" + ReadFile(host_root / "main.c") + "' " + WhatTheShellSaid(shell); });
   };
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return MirrorIsSynced(shell) && std::filesystem::exists(mirrored) && ReadFile(mirrored) == "int x;\n";
              },
-             std::chrono::seconds(30), std::chrono::milliseconds(10)),
-         "its mirror fills");
+        "its mirror fills");
   WorkspaceShellTestAccess::OpenFile(shell, mirrored);
   Expect(WorkspaceShellTestAccess::ActiveEditor(shell).path() == mirrored,
          [&] { return "the file opens: " + WhatTheShellSaid(shell); });
@@ -2334,13 +2219,11 @@ void TestAQuitTellsEachSessionWhenTheQuitGivesUp() {
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open " + target + ":" + host_root.string()),
          "the project opens");
   const std::filesystem::path mirror = WorkspaceShellTestAccess::ProjectRoot(shell);
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return std::filesystem::exists(mirror / "main.c");
              },
-             std::chrono::seconds(30), std::chrono::milliseconds(10)),
-         "its mirror fills");
+        "its mirror fills");
   workspace::RemoteHostService& hosts = WorkspaceShellTestAccess::RemoteHosts(shell);
   using workspace::RemoteHostServiceTestAccess;
   Expect(RemoteHostServiceTestAccess::WhenEachSessionGivesUp(hosts) ==
@@ -2368,13 +2251,11 @@ void TestQuittingRightAfterAProjectClosedWaitsForItsTable() {
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open " + target + ":" + host_root.string()),
          "the project opens");
   const std::filesystem::path mirror = WorkspaceShellTestAccess::ProjectRoot(shell);
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return std::filesystem::exists(mirror / "main.c");
              },
-             std::chrono::seconds(30), std::chrono::milliseconds(10)),
-         "its mirror fills");
+        "its mirror fills");
   WorkspaceShellTestAccess::CloseProject(shell, 0);
   workspace::RemoteHostServiceTestAccess::SetQuitBudget(WorkspaceShellTestAccess::RemoteHosts(shell), std::chrono::hours(1));
   WorkspaceShellTestAccess::RemoteHosts(shell).SettleForQuit();
@@ -2406,27 +2287,22 @@ void TestClosingAProjectWhoseSshHangsFreesItAtOnce() {
            "the first window's ssh hangs");
     workspace::RemoteHostServiceTestAccess::WaitForSshWithoutEnd(WorkspaceShellTestAccess::RemoteHosts(first));
     Expect(WorkspaceShellTestAccess::ExecuteCommandLine(first, open), "the project opens, connecting");
-    Expect(WaitUntil(
-               [&] {
+    Await([&] {
                  Pump(first);
                  return std::filesystem::exists(hold.string() + ".waiting");
                },
-               std::chrono::seconds(30), std::chrono::milliseconds(10)),
-           "its ssh hangs");
+          "its ssh hangs");
     WorkspaceShellTestAccess::CloseProject(first, 0);
-    const bool opened = WaitUntil([&] { return WorkspaceShellTestAccess::ExecuteCommandLine(second, open); },
-                                  std::chrono::seconds(30), std::chrono::milliseconds(20));
+    Await([&] { return WorkspaceShellTestAccess::ExecuteCommandLine(second, open); },
+          [&] { return "a second window opens it while the first's ssh still hangs: " + WhatTheShellSaid(second); });
     std::filesystem::remove(hold);
-    Expect(opened, "a second window opens it while the first's ssh still hangs: " + WhatTheShellSaid(second));
   }
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(second);
                const std::filesystem::path synced = WorkspaceShellTestAccess::ProjectRoot(second) / "main.c";
                return std::filesystem::exists(synced) && ReadFile(synced) == "int x;\n";
              },
-             std::chrono::seconds(30), std::chrono::milliseconds(10)),
-         "and it syncs there");
+        "and it syncs there");
   RemoveFakeMaster(target);
 }
 
@@ -2499,22 +2375,18 @@ void TestOpenFolderOnHostEditsTheHostTree() {
     Expect(title == "app \u2014 microide", "the window title names the host folder: " + title);
   }
 
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return std::filesystem::exists(mirror / "main.c");
              },
-             std::chrono::seconds(30), std::chrono::milliseconds(10)),
-         "the mirror fills from the host");
-  Expect(WaitUntil(
-             [&] {
+        "the mirror fills from the host");
+  Await([&] {
                Pump(shell);
                const editor::WelcomeRemoteStatus& block = WorkspaceShellTestAccess::ProjectRemoteStatus(shell);
                return block.heading == target + ":" + host_root.string() && block.stages.size() == 3 &&
                       block.stages[2].text.rfind("synced ", 0) == 0;
              },
-             std::chrono::seconds(30), std::chrono::milliseconds(10)),
-         "the project home shows the connection and the sync");
+        "the project home shows the connection and the sync");
   {
     const util::JsonValue status = WorkspaceShellTestAccess::ExecuteControlQuery(shell, "status");
     Expect(status.HasKey("remote"), "status carries the remote project");
@@ -2538,13 +2410,11 @@ void TestOpenFolderOnHostEditsTheHostTree() {
   WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 0);
   WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("// edited\n");
   ExpectSavedLocally(shell, 0, "the save succeeds locally");
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return ReadFile(host_root / "main.c") == "// edited\nint main(void) { return 0; }\n";
              },
-             std::chrono::seconds(20), std::chrono::milliseconds(10)),
-         [&] { return "and the edit reaches the host's file: '" + ReadFile(host_root / "main.c") + "'"; });
+        [&] { return "and the edit reaches the host's file: '" + ReadFile(host_root / "main.c") + "'"; });
 
   DisconnectAndWait(shell, target);
   WriteFile(host_root / "main.c", "// the agent's version\n");
@@ -2561,13 +2431,11 @@ void TestOpenFolderOnHostEditsTheHostTree() {
     }
     return nullptr;
   };
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return find_row() != nullptr;
              },
-             std::chrono::seconds(20), std::chrono::milliseconds(10)),
-         "a conflict row appears");
+        "a conflict row appears");
   const auto* row = find_row();
   Expect(row != nullptr && row->actions.size() == 3 && row->actions[0].label == "Merge" &&
              row->actions[1].label == "Keep Local" && row->actions[2].label == "Take Remote",
@@ -2575,13 +2443,11 @@ void TestOpenFolderOnHostEditsTheHostTree() {
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(
              shell, "remote-resolve " + (mirror / "main.c").string() + " compare"),
          "Compare is accepted");
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return WorkspaceShellTestAccess::ActiveTabIsCompare(shell);
              },
-             std::chrono::seconds(20), std::chrono::milliseconds(10)),
-         [&] { return "a compare tab opens: the host's version beside the mirror's" + [&] {
+        [&] { return "a compare tab opens: the host's version beside the mirror's" + [&] {
            std::string all;
            for (const auto& n : WorkspaceShellTestAccess::ActiveNotifications(shell)) all += " | " + n.message;
            return all;
@@ -2596,13 +2462,11 @@ void TestOpenFolderOnHostEditsTheHostTree() {
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(
              shell, "remote-resolve " + (mirror / "main.c").string() + " remote"),
          "taking the host's version is accepted");
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return ReadFile(mirror / "main.c") == "// the agent's version\n" && find_row() == nullptr;
              },
-             std::chrono::seconds(20), std::chrono::milliseconds(10)),
-         "the mirror takes the host's bytes and the row goes");
+        "the mirror takes the host's bytes and the row goes");
 
   bool counted = false;
   const auto pump_watching = [&] {
@@ -2615,17 +2479,14 @@ void TestOpenFolderOnHostEditsTheHostTree() {
     }
   };
   WriteFile(host_root / "agent.c", "int agent;\n");
-  Expect(WaitUntil([&] { pump_watching(); return std::filesystem::exists(mirror / "agent.c"); },
-                   std::chrono::seconds(20), std::chrono::milliseconds(10)),
-         "the agent's new file arrives");
+  Await([&] { pump_watching(); return std::filesystem::exists(mirror / "agent.c"); },
+        "the agent's new file arrives");
   WriteFile(host_root / "main.c", "// the agent's second version\n");
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                pump_watching();
                return ReadFile(mirror / "main.c") == "// the agent's second version\n";
              },
-             std::chrono::seconds(20), std::chrono::milliseconds(10)),
-         "and its rewrite");
+        "and its rewrite");
   Expect(counted, "one counted 'changed on host' row with a Show button");
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-changes"), "Show is accepted");
   using Section = workspace::GitSidebarEntry::Section;
@@ -2641,14 +2502,12 @@ void TestOpenFolderOnHostEditsTheHostTree() {
   }
   Expect(WorkspaceShellTestAccess::OpenGitSidebarEntry(shell, host_changes().front().entry_index),
          "the modified row opens");
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return WorkspaceShellTestAccess::ActiveTabIsCompare(shell) &&
                       WorkspaceShellTestAccess::ActiveCompare(shell).left_label == "main.c (before)";
              },
-             std::chrono::seconds(20), std::chrono::milliseconds(10)),
-         [&] { return "as a compare of the version before against the host's" + [&] {
+        [&] { return "as a compare of the version before against the host's" + [&] {
            std::string all = WorkspaceShellTestAccess::ActiveTabIsCompare(shell)
                                  ? " compare:" + WorkspaceShellTestAccess::ActiveCompare(shell).left_label
                                  : std::string(" not a compare");
@@ -2656,13 +2515,11 @@ void TestOpenFolderOnHostEditsTheHostTree() {
            return all;
          }(); });
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-clear-changes"), "Clear is accepted");
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return host_changes().empty();
              },
-             std::chrono::seconds(10), std::chrono::milliseconds(10)),
-         "and the cleared view is empty");
+        "and the cleared view is empty");
   Expect(WorkspaceShellTestAccess::GitSidebarSelectedIndex(shell) == 0 &&
              WorkspaceShellTestAccess::SidebarScrollRow(shell) == 0,
          "the selection whose row went falls back to the first entry, shown at the list's start: entry " +
@@ -2684,14 +2541,12 @@ void TestOpenFolderOnHostEditsTheHostTree() {
     Expect(shell.HandleEvent(enter).handled, "Enter on the newest");
   }
   Expect(!WorkspaceShellTestAccess::OverlayVisible(shell), "the pick closes");
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return WorkspaceShellTestAccess::ActiveTabIsCompare(shell) &&
                       WorkspaceShellTestAccess::ActiveCompare(shell).right_label == "main.c (now)";
              },
-             std::chrono::seconds(20), std::chrono::milliseconds(10)),
-         "the chosen version opens as a compare against the file as it is now");
+        "the chosen version opens as a compare against the file as it is now");
   Expect(WorkspaceShellTestAccess::ActiveCompare(shell).left_label.starts_with("main.c (20"),
          "the version's side says when it was replaced: " + WorkspaceShellTestAccess::ActiveCompare(shell).left_label);
   Expect(!WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-file-history ffffffffffff"),
@@ -2720,13 +2575,13 @@ void TestOpenFolderOnHostEditsTheHostTree() {
     };
     const auto reconnect = [&] {
       Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-disconnect " + target), "disconnect");
-      Expect(WaitUntil([&] { Pump(shell); return !ready(); }, std::chrono::seconds(20), std::chrono::milliseconds(5)),
-             "the link is down");
+      Await([&] { Pump(shell); return !ready(); },
+            "the link is down");
       Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-reconnect " + target), "reconnect");
-      Expect(WaitUntil([&] { Pump(shell); return ready(); }, std::chrono::seconds(30), std::chrono::milliseconds(10)),
-             "the project is connected again");
-      (void)WaitUntil([&] { Pump(shell); return offered().has_value(); }, std::chrono::seconds(1),
-                      std::chrono::milliseconds(10));
+      Await([&] { Pump(shell); return ready(); },
+            "the project is connected again");
+      Await([&] { Pump(shell); return hosts.SnapshotOf(mirror)->review_read; },
+            "the host's review is read, behind the session it left");
     };
     const auto left_on_host = [&]() -> std::string {
       std::error_code ec;
@@ -2738,15 +2593,12 @@ void TestOpenFolderOnHostEditsTheHostTree() {
       }
       return {};
     };
-    Expect(WaitUntil([&] { Pump(shell); return left_on_host().find("\"column\":4") != std::string::npos; },
-                     std::chrono::seconds(20), std::chrono::milliseconds(10)),
-           [&] { return "an opened file is left on the host at once, with its caret: " + left_on_host(); });
+    Await([&] { Pump(shell); return left_on_host().find("\"column\":4") != std::string::npos; },
+          [&] { return "an opened file is left on the host at once, with its caret: " + left_on_host(); });
     WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 2);
     WorkspaceShellTestAccess::SaveSessionState(shell);
-    for (int i = 0; i < 30; ++i) {
-      Pump(shell);
-      std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    }
+    Pump(shell);
+    workspace::RemoteHostServiceTestAccess::SendWhatIsQueued(hosts, mirror);
     Expect(left_on_host().find("\"column\":4") != std::string::npos,
            "a save with only the caret moved sends nothing: " + left_on_host());
     {
@@ -2757,9 +2609,8 @@ void TestOpenFolderOnHostEditsTheHostTree() {
       focus_gained.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
       (void)shell.HandleEvent(focus_gained);
     }
-    Expect(WaitUntil([&] { Pump(shell); return left_on_host().find("\"column\":2") != std::string::npos; },
-                     std::chrono::seconds(20), std::chrono::milliseconds(10)),
-           [&] { return "leaving the window leaves the caret where it now is: " + left_on_host(); });
+    Await([&] { Pump(shell); return left_on_host().find("\"column\":2") != std::string::npos; },
+          [&] { return "leaving the window leaves the caret where it now is: " + left_on_host(); });
     reconnect();
     Expect(!offered().has_value(), "a machine is not offered what it left itself");
 
@@ -2772,15 +2623,13 @@ void TestOpenFolderOnHostEditsTheHostTree() {
            "the other machine's files are offered: " + offer.value_or("(no offer)"));
     Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open-session " + mirror.string()),
            "Open Them is accepted");
-    Expect(WaitUntil(
-               [&] {
+    Await([&] {
                  Pump(shell);
                  const auto* viewport = WorkspaceShellTestAccess::ActiveEditorOrNull(shell);
                  return viewport != nullptr && viewport->path() == mirror / "agent.c" &&
                         viewport->cursor_column() == 2;
                },
-               std::chrono::seconds(20), std::chrono::milliseconds(10)),
-           "the file that was in front opens at its caret");
+          "the file that was in front opens at its caret");
     {
       WorkspaceShellTestAccess::OpenFile(shell, mirror / "main.c");
       const editor::TextViewport& behind = WorkspaceShellTestAccess::ActiveEditor(shell);
@@ -2795,9 +2644,8 @@ void TestOpenFolderOnHostEditsTheHostTree() {
            "the offer is taken once");
 
     WorkspaceShellTestAccess::SaveSessionState(shell);
-    Expect(WaitUntil([&] { Pump(shell); return left_on_host().find("\"laptop-b\"") != std::string::npos; },
-                     std::chrono::seconds(20), std::chrono::milliseconds(10)),
-           [&] { return "laptop-b leaves the file it opened: " + left_on_host(); });
+    Await([&] { Pump(shell); return left_on_host().find("\"laptop-b\"") != std::string::npos; },
+          [&] { return "laptop-b leaves the file it opened: " + left_on_host(); });
     Expect(WorkspaceShellTestAccess::ExecuteAction(shell, WorkspaceShell::ActionId::CloseAllTabs, {}),
            "laptop-b closes it");
     WorkspaceShellTestAccess::SaveSessionState(shell);
@@ -2842,41 +2690,35 @@ void TestOpenFolderOnHostEditsTheHostTree() {
       };
       compare::BranchReviewStateService& review = WorkspaceShellTestAccess::CurrentProjectState(shell).branch_review;
       const compare::BranchReviewTargetIdentity target =
-          compare::MakeBranchReviewTargetIdentity(mirror, "origin/main", "HEAD", 1);
-      Expect(WaitUntil(
-                 [&] {
+          compare::MakeBranchReviewTargetIdentity(mirror, "origin/main", "HEAD");
+      Await([&] {
                    Pump(shell);
                    const auto snapshot = hosts.SnapshotOf(mirror);
                    return snapshot.has_value() && snapshot->review_read;
                  },
-                 std::chrono::seconds(20), std::chrono::milliseconds(10)),
-             "the connect reads the host's review first: a note made before that read lands goes out with the "
+            "the connect reads the host's review first: a note made before that read lands goes out with the "
              "merge it starts, not on its own");
       review.SetNote(target, compare::BranchReviewNoteScope::File, mirror / "agent.c", std::nullopt, "noted on this machine");
       hosts.ReviewChanged(mirror);
-      for (int i = 0; i < 20; ++i) {
-        Pump(shell);
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-      }
+      Pump(shell);
+      workspace::RemoteHostServiceTestAccess::SendWhatIsQueued(hosts, mirror);
       Expect(review_on_host().empty(), "a note alone sends nothing: " + review_on_host());
       leave_the_window();
-      Expect(WaitUntil([&] { Pump(shell); return review_on_host().find("noted on this machine") != std::string::npos; },
-                       std::chrono::seconds(20), std::chrono::milliseconds(10)),
-             [&] { return "leaving the window leaves the review's notes on the host: " + review_on_host(); });
+      Await([&] { Pump(shell); return review_on_host().find("noted on this machine") != std::string::npos; },
+            [&] { return "leaving the window leaves the review's notes on the host: " + review_on_host(); });
       Expect(review_on_host().find(mirror.string()) == std::string::npos, "without this machine's paths");
 
       compare::BranchReviewStateService theirs;
       const std::filesystem::path their_mirror = "/home/other/mirror";
       const compare::BranchReviewTargetIdentity their_target =
-          compare::MakeBranchReviewTargetIdentity(their_mirror, "origin/main", "HEAD", 5);
+          compare::MakeBranchReviewTargetIdentity(their_mirror, "origin/main", "HEAD");
       std::this_thread::sleep_for(std::chrono::milliseconds(5));
       theirs.SetNote(their_target, compare::BranchReviewNoteScope::File, "agent.c", std::nullopt, "noted on the other machine");
       theirs.MarkFileReviewed(their_target, "main.c", 42);
       WriteFile(review_file(), workspace::EncodeRoamingReview(workspace::ToPersistedBranchReviewState(theirs), their_mirror));
       reconnect();
-      Expect(WaitUntil([&] { Pump(shell); return review.NotesAsReferences(target) == "agent.c: noted on the other machine"; },
-                       std::chrono::seconds(20), std::chrono::milliseconds(10)),
-             [&] { return "the newer copy is this machine's after a connect: " + review.NotesAsReferences(target); });
+      Await([&] { Pump(shell); return review.NotesAsReferences(target) == "agent.c: noted on the other machine"; },
+            [&] { return "the newer copy is this machine's after a connect: " + review.NotesAsReferences(target); });
       const compare::BranchReviewTargetState* merged = review.FindTarget(target);
       Expect(merged != nullptr && merged->reviewed_files.size() == 1 && merged->reviewed_files[0].path == "main.c",
              "with the files it marked reviewed");
@@ -2885,9 +2727,8 @@ void TestOpenFolderOnHostEditsTheHostTree() {
       review.SetNote(target, compare::BranchReviewNoteScope::File, mirror / "agent.c", std::nullopt, "and answered here");
       hosts.ReviewChanged(mirror);
       leave_the_window();
-      Expect(WaitUntil([&] { Pump(shell); return review_on_host().find("and answered here") != std::string::npos; },
-                       std::chrono::seconds(20), std::chrono::milliseconds(10)),
-             [&] { return "this machine's later note goes back: " + review_on_host(); });
+      Await([&] { Pump(shell); return review_on_host().find("and answered here") != std::string::npos; },
+            [&] { return "this machine's later note goes back: " + review_on_host(); });
     }
   }
 
@@ -2910,32 +2751,26 @@ void TestOpenFolderOnHostEditsTheHostTree() {
     return WorkspaceShellTestAccess::StatusBarSegmentText(shell, StatusBarSegmentId::Remote);
   };
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-disconnect"), "disconnect");
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return segment().find("disconnected") != std::string::npos;
              },
-             std::chrono::seconds(10), std::chrono::milliseconds(10)),
-         [&] { return "the project's connection goes down: '" + segment() + "'"; });
+        [&] { return "the project's connection goes down: '" + segment() + "'"; });
   WorkspaceShellTestAccess::OpenFile(shell, mirror / "main.c");
   WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 0);
   WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("// offline\n");
   ExpectSavedLocally(shell, 0, "an offline save succeeds locally");
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return segment().find("1 unsent") != std::string::npos;
              },
-             std::chrono::seconds(10), std::chrono::milliseconds(10)),
-         [&] { return "the segment counts the unsent save: '" + segment() + "'"; });
+        [&] { return "the segment counts the unsent save: '" + segment() + "'"; });
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-reconnect " + target), "reconnect");
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return segment() == target;
              },
-             std::chrono::seconds(60), std::chrono::milliseconds(10)),
-         [&] { return "and comes back: '" + segment() + "'"; });
+        [&] { return "and comes back: '" + segment() + "'"; });
 
   const auto pump_quietly = [&] { (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell); };
   const auto settle_git = [&] {
@@ -2946,31 +2781,27 @@ void TestOpenFolderOnHostEditsTheHostTree() {
     return WorkspaceShellTestAccess::StatusBarSegmentText(shell, StatusBarSegmentId::Branch);
   };
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-disconnect"), "disconnect again");
-  Expect(WaitUntil([&] { pump_quietly(); return segment().find("disconnected") != std::string::npos; },
-                   std::chrono::seconds(10), std::chrono::milliseconds(10)),
-         "down again");
+  Await([&] { pump_quietly(); return segment().find("disconnected") != std::string::npos; },
+        "down again");
   (void)WorkspaceShellTestAccess::ExecuteCommandLine(shell, "git-refresh");
-  Expect(WaitUntil([&] { return settle_git().empty(); }, std::chrono::seconds(30), std::chrono::milliseconds(10)),
-         [&] {
+  Await([&] { return settle_git().empty(); },
+        [&] {
            return "a git refresh that could not reach the host shows no branch, not a guess: '" + settle_git() + "'";
          });
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-reconnect " + target), "reconnect");
-  Expect(WaitUntil([&] { return !settle_git().empty(); },
-                   std::chrono::seconds(60), std::chrono::milliseconds(10)),
-         [&] { return "and the reconnect refreshes git by itself: '" + settle_git() + "'"; });
+  Await([&] { return !settle_git().empty(); },
+        [&] { return "and the reconnect refreshes git by itself: '" + settle_git() + "'"; });
 
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-show-log " + target),
          "show log is accepted");
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                const auto* entries =
                    WorkspaceShellTestAccess::OutputChannelEntries(shell, "remote.log." + target);
                return entries != nullptr && entries->size() > 1 &&
                       entries->front().find("server.log") != std::string::npos;
              },
-             std::chrono::seconds(20), std::chrono::milliseconds(10)),
-         "the host's server log arrives in an output channel");
+        "the host's server log arrives in an output channel");
 
   WriteFile(host.home / "include" / "outside.h", "#define FROM_THE_HOST 1\nint the_definition;\n");
   const std::filesystem::path cached = WorkspaceShellTestAccess::ProjectLauncher(shell).LocalPathFromHost(
@@ -2983,14 +2814,12 @@ void TestOpenFolderOnHostEditsTheHostTree() {
          "and maps back to the host path");
   Expect(!WorkspaceShellTestAccess::OpenFileInNewTab(shell, cached),
          "the open waits for the fetch");
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                const auto* viewport = WorkspaceShellTestAccess::ActiveEditorOrNull(shell);
                return viewport != nullptr && viewport->path() == cached;
              },
-             std::chrono::seconds(20), std::chrono::milliseconds(10)),
-         "then opens the host's file");
+        "then opens the host's file");
   Expect(ReadFile(cached) == "#define FROM_THE_HOST 1\nint the_definition;\n", "with the host's bytes");
 
   WriteFile(host.home / "include" / "other.h", "\n\n\nint target;\n");
@@ -3000,14 +2829,12 @@ void TestOpenFolderOnHostEditsTheHostTree() {
   location.range.start.line = 3;
   location.range.start.character = 4;
   workspace::AssistServiceTestAccess::NavigateToLspLocation(WorkspaceShellTestAccess::Assist(shell), location);
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                const auto* viewport = WorkspaceShellTestAccess::ActiveEditorOrNull(shell);
                return viewport != nullptr && viewport->path().filename() == "other.h";
              },
-             std::chrono::seconds(20), std::chrono::milliseconds(10)),
-         "the definition's file is fetched and opened");
+        "the definition's file is fetched and opened");
   Expect(WorkspaceShellTestAccess::ActiveEditor(shell).cursor_line() == 3 &&
              WorkspaceShellTestAccess::ActiveEditor(shell).cursor_column() == 4,
          "at the definition, not at the top");
@@ -3046,32 +2873,26 @@ void TestOpenFolderOnHostEditsTheHostTree() {
   WriteFile(other_copy, "stale local copy\n");
   WriteFile(host.home / "include" / "other.h", "\n\n\nint target; // updated on the host\n");
   Expect(!WorkspaceShellTestAccess::OpenFileInNewTab(shell, other_copy), "reopening fetches again");
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return ReadFile(other_copy) == "\n\n\nint target; // updated on the host\n";
              },
-             std::chrono::seconds(20), std::chrono::milliseconds(10)),
-         "the copy is the host's current bytes, not the stale local ones");
+        "the copy is the host's current bytes, not the stale local ones");
 
   WorkspaceShellTestAccess::CloseProject(shell, 0);
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return !WorkspaceShellTestAccess::StatusBarSegmentVisible(shell, StatusBarSegmentId::Remote);
              },
-             std::chrono::seconds(10), std::chrono::milliseconds(10)),
-         [&] { return "a closed remote project leaves no connection behind: '" +
+        [&] { return "a closed remote project leaves no connection behind: '" +
              WorkspaceShellTestAccess::StatusBarSegmentText(shell, StatusBarSegmentId::Remote) + "'"; });
   Expect(WorkspaceShellTestAccess::OpenProjectTabWithLocality(shell, mirror, {}), "reopened");
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return WorkspaceShellTestAccess::StatusBarSegmentText(shell, StatusBarSegmentId::Remote) ==
                       target;
              },
-             std::chrono::seconds(60), std::chrono::milliseconds(10)),
-         [&] { return "and connected again: '" +
+        [&] { return "and connected again: '" +
              WorkspaceShellTestAccess::StatusBarSegmentText(shell, StatusBarSegmentId::Remote) + "' " + [&] {
                (void)WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-status");
                std::string all;
@@ -3096,13 +2917,11 @@ void TestOpenFolderOnHostEditsTheHostTree() {
     Expect(WorkspaceShellTestAccess::ProjectRoot(shell) == mirror &&
                WorkspaceShellTestAccess::ProjectCatalogId(shell, 0).IsRemote(),
            "as the same remote project, at the same mirror");
-    Expect(WaitUntil(
-               [&] {
+    Await([&] {
                  Pump(shell);
                  return std::filesystem::exists(mirror / "main.c");
                },
-               std::chrono::seconds(30), std::chrono::milliseconds(10)),
-           "and the mirror fills from the host again");
+          "and the mirror fills from the host again");
   }
   RemoveFakeMaster(target);
 }
@@ -3120,13 +2939,11 @@ void TestASaveIntoAMirrorFromALocalProjectReachesTheHost() {
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open " + target + ":" + host_root.string()),
          "the remote folder opens");
   const std::filesystem::path mirror = WorkspaceShellTestAccess::ProjectRoot(shell);
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return std::filesystem::exists(mirror / "main.c") && MirrorIsSynced(shell);
              },
-             std::chrono::seconds(30), std::chrono::milliseconds(10)),
-         "the mirror fills from the host");
+        "the mirror fills from the host");
 
   Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, local_root, true, false),
          "a local project opens in front");
@@ -3139,14 +2956,12 @@ void TestASaveIntoAMirrorFromALocalProjectReachesTheHost() {
   WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 0);
   WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("// from the local window\n");
   ExpectSavedLocally(shell, WorkspaceShellTestAccess::ActiveTabIndex(shell), "the save succeeds locally");
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return ReadFile(host_root / "main.c") ==
                       "// from the local window\nint main(void) { return 0; }\n";
              },
-             std::chrono::seconds(20), std::chrono::milliseconds(10)),
-         [&] { return "the edit reaches the host's file: '" + ReadFile(host_root / "main.c") + "'"; });
+        [&] { return "the edit reaches the host's file: '" + ReadFile(host_root / "main.c") + "'"; });
 }
 
 void TestARestoredRemoteProjectIsNamedBeforeItIsActivated() {
@@ -3215,23 +3030,19 @@ void TestHeldMassDeleteIsAppliedFromItsRow() {
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open " + target + ":" + host_root.string()),
          "the command is accepted");
   const std::filesystem::path mirror = WorkspaceShellTestAccess::ProjectRoot(shell);
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return std::filesystem::exists(mirror / "f149");
              },
-             std::chrono::seconds(30), std::chrono::milliseconds(10)),
-         "the mirror fills from the host");
+        "the mirror fills from the host");
 
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                const auto snapshot = WorkspaceShellTestAccess::RemoteHosts(shell).SnapshotOf(mirror);
-               return snapshot.has_value() && snapshot->sync.synced_once && !snapshot->sync.syncing &&
+               return snapshot.has_value() && snapshot->sync.synced_once() && !snapshot->sync.syncing &&
                       snapshot->sync.absent == 0 && std::filesystem::exists(mirror / "gone" / "f139");
              },
-             std::chrono::seconds(60), std::chrono::milliseconds(10)),
-         "the first sync completes, the directory mirrored too");
+        "the first sync completes, the directory mirrored too");
   std::filesystem::rename(host_root / "gone", host.home / "gone-elsewhere");
   const auto held_row = [&]() -> const workspace::NotificationService::Notification* {
     for (const auto& row : WorkspaceShellTestAccess::ActiveNotifications(shell)) {
@@ -3241,13 +3052,11 @@ void TestHeldMassDeleteIsAppliedFromItsRow() {
     }
     return nullptr;
   };
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return held_row() != nullptr;
              },
-             std::chrono::seconds(20), std::chrono::milliseconds(10)),
-         "the held delete is a row");
+        "the held delete is a row");
   const workspace::NotificationService::Notification* row = held_row();
   Expect(row->actions.size() == 2 && row->actions[0].label == "Apply" && row->actions[1].label == "Disconnect",
          "with Apply and Disconnect");
@@ -3255,13 +3064,11 @@ void TestHeldMassDeleteIsAppliedFromItsRow() {
 
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "notification-action " + row->key + " Apply"),
          "Apply is pressed");
-  Expect(WaitUntil(
-             [&] {
+  Await([&] {
                Pump(shell);
                return !std::filesystem::exists(mirror / "gone" / "f0") && held_row() == nullptr;
              },
-             std::chrono::seconds(20), std::chrono::milliseconds(10)),
-         "the deletes apply and the row goes");
+        "the deletes apply and the row goes");
   Expect(std::filesystem::exists(mirror / "f149"), "what the host kept stays");
 }
 

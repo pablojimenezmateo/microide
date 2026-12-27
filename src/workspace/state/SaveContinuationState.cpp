@@ -6,7 +6,7 @@
 #include <utility>
 
 #include "util/Log.h"
-#include "util/PerformanceTrace.h"
+#include "util/TraceFlags.h"
 
 namespace microide::workspace {
 namespace {
@@ -35,10 +35,7 @@ std::string TabIds(const std::vector<std::uint64_t>& ids) {
 
 }
 
-bool SaveContinuationTraceEnabled() {
-  static const bool enabled = util::PerformanceTrace::FlagEnabled("MICROIDE_TRACE_BUFFER_IO");
-  return enabled;
-}
+bool SaveContinuationTraceEnabled() { return util::trace_flags::kBufferIo; }
 
 void TraceSaveContinuation(std::string_view event, const SaveContinuation& continuation, std::string_view detail) {
   if (!SaveContinuationTraceEnabled()) {

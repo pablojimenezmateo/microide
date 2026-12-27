@@ -5,6 +5,7 @@
 #include "util/CrashPoint.h"
 #include "util/CrashPointControl.h"
 
+#include <optional>
 #include <cerrno>
 #include <chrono>
 #include <filesystem>
@@ -32,7 +33,7 @@ FileWriteGate::TreeResult RenamePath(const std::filesystem::path& from,
   return Op({.kind = TreeOp::Kind::Rename, .path = from, .new_path = to});
 }
 FileWriteGate::TreeResult TrashPath(const std::filesystem::path& p) {
-  return Op({.kind = TreeOp::Kind::Trash, .path = p});
+  return Op(project::MoveToTrash(p));
 }
 
 void TestTreeOpCopy() {
@@ -122,6 +123,31 @@ void TestFileOperationService() {
   const auto info_path =
       trash_home / "Trash" / "info" / (trashed.resulting_path.filename().string() + ".trashinfo");
   Expect(std::filesystem::is_regular_file(info_path), "trash metadata file should exist");
+}
+
+void TestATrashOpGoesToTheFolderItCarries() {
+  TemporaryDirectory temp_dir;
+  const auto root = temp_dir.path() / "workspace";
+  std::filesystem::create_directories(root);
+  const auto asked_from = temp_dir.path() / "asked-from";
+  const auto applied_in = temp_dir.path() / "applied-in";
+  const auto target = root / "trash-me.txt";
+  WriteFile(target, "trash me");
+
+  std::optional<ScopedEnvVar> environment;
+  environment.emplace("XDG_DATA_HOME", asked_from.string());
+  const TreeOp op = microide::project::MoveToTrash(target);
+  environment.reset();
+  environment.emplace("XDG_DATA_HOME", applied_in.string());
+  const auto trashed = Op(op);
+  Expect(trashed.ok, "the op is applied: " + trashed.error_message);
+  Expect(std::filesystem::is_regular_file(asked_from / "Trash" / "files" / "trash-me.txt") &&
+             !std::filesystem::exists(applied_in / "Trash"),
+         "the file is in the trash named when the op was made, whatever the environment says where it is applied");
+
+  WriteFile(target, "again");
+  const auto unnamed = Op({.kind = TreeOp::Kind::Trash, .path = target});
+  Expect(!unnamed.ok && std::filesystem::exists(target), "an op that names no trash folder moves nothing");
 }
 
 void TestCreateDirectoryClassifiesExistingTargets() {
@@ -478,6 +504,7 @@ void RegisterFileTreeOpsTests(std::vector<TestCase>& tests) {
   AddTest(tests, "Project/TrashFinalMoveRefusesExistingFilesDestination",
           TestTrashFinalMoveRefusesExistingFilesDestination);
   AddTest(tests, "Project/TrashRetriesPastADanglingSlot", TestTrashRetriesPastADanglingSlot);
+  AddTest(tests, "Project/ATrashOpGoesToTheFolderItCarries", TestATrashOpGoesToTheFolderItCarries);
 }
 
 }

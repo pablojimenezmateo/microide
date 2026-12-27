@@ -283,7 +283,8 @@ void BranchReviewStateService::TouchTarget(BranchReviewTargetState& target_state
   target_state.last_accessed_unix_ms = NowUnixMs();
 }
 
-void BranchReviewStateService::PruneTarget(BranchReviewTargetState& target_state) {
+void BranchReviewStateService::PruneTarget(BranchReviewTargetState& target_state,
+                                           const std::filesystem::path* path_being_marked) {
   const auto prune = [](auto& entries, std::size_t cap, auto timestamp_of) {
     if (entries.size() <= cap) {
       return;
@@ -314,7 +315,11 @@ void BranchReviewStateService::PruneTarget(BranchReviewTargetState& target_state
     return a.reviewed_at_unix_ms > b.reviewed_at_unix_ms;
   });
   std::stable_partition(hunks.begin(), hunks.end(), [&](const auto& entry) { return !covered(entry); });
-  hunks.erase(hunks.begin() + static_cast<std::ptrdiff_t>(kMaxHunkEntriesPerTarget), hunks.end());
+  const auto first_dropped = std::stable_partition(hunks.begin(), hunks.end(), [&](const auto& entry) {
+    return path_being_marked != nullptr && PathsEqual(entry.identity.path, *path_being_marked);
+  });
+  hunks.erase(std::max(first_dropped, hunks.begin() + static_cast<std::ptrdiff_t>(kMaxHunkEntriesPerTarget)),
+              hunks.end());
 }
 
 void BranchReviewStateService::MarkFileReviewed(const BranchReviewTargetIdentity& target,
@@ -371,7 +376,7 @@ void BranchReviewStateService::MarkHunkReviewed(const BranchReviewTargetIdentity
   for (BranchReviewHunkReviewEntry& entry : target_state->reviewed_hunks) {
     if (HunkIdentitiesEqual(entry.identity, normalized)) {
       entry.reviewed_at_unix_ms = NowUnixMs();
-      PruneTarget(*target_state);
+      PruneTarget(*target_state, &normalized.path);
       return;
     }
   }
@@ -420,7 +425,7 @@ void BranchReviewStateService::UnmarkHunk(const BranchReviewTargetIdentity& targ
   }
   std::erase_if(target_state->reviewed_files,
                 [&](const BranchReviewFileReviewEntry& entry) { return PathsEqual(entry.path, normalized); });
-  PruneTarget(*target_state);
+  PruneTarget(*target_state, &normalized);
   ++revision_;
 }
 

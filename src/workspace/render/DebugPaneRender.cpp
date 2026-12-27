@@ -71,7 +71,7 @@ class DebugPaneRowLayout {
     if (secondary.empty()) {
       return;
     }
-    const float secondary_x = x + text_.MeasureWidth(primary) + 12.0f;
+    const float secondary_x = x + text_.MeasureWidth(primary) + ui::kGapL;
     if (const float secondary_w = x + width - secondary_x; secondary_w > 0.0f) {
       Run(row, secondary_x, secondary_w, secondary_color, secondary);
     }
@@ -137,7 +137,7 @@ class DebugPaneRowLayout {
         model.IsEditing() && model.EditingNodeId().has_value() && *model.EditingNodeId() == var.node_id;
     Run(painted, name_x, name_avail, theme_.text_primary, var.display_name);
     if (editing) {
-      Edit(painted, model.EditBuffer(), name_x + std::min(name_w, name_avail) + 12.0f);
+      Edit(painted, model.EditBuffer(), name_x + std::min(name_w, name_avail) + ui::kGapL);
       return;
     }
     float values_right = content_right;
@@ -145,16 +145,16 @@ class DebugPaneRowLayout {
       const float type_w = text_.MeasureWidth(var.display_type);
       const float type_x = content_right - type_w;
       constexpr float kMinValueRoom = 48.0f;
-      if (type_x > name_x + name_w + 12.0f + kMinValueRoom) {
+      if (type_x > name_x + name_w + ui::kGapL + kMinValueRoom) {
         Run(painted, type_x, type_w, theme_.text_muted, var.display_type);
-        values_right = type_x - 8.0f;
+        values_right = type_x - ui::kGapM;
       }
     }
     if (var.display_value.empty()) {
       return;
     }
     const float value_x =
-        std::max(in_.text_x + std::max(120.0f, in_.text_width * 0.40f), name_x + name_w + 12.0f);
+        std::max(in_.text_x + std::max(120.0f, in_.text_width * 0.40f), name_x + name_w + ui::kGapL);
     if (const float value_w = values_right - value_x; value_w > 0.0f) {
       Run(painted, value_x, value_w, ValueKindColor(theme_, var.kind), var.display_value);
     }

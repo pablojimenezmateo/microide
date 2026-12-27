@@ -374,8 +374,10 @@ int RunTestSuite(int argc, char** argv, const TestSuiteConfig& config) {
         const std::int64_t elapsed = to_ms(Clock::now().time_since_epoch()) - started;
         if (elapsed >= watchdog_ms) {
           const std::string* running = current_test_name.load(std::memory_order_acquire);
+          const std::string awaited = WhatTheTestAwaits();
           std::cerr << name << ": TIMEOUT after " << elapsed << "ms in "
-                    << (running != nullptr ? *running : std::string("<unknown>")) << '\n';
+                    << (running != nullptr ? *running : std::string("<unknown>"))
+                    << (awaited.empty() ? std::string() : ", which waited for: " + awaited) << '\n';
           std::cerr.flush();
           std::abort();
         }

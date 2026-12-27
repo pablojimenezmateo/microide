@@ -35,7 +35,7 @@ KeyboardAfterOpen KeyboardAfterAClick(const SDL_Event& event, bool on_the_select
 SDL_FRect RowAnchor(const ScrollableListLayout& list, int row) {
   const int visible = std::max(0, row - list.scroll_row);
   const SDL_FRect rect = ScrollableListRowRect(list, visible);
-  return MakeRect(rect.x + 16.0f, rect.y + rect.h, 1.0f, 1.0f);
+  return MakeRect(rect.x + ui::kGapL + ui::kGapM, rect.y + rect.h, 1.0f, 1.0f);
 }
 
 }

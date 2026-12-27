@@ -56,46 +56,57 @@ class ReconnectTests(unittest.TestCase):
 
 
 class SlowChannel:
-    """Answers each request after `delay` seconds: an app under a recorder."""
+    """A connected control socket whose app answers `delay` seconds after a
+    request, on a clock of its own: the timeouts are judged, not the machine."""
 
-    def __init__(self, path: Path, delay: float):
-        self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.server.bind(str(path))
-        self.server.listen(4)
+    def __init__(self, delay: float) -> None:
         self.delay = delay
-        threading.Thread(target=self._serve, daemon=True).start()
+        self.now = 0.0
+        self.timeout = 0.0
+        self.answer_at = 0.0
+        self.request: dict = {}
 
-    def _serve(self):
-        import time
-        conn, _ = self.server.accept()
-        with conn:
-            for line in conn.makefile("rb"):
-                time.sleep(self.delay)
-                conn.sendall(json.dumps({"id": json.loads(line)["id"], "ok": True}).encode() + b"\n")
+    def monotonic(self) -> float:
+        return self.now
+
+    def settimeout(self, seconds: float) -> None:
+        self.timeout = seconds
+
+    def sendall(self, data: bytes) -> None:
+        self.request = json.loads(data)
+        self.answer_at = self.now + self.delay
+
+    def recv(self, _most: int) -> bytes:
+        if self.now + self.timeout < self.answer_at:
+            self.now += self.timeout
+            raise socket.timeout("timed out")
+        self.now = self.answer_at
+        return json.dumps({"id": self.request["id"], "ok": True}).encode() + b"\n"
+
+    def close(self) -> None:
+        pass
 
 
 class SlowBuildTests(unittest.TestCase):
-    def app(self, path: Path) -> "q.App":
+    def app(self, delay: float) -> "q.App":
         app = q.App.__new__(q.App)
-        app._socket, app._socket_buffer, app._next_id = None, b"", 1
+        app._socket, app._socket_buffer, app._next_id = SlowChannel(delay), b"", 1
         app._stall_captured, app.shots, app.proc = True, None, None
         app._await_typed_input = lambda *a, **k: None
-        app._control = lambda args, timeout=10.0: type("R", (), {"stdout": json.dumps({"socket": str(path)})})()
+        patched = mock.patch.object(q.time, "monotonic", app._socket.monotonic)
+        patched.start()
+        self.addCleanup(patched.stop)
         app.note_latency = lambda *a: None
         app.dying = lambda: False
         return app
 
     def test_the_slow_factor_stretches_a_requests_timeout(self):
-        path = Path(tempfile.mkdtemp(dir=os.environ.get("TMPDIR"))) / "control.sock"
-        SlowChannel(path, 0.6)
         with mock.patch.object(q, "SLOW_FACTOR", 5.0):
-            self.assertTrue(self.app(path)._socket_request({"query": "ui"}, 0.3, "ui")["ok"])
+            self.assertTrue(self.app(0.6)._socket_request({"query": "ui"}, 0.3, "ui")["ok"])
 
     def test_at_full_speed_the_same_answer_is_late(self):
-        path = Path(tempfile.mkdtemp(dir=os.environ.get("TMPDIR"))) / "control.sock"
-        SlowChannel(path, 0.6)
         with mock.patch.object(q, "SLOW_FACTOR", 1.0), self.assertRaises(q.QaFailure):
-            self.app(path)._socket_request({"query": "ui"}, 0.3, "ui")
+            self.app(0.6)._socket_request({"query": "ui"}, 0.3, "ui")
 
 
 class DeafChannel:
@@ -155,30 +166,6 @@ class DeafAppTests(unittest.TestCase):
         deaf.server.close()
 
 
-class SlowChannel:
-    """Answers each request after `delay` seconds."""
-
-    def __init__(self, path: Path, delay: float):
-        self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.server.bind(str(path))
-        self.server.listen(4)
-        self.delay = delay
-        threading.Thread(target=self._serve, daemon=True).start()
-
-    def _serve(self):
-        import time
-        while True:
-            try:
-                conn, _ = self.server.accept()
-            except OSError:
-                return
-            with conn:
-                request = json.loads(conn.makefile("rb").readline())
-                time.sleep(self.delay)
-                with contextlib.suppress(OSError):
-                    conn.sendall(json.dumps({"id": request["id"], "ok": True}).encode() + b"\n")
-
-
 class ComputingAppTests(unittest.TestCase):
     """An answer that is late because the build computes slowly is waited for
     (and then measured); one that is late with the main thread asleep is not.
@@ -190,13 +177,15 @@ class ComputingAppTests(unittest.TestCase):
         patched.start()
         self.addCleanup(patched.stop)
 
-    def app(self, path: Path, computing: bool) -> "q.App":
-        import time
+    def app(self, delay: float, computing: bool) -> "q.App":
         app = q.App.__new__(q.App)
-        app._socket, app._socket_buffer, app._next_id = None, b"", 1
+        app._socket, app._socket_buffer, app._next_id = SlowChannel(delay), b"", 1
         app._stall_captured, app.shots, app.proc = True, None, None
         app._await_typed_input = lambda *a, **k: None
-        app._control = lambda args, timeout=10.0: type("R", (), {"stdout": json.dumps({"socket": str(path)})})()
+        clock = app._socket.monotonic
+        patched = mock.patch.object(q.time, "monotonic", clock)
+        patched.start()
+        self.addCleanup(patched.stop)
         app.noted = []
         app.note_latency = lambda what, seconds, *rest: app.noted.append(seconds)
         app.dying = lambda: False
@@ -204,17 +193,11 @@ class ComputingAppTests(unittest.TestCase):
         app._log_size = lambda: 0
         app._main_thread_wait = lambda: "-"
         app._helper_threads_queued = lambda: 0.0
-        start = time.monotonic()
-        app._main_thread_sched = lambda: ((time.monotonic() - start) if computing else 0.0, 0.0)
+        app._main_thread_sched = lambda: (clock() if computing else 0.0, 0.0)
         return app
 
-    def channel(self, delay: float) -> Path:
-        path = Path(tempfile.mkdtemp(dir=os.environ.get("TMPDIR"))) / "control.sock"
-        SlowChannel(path, delay)
-        return path
-
     def test_an_answer_late_for_computing_on_a_slow_build_is_waited_for(self):
-        app = self.app(self.channel(0.9), computing=True)
+        app = self.app(0.9, computing=True)
         with mock.patch.object(q, "COMPUTE_FACTOR", 5.0), mock.patch.object(q.MainThreadProfiler, "start",
                                                                             return_value=None):
             self.assertTrue(app._socket_request({"query": "ui"}, 0.3, "ui")["ok"],
@@ -223,28 +206,28 @@ class ComputingAppTests(unittest.TestCase):
         self.assertGreaterEqual(app.noted[0], 0.9, "and the oracle is given the whole 0.9 s to judge")
 
     def test_on_a_release_build_the_timeout_stands(self):
-        app = self.app(self.channel(0.9), computing=True)
+        app = self.app(0.9, computing=True)
         with mock.patch.object(q, "COMPUTE_FACTOR", 1.0), mock.patch.object(q.MainThreadProfiler, "start",
                                                                             return_value=None):
             with self.assertRaises(q.QaFailure):
                 app._socket_request({"query": "ui"}, 0.3, "ui")
 
     def test_a_main_thread_that_is_not_computing_is_not_waited_for(self):
-        app = self.app(self.channel(0.9), computing=False)
+        app = self.app(0.9, computing=False)
         with mock.patch.object(q, "COMPUTE_FACTOR", 5.0), mock.patch.object(q.MainThreadProfiler, "start",
                                                                             return_value=None):
             with self.assertRaises(q.QaFailure):
                 app._socket_request({"query": "ui"}, 0.3, "ui")
 
     def test_computing_past_what_the_build_explains_times_out(self):
-        app = self.app(self.channel(5.0), computing=True)
-        import time
-        started = time.monotonic()
+        app = self.app(5.0, computing=True)
+        channel = app._socket
         with mock.patch.object(q, "COMPUTE_FACTOR", 5.0), mock.patch.object(q.MainThreadProfiler, "start",
                                                                             return_value=None):
             with self.assertRaises(q.QaFailure):
                 app._socket_request({"query": "ui"}, 0.3, "ui")
-        self.assertLess(time.monotonic() - started, 2.5, "0.3 s at release speed is 1.5 s here, not for ever")
+        self.assertAlmostEqual(channel.now, 1.5, delta=q.MAIN_THREAD_SAMPLE_S,
+                               msg="0.3 s at release speed is 1.5 s here, not for ever")
 
     def test_the_time_an_answer_took_at_release_speed(self):
         with mock.patch.object(q, "COMPUTE_FACTOR", 5.0):

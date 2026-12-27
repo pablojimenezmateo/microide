@@ -14,6 +14,8 @@
 #include "project/remote/RemoteServerClient.h"
 #include "project/remote/RemoteServerPaths.h"
 #include "project/remote/RemoteTerminalChannel.h"
+#include "server/TerminalTable.h"
+#include "terminal/TerminalHostWire.h"
 #include "terminal/TerminalSession.h"
 #include "util/JsonValue.h"
 #include "util/TextFileIO.h"
@@ -31,6 +33,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include <sys/socket.h>
 #include <unistd.h>
@@ -217,18 +220,18 @@ void TestHostTerminalBrowserOpensOnTheClient() {
   Expect(session.Start(launcher, mirror, {}, "sh"), "the host terminal starts");
   TypeLine(session, "\"$BROWSER\" 'https://example.com/login?code=1&x=y'; echo OPENED=$?");
   Expect(WaitForText(session, "OPENED=0"), [&] { return "the helper reports delivery:\n" + ScreenText(session); });
-  std::optional<std::string> requested;
-  Expect(WaitUntil([&] { return (requested = session.ConsumeHostRequests().open_url).has_value(); },
-                   std::chrono::seconds(10), std::chrono::milliseconds(5)),
-         "the client receives the request");
-  Expect(requested == "https://example.com/login?code=1&x=y", "exactly the URL: " + requested.value_or(""));
+  std::vector<std::string> requested;
+  Await([&] { return !(requested = session.ConsumeHostRequests().open_urls).empty(); },
+        "the client receives the request");
+  Expect(requested == std::vector<std::string>{"https://example.com/login?code=1&x=y"},
+         "exactly the URL: " + requested.front());
 
   TypeLine(session, "\"$BROWSER\" 'javascript:alert(1)'; echo REFUSED=$?");
   Expect(WaitForText(session, "REFUSED=1"), [&] { return "a script URL is refused:\n" + ScreenText(session); });
   TypeLine(session, "printf 'https://example.com/printed\\n'; echo PRINTED");
   Expect(WaitForText(session, "PRINTED"), "printed text arrives");
   std::this_thread::sleep_for(std::chrono::milliseconds(100));
-  Expect(!session.ConsumeHostRequests().open_url.has_value(), "neither the refusal nor printed text opens anything");
+  Expect(session.ConsumeHostRequests().open_urls.empty(), "neither the refusal nor printed text opens anything");
   session.Stop();
 }
 
@@ -248,10 +251,10 @@ bool AnswerEdit(remote::RemoteServerClient& client, std::uint64_t token, std::op
 }
 
 std::optional<terminal::TerminalHostEdit> WaitForEdit(TerminalSession& session) {
-  std::optional<terminal::TerminalHostEdit> edit;
-  (void)WaitUntil([&] { return (edit = session.ConsumeHostRequests().edit).has_value(); }, std::chrono::seconds(10),
+  std::vector<terminal::TerminalHostEdit> edits;
+  (void)WaitUntil([&] { return !(edits = session.ConsumeHostRequests().edits).empty(); }, std::chrono::seconds(10),
                   std::chrono::milliseconds(5));
-  return edit;
+  return edits.empty() ? std::nullopt : std::optional(std::move(edits.front()));
 }
 
 void TestHostTerminalEditorEditsOnTheClient() {
@@ -308,6 +311,56 @@ void TestHostTerminalEditorEditsOnTheClient() {
          "and its answer is told that nothing waits");
   Expect(util::ReadTextFile(host / "COMMIT_EDITMSG") == "the message\n", "the file is as the last save left it");
   session.Stop();
+}
+
+void TestRequestsOfOneTerminalMadeTogetherAllReachItsClient() {
+  std::mutex mutex;
+  std::vector<std::uint64_t> edits;
+  std::vector<std::string> urls;
+  TerminalSession client;
+  client.ReattachHost(std::make_shared<RecordingChannel>());
+  std::promise<void> sending;
+  std::promise<void> asked;
+  std::once_flag first;
+  server::TerminalTable table(server::TerminalTable::Sink{
+      .frame = [&](std::uint64_t, std::uint64_t, std::string_view bytes) {
+        std::call_once(first, [&] {
+          sending.set_value();
+          asked.get_future().wait();
+        });
+        auto frame = terminal::DecodeTerminalHostFrame(bytes);
+        std::lock_guard lock(mutex);
+        if (frame->edit.has_value()) {
+          edits.push_back(frame->edit->token);
+        }
+        if (frame->open_url.has_value()) {
+          urls.push_back(*frame->open_url);
+        }
+        (void)client.ApplyHostFrame(std::move(*frame));
+      }});
+  constexpr std::uint64_t kConnection = 1;
+  const auto opened = table.Open(kConnection, {.cwd = "/", .command = "", .shell = {"/bin/cat"}, .rows = 24,
+                                               .columns = 80, .scrollback_lines = 100});
+  Expect(opened.handle != 0, "a terminal opens: " + opened.error);
+  sending.get_future().wait();
+  for (const std::uint64_t token : {1, 2}) {
+    Expect(table.RequestEdit(opened.handle, {.token = token, .path = "/f", .line = 0, .text = ""}) == kConnection,
+           "the client is asked to edit");
+  }
+  Expect(table.RequestOpenUrl(opened.handle, "https://a.example") && table.RequestOpenUrl(opened.handle, "https://b.example"),
+         "and to open two pages");
+  Expect(table.Attach(kConnection, opened.handle, {.rows = 24, .columns = 80}, false).has_value(),
+         "and the client asks for the whole screen again before any of it is sent");
+  asked.set_value();
+  Await([&] {
+    std::lock_guard lock(mutex);
+    return edits == std::vector<std::uint64_t>{1, 2} &&
+           urls == std::vector<std::string>{"https://a.example", "https://b.example"};
+  }, "every request reaches the client: a program waits for each edit's answer");
+  const terminal::TerminalHostRequests requests = client.ConsumeHostRequests();
+  Expect(requests.edits.size() == 2 && requests.edits[0].token == 1 && requests.edits[1].token == 2 &&
+             requests.open_urls == urls,
+         "and those that arrive between two looks of the shell are all there at the next");
 }
 
 void TestHostTerminalEditorFallsBackAndIsAbandoned() {
@@ -1649,6 +1702,8 @@ void TestAResizeDuringTheAttachIsTheSizeTheHostKeeps() {
 }
 
 void RegisterRemoteTerminalTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "RemoteTerminal/RequestsOfOneTerminalMadeTogetherAllReachItsClient",
+          TestRequestsOfOneTerminalMadeTogetherAllReachItsClient);
   AddTest(tests, "RemoteTerminal/ServerStatusListsTerminalsAcrossRoots",
           TestServerStatusListsTerminalsAcrossRoots);
   AddTest(tests, "RemoteTerminal/ServerStatusDecoderTrustsNothing", TestServerStatusDecoderTrustsNothing);

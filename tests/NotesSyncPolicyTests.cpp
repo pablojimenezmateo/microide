@@ -22,8 +22,8 @@ namespace {
 namespace remote = project::remote;
 namespace notes = project::notes;
 
-using Settlement = remote::MirrorSyncEngine::Settlement;
-using Sides = remote::MirrorSyncEngine::ConflictSides;
+using Settlement = remote::Settlement;
+using Sides = remote::ConflictSides;
 
 std::chrono::year_month_day December(unsigned day) {
   return std::chrono::year_month_day{std::chrono::year{2026}, std::chrono::December, std::chrono::day{day}};
@@ -36,6 +36,17 @@ void TestLinesAppendedToANoteWithoutAFinalNewlineLeaveNoBlankLine() {
   const auto first_lines = notes::MergeNoteTexts("", "from laptop", "from desk");
   Expect(first_lines == std::optional<std::string>("from desk\nfrom laptop"),
          "two first lines of an empty note are both kept: " + first_lines.value_or("overlap"));
+}
+
+void TestANoteWithWindowsLineEndingsMergesWithThem() {
+  const auto merged =
+      notes::MergeNoteTexts("one\r\ntwo\r\nthree\r\n", "ONE\r\ntwo\r\nthree\r\n", "one\r\ntwo\r\nTHREE\r\n");
+  std::string shown;
+  for (const char byte : merged.value_or("overlap")) {
+    shown += byte == '\r' ? "\\r" : byte == '\n' ? "\\n" : std::string(1, byte);
+  }
+  Expect(merged == std::optional<std::string>("ONE\r\ntwo\r\nTHREE\r\n"),
+         "a merged note keeps the line endings its sides share: " + shown);
 }
 
 void TestChangesToDifferentLinesAreBothKept() {
@@ -105,9 +116,9 @@ std::string ReminderBytes(std::int64_t changed, bool unseen) {
 }
 
 void TestTheReminderRuleKeepsTheUsersChangeThenTheLater() {
-  using Kind = remote::MirrorSyncEngine::Settlement::Kind;
+  using Kind = remote::Settlement::Kind;
   const auto settle = [](std::optional<std::string> local, std::optional<std::string> host) {
-    return notes::SettleNoteConflict(remote::MirrorSyncEngine::ConflictSides{
+    return notes::SettleNoteConflict(remote::ConflictSides{
                                          .path = ".reminders/General/plan.md",
                                          .base = ReminderBytes(1, false),
                                          .local = std::move(local),
@@ -138,7 +149,7 @@ void TestTheReminderRuleKeepsTheUsersChangeThenTheLater() {
              settle(ReminderBytes(1, false), std::string("damaged")) == Kind::KeepLocal &&
              settle(std::string("damaged"), std::nullopt) == Kind::TakeHost,
          "a damaged side loses");
-  Expect(notes::SettleNoteConflict(remote::MirrorSyncEngine::ConflictSides{
+  Expect(notes::SettleNoteConflict(remote::ConflictSides{
                                        .path = "General/plan.md", .base = {}, .local = "a\n", .host = "b\n"})
                  .kind == Kind::KeepBoth,
          "a note is still settled as a note");
@@ -418,6 +429,8 @@ void RegisterNotesSyncPolicyTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSyncPolicy/TheReminderRuleKeepsTheUsersChangeThenTheLater", TestTheReminderRuleKeepsTheUsersChangeThenTheLater);
   AddTest(tests, "NotesSyncPolicy/LinesAppendedToANoteWithoutAFinalNewlineLeaveNoBlankLine",
           TestLinesAppendedToANoteWithoutAFinalNewlineLeaveNoBlankLine);
+  AddTest(tests, "NotesSyncPolicy/ANoteWithWindowsLineEndingsMergesWithThem",
+          TestANoteWithWindowsLineEndingsMergesWithThem);
   AddTest(tests, "NotesSyncPolicy/ChangesToDifferentLinesAreBothKept", TestChangesToDifferentLinesAreBothKept);
   AddTest(tests, "NotesSyncPolicy/LinesAppendedOnBothSidesAreKeptHubFirst", TestLinesAppendedOnBothSidesAreKeptHubFirst);
   AddTest(tests, "NotesSyncPolicy/TheSameLineChangedTwiceIsAnOverlap", TestTheSameLineChangedTwiceIsAnOverlap);

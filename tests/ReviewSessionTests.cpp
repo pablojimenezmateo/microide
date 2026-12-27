@@ -1,6 +1,7 @@
 #include "TestSupport.h"
 #include "TestSupportSdl.h"
 #include "WorkspaceShellEventHelpers.h"
+#include "support/GitSidebarWait.h"
 #include "support/LocalLauncherWrapper.h"
 #include "support/RetainedRedraw.h"
 #include "support/SoftwareCanvas.h"
@@ -363,6 +364,80 @@ void TestMergeHeaderRepaintsWhenTheResultGoesStale() {
   Expect(diff.identical(), "the merge header should repaint its new status; " + DescribePixelDiff(diff));
 }
 
+}
+
+std::filesystem::path RepoWithAFileRemoteDeleted(const TemporaryDirectory& temp_dir) {
+  const auto repo_path = temp_dir.path() / "repo";
+  WriteFile(repo_path / "conflict.txt", "base\n");
+  WriteFile(repo_path / "keep.txt", "keep\n");
+  InitializeGitRepo(repo_path);
+  CommitAll(repo_path, "base", "base commit");
+  RequireGitCommandSuccess(repo_path, {"checkout", "-b", "theirs"}, "create theirs branch");
+  RequireGitCommandSuccess(repo_path, {"rm", "-q", "conflict.txt"}, "theirs deletes the file");
+  CommitAll(repo_path, "theirs", "theirs commit");
+  RequireGitCommandSuccess(repo_path, {"checkout", "main"}, "back to main");
+  WriteFile(repo_path / "conflict.txt", "ours change\n");
+  CommitAll(repo_path, "ours", "ours commit");
+  RunGitCommand(repo_path, {"merge", "theirs"});
+  return repo_path;
+}
+
+void TestAFileRemoteDeletedOpensAsAChoiceToKeepOrDelete() {
+  TemporaryDirectory temp_dir;
+  const auto repo_path = RepoWithAFileRemoteDeleted(temp_dir);
+  WorkspaceShell shell;
+  TestAccess::SetProjectRoot(shell, repo_path);
+  TestAccess::SetWindowSize(shell, 1280, 720);
+  Expect(TestAccess::OpenGitConflictMerge(shell, repo_path / "conflict.txt"), "the open is accepted");
+  TestAccess::FlushPendingFileReads(shell);
+  Expect(TestAccess::ActiveTabIsMerge(shell), "the merge tab opens");
+  if (!TestAccess::ActiveTabIsMerge(shell)) {
+    return;
+  }
+  const auto& conflict = TestAccess::ActiveMerge(shell).file_conflict;
+  Expect(conflict.kind == compare::MergeFileConflictKind::DeletedByThem && conflict.requires_existence_choice,
+         "a file Remote deleted is a choice between keeping and deleting it, whatever git state the shell has: " +
+             conflict.summary);
+}
+
+void TestAFileResolvedOutsideOpensNoMerge() {
+  TemporaryDirectory temp_dir;
+  const auto repo_path = RepoWithAFileRemoteDeleted(temp_dir);
+  RequireGitCommandSuccess(repo_path, {"add", "conflict.txt"}, "resolve the conflict outside");
+  WorkspaceShell shell;
+  TestAccess::SetProjectRoot(shell, repo_path);
+  TestAccess::SetWindowSize(shell, 1280, 720);
+  (void)TestAccess::OpenGitConflictMerge(shell, repo_path / "conflict.txt");
+  TestAccess::FlushPendingFileReads(shell);
+  Expect(!TestAccess::ActiveTabIsMerge(shell), "a file with no conflict stages left opens no merge");
+}
+
+void TestReviewingTheFirstCommitShowsItsFilesAsAdded() {
+  TemporaryDirectory temp_dir;
+  const auto repo_path = temp_dir.path() / "repo";
+  WriteFile(repo_path / "a.txt", "a1\n");
+  InitializeGitRepo(repo_path);
+  CommitAll(repo_path, "first", "first commit");
+
+  EnsureDummySdlVideoInitialized();
+  WorkspaceShell shell;
+  TestAccess::SetProjectRoot(shell, repo_path);
+  TestAccess::SetWindowSize(shell, 1280, 720);
+  Expect(TestAccess::ExecuteCommandLine(shell, "review-commit"), "review-commit is accepted");
+  TestAccess::FlushPendingFileReads(shell);
+  Expect(HasCompareTabFor(shell, repo_path / "a.txt"), "the first commit's file gets a compare tab");
+  SoftwareCanvas canvas(1280, 720);
+  shell.Render(canvas.renderer(), 1280, 720);
+  TestAccess::FlushPendingFileReads(shell);
+  if (!TestAccess::ActiveTabIsCompare(shell)) {
+    return;
+  }
+  const auto& compare = TestAccess::ActiveCompare(shell);
+  const bool shows_the_added_line = std::ranges::any_of(compare.model.rows, [](const auto& row) {
+    return row.kind == microide::compare::CompareRowKind::Added && row.right_text == "a1";
+  });
+  Expect(!compare.load_pending && shows_the_added_line && compare.model.left_absent,
+         "and the file is shown as added by a commit that has no parent");
 }
 
 void TestReviewCommitTabsCarryTheirOwnReviewFileIndex() {
@@ -768,6 +843,121 @@ void TestAClosedProjectsLauncherLivesOnlyAsLongAsTheGitCallInFlight() {
   Expect(watched.expired(), "once that one call returns, nothing holds the closed project's launcher");
   Expect(runs->load() == runs_when_closed,
          "and no further git call ran through it: " + std::to_string(runs->load() - runs_when_closed));
+}
+
+struct LauncherOfAProjectToClose {
+  explicit LauncherOfAProjectToClose(std::string held_subcommand)
+      : launcher(std::move(held_subcommand), std::make_shared<std::atomic<int>>(0)) {}
+
+  std::shared_ptr<const platform::ProcessLauncher> Owned() {
+    return std::shared_ptr<const platform::ProcessLauncher>(
+        &launcher, [this](const platform::ProcessLauncher*) { let_go.store(true); });
+  }
+
+  GatedGitLauncher launcher;
+  std::atomic<bool> let_go{false};
+};
+
+void ExpectAGitJobKeepsTheLauncherOfItsClosedProject(const std::string& held_subcommand,
+                                                     const std::function<bool(WorkspaceShell&)>& start,
+                                                     const std::string& what) {
+  TemporaryDirectory temp_dir;
+  const RepoWithTwoTrees trees(temp_dir.path());
+  LauncherOfAProjectToClose closing(held_subcommand);
+  closing.launcher.HoldFromNowOn(false);
+  {
+    WorkspaceShell shell;
+    TestAccess::RegisterLifecycleWakeEvents(shell);
+    Expect(TestAccess::OpenProjectTabWithLocality(shell, trees.repo, project::ProjectLocality{.launcher = closing.Owned()}),
+           "the project opens with a launcher only it owns: " + what);
+    closing.launcher.HoldFromNowOn(true);
+    Expect(start(shell), what + " starts");
+    if (!closing.launcher.WaitUntilHeld()) {
+      Expect(false, what + " reaches its git call");
+      return;
+    }
+    TestAccess::CloseProject(shell, 0);
+    Expect(!closing.let_go.load(), what + " still running keeps the closed project's launcher alive");
+    Expect(!closing.launcher.GaveUp(), "and closing did not wait for it: " + what);
+    closing.launcher.Release();
+  }
+  Expect(closing.let_go.load(), "once it has returned nothing holds that launcher: " + what);
+}
+
+void TestAFetchKeepsTheLauncherOfAProjectClosedUnderIt() {
+  ExpectAGitJobKeepsTheLauncherOfItsClosedProject(
+      "fetch", [](WorkspaceShell& shell) { return TestAccess::ExecuteCommandLine(shell, "git-fetch"); }, "a fetch");
+}
+
+void TestAStatusRefreshKeepsTheLauncherOfAProjectClosedUnderIt() {
+  ExpectAGitJobKeepsTheLauncherOfItsClosedProject(
+      "status",
+      [](WorkspaceShell& shell) {
+        TestAccess::RefreshGitSidebar(shell);
+        return true;
+      },
+      "a status refresh");
+}
+
+void TestACommitKeepsTheLauncherOfAProjectClosedUnderIt() {
+  ExpectAGitJobKeepsTheLauncherOfItsClosedProject(
+      "commit",
+      [](WorkspaceShell& shell) {
+        const std::filesystem::path root = TestAccess::ProjectRoot(shell);
+        WriteFile(root / "a.txt", "a2\n");
+        RequireGitCommandSuccess(root, {"add", "a.txt"}, "stage a change to commit");
+        TestAccess::ShowGitSidebar(shell);
+        if (!WaitForGitSidebarEntryCount(shell, 1) || !TestAccess::OpenCommitWorkflow(shell)) {
+          return false;
+        }
+        TestAccess::CommitWorkflow(shell).subject.SetText("Change a");
+        return TestAccess::RequestCommitWorkflowCommit(shell);
+      },
+      "a commit");
+}
+
+void TestAStageKeepsTheLauncherOfAProjectClosedUnderIt() {
+  ExpectAGitJobKeepsTheLauncherOfItsClosedProject(
+      "apply",
+      [](WorkspaceShell& shell) {
+        const std::filesystem::path root = TestAccess::ProjectRoot(shell);
+        WriteFile(root / "a.txt", "a2\n");
+        TestAccess::ShowGitSidebar(shell);
+        if (!WaitForGitSidebarEntryCount(shell, 1) ||
+            !TestAccess::OpenWorkingTreeComparison(shell, root / "a.txt", "HEAD", "HEAD")) {
+          return false;
+        }
+        TestAccess::StageCompareHunk(shell);
+        return true;
+      },
+      "staging a hunk");
+}
+
+void TestAPickerQueryKeepsTheLauncherOfAProjectClosedUnderIt() {
+  ExpectAGitJobKeepsTheLauncherOfItsClosedProject(
+      "log",
+      [](WorkspaceShell& shell) {
+        return TestAccess::OpenComparePickerForPath(shell, TestAccess::ProjectRoot(shell) / "a.txt");
+      },
+      "a file's history");
+  ExpectAGitJobKeepsTheLauncherOfItsClosedProject(
+      "for-each-ref",
+      [](WorkspaceShell& shell) {
+        return TestAccess::ExecuteAction(shell, WorkspaceShell::ActionId::GitSwitchBranch, {});
+      },
+      "a branch list");
+}
+
+void TestABlameKeepsTheLauncherOfAProjectClosedUnderIt() {
+  ExpectAGitJobKeepsTheLauncherOfItsClosedProject(
+      "blame",
+      [](WorkspaceShell& shell) {
+        TestAccess::OpenFile(shell, TestAccess::ProjectRoot(shell) / "a.txt");
+        TestAccess::SetWindowSize(shell, 1280, 720);
+        (void)TestAccess::ActiveEditorBlameOverlay(shell);
+        return true;
+      },
+      "a blame");
 }
 
 void TestReviewCheckpointShowsWhatChangedSinceItWasMarked() {
@@ -1990,6 +2180,23 @@ void RegisterReviewSessionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ReviewSession/AReviewOpensItsTabsWithoutReadingThem", TestAReviewOpensItsTabsWithoutReadingThem);
   AddTest(tests, "ReviewSession/BranchOpensAndCleansCompareTabs",
           TestReviewBranchOpensAndCleansCompareTabs);
+  AddTest(tests, "ReviewSession/AFileRemoteDeletedOpensAsAChoiceToKeepOrDelete",
+          TestAFileRemoteDeletedOpensAsAChoiceToKeepOrDelete);
+  AddTest(tests, "ReviewSession/AFileResolvedOutsideOpensNoMerge", TestAFileResolvedOutsideOpensNoMerge);
+  AddTest(tests, "ReviewSession/AFetchKeepsTheLauncherOfAProjectClosedUnderIt",
+          TestAFetchKeepsTheLauncherOfAProjectClosedUnderIt);
+  AddTest(tests, "ReviewSession/ACommitKeepsTheLauncherOfAProjectClosedUnderIt",
+          TestACommitKeepsTheLauncherOfAProjectClosedUnderIt);
+  AddTest(tests, "ReviewSession/AStageKeepsTheLauncherOfAProjectClosedUnderIt",
+          TestAStageKeepsTheLauncherOfAProjectClosedUnderIt);
+  AddTest(tests, "ReviewSession/APickerQueryKeepsTheLauncherOfAProjectClosedUnderIt",
+          TestAPickerQueryKeepsTheLauncherOfAProjectClosedUnderIt);
+  AddTest(tests, "ReviewSession/ABlameKeepsTheLauncherOfAProjectClosedUnderIt",
+          TestABlameKeepsTheLauncherOfAProjectClosedUnderIt);
+  AddTest(tests, "ReviewSession/AStatusRefreshKeepsTheLauncherOfAProjectClosedUnderIt",
+          TestAStatusRefreshKeepsTheLauncherOfAProjectClosedUnderIt);
+  AddTest(tests, "ReviewSession/ReviewingTheFirstCommitShowsItsFilesAsAdded",
+          TestReviewingTheFirstCommitShowsItsFilesAsAdded);
   AddTest(tests, "ReviewSession/MergeHeaderRepaintsWhenTheResultGoesStale",
           TestMergeHeaderRepaintsWhenTheResultGoesStale);
   AddTest(tests, "ReviewSession/ConflictsOpensMergeTabsPerConflict",

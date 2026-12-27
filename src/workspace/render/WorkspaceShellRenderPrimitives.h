@@ -305,8 +305,8 @@ inline void DrawChevron(SDL_Renderer* renderer,
                         SDL_Color color) {
   render::GlyphPen pen(renderer, color);
   if (expanded) {
-    pen.Line(x, center_y - 2.0f, x + 4.0f, center_y + 2.0f);
-    pen.Line(x + 8.0f, center_y - 2.0f, x + 4.0f, center_y + 2.0f);
+    pen.Line(x, center_y - 2.0f, x + ui::kChevronWidth * 0.5f, center_y + 2.0f);
+    pen.Line(x + ui::kChevronWidth, center_y - 2.0f, x + ui::kChevronWidth * 0.5f, center_y + 2.0f);
     return;
   }
 
@@ -981,7 +981,7 @@ inline void DrawWindowControlGlyph(SDL_Renderer* renderer,
         pen.Outline(back);
         pen.Outline(front);
       } else {
-        const SDL_FRect outline = SDL_FRect{left, top + 1.0f, rect.w - 8.0f, rect.h - 8.0f};
+        const SDL_FRect outline = SDL_FRect{left, top + 1.0f, rect.w - 2.0f * ui::kGapS, rect.h - 2.0f * ui::kGapS};
         pen.Outline(outline);
       }
       return;
@@ -1071,10 +1071,10 @@ inline TooltipLayout BuildTooltipLayout(const render::TextRenderer& text_rendere
       emit(0, line);
       return;
     }
-    ForEachWrappedLabelLine(text_renderer, line, clamped_max - 16.0f, kWrapAsTheBoxHolds, emit);
+    ForEachWrappedLabelLine(text_renderer, line, clamped_max - 2.0f * ui::kGapM, kWrapAsTheBoxHolds, emit);
   });
   return TooltipLayout{
-      .rect = SDL_FRect{0.0f, 0.0f, std::clamp(widest + 16.0f, min_width, clamped_max),
+      .rect = SDL_FRect{0.0f, 0.0f, std::clamp(widest + 2.0f * ui::kGapM, min_width, clamped_max),
                         text_renderer.LineHeight() * static_cast<float>(std::max<std::size_t>(lines, 1)) + 10.0f},
       .text = std::move(text),
   };
@@ -1595,7 +1595,7 @@ inline void DrawMenuRow(const render::TextRenderer& text_renderer,
   const SDL_Color accel_color = !enabled ? theme.text_disabled : theme.text_muted;
   DrawSelectableRowBackground(renderer, theme, rect, theme.overlay_background, hovered);
   if (checked) {
-    DrawCheckGlyph(renderer, MakeRect(rect.x + 8.0f, rect.y + 3.0f, 10.0f, rect.h - 6.0f),
+    DrawCheckGlyph(renderer, MakeRect(rect.x + ui::kGapM, rect.y + 3.0f, 10.0f, rect.h - 6.0f),
                    enabled ? theme.accent : theme.text_disabled);
   }
   float accelerator_width = accelerator.empty() ? 0.0f : text_renderer.MeasureWidth(accelerator);
@@ -1619,22 +1619,22 @@ inline constexpr float kPathDragGhostPaddingPx = ui::kGapM;
 inline SDL_FRect PathDragGhostRect(const PathDragState& drag, const render::TextRenderer& text_renderer) {
   const float height = text_renderer.LineHeight() + 6.0f;
   const float width = std::min(280.0f, text_renderer.MeasureWidth(drag.label) + 2.0f * kPathDragGhostPaddingPx);
-  return MakeRect(drag.pointer_x + 14.0f, drag.pointer_y + 10.0f, width, height);
+  return MakeRect(drag.pointer_x + ui::kGapL + ui::kGapS, drag.pointer_y + 10.0f, width, height);
 }
 
 template <typename MenuItems, typename WindowButtons>
 std::optional<SDL_FRect> WindowTitleRect(const SDL_FRect& menu_bar, const MenuItems& menu_items,
                                          const std::optional<SDL_FRect>& more_button,
                                          const WindowButtons& window_buttons, float title_width) {
-  float left_limit = menu_items.empty() ? menu_bar.x + 12.0f
-                                        : menu_items.back().rect.x + menu_items.back().rect.w + 16.0f;
+  float left_limit = menu_items.empty() ? menu_bar.x + ui::kGapL
+                                        : menu_items.back().rect.x + menu_items.back().rect.w + ui::kGapL + ui::kGapM;
   float right_limit =
-      window_buttons.empty() ? menu_bar.x + menu_bar.w - 12.0f : window_buttons.front().rect.x - 16.0f;
+      window_buttons.empty() ? menu_bar.x + menu_bar.w - ui::kGapL : window_buttons.front().rect.x - (ui::kGapL + ui::kGapM);
   if (more_button.has_value()) {
     if (more_button->x + more_button->w * 0.5f < menu_bar.x + menu_bar.w * 0.5f) {
-      left_limit = std::max(left_limit, more_button->x + more_button->w + 16.0f);
+      left_limit = std::max(left_limit, more_button->x + more_button->w + ui::kGapL + ui::kGapM);
     } else {
-      right_limit = std::min(right_limit, more_button->x - 16.0f);
+      right_limit = std::min(right_limit, more_button->x - (ui::kGapL + ui::kGapM));
     }
   }
   const float title_x = std::floor(menu_bar.x + (menu_bar.w - title_width) * 0.5f);

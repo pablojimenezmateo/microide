@@ -709,6 +709,17 @@ void BuildLineDiffOpsInto(std::span<const std::string_view> left_lines,
   }
 }
 
+ReusedLineDiff::ReusedLineDiff() : scratch_(std::make_unique<detail::DiffScratch>()) {}
+ReusedLineDiff::~ReusedLineDiff() = default;
+ReusedLineDiff::ReusedLineDiff(ReusedLineDiff&&) noexcept = default;
+ReusedLineDiff& ReusedLineDiff::operator=(ReusedLineDiff&&) noexcept = default;
+
+const DiffOps& ReusedLineDiff::Between(std::span<const std::string_view> left_lines,
+                                       std::span<const std::string_view> right_lines) {
+  BuildLineDiffOpsInto(left_lines, right_lines, CompareBuildOptions{}, *scratch_, ops_);
+  return ops_;
+}
+
 CompareBuildResult BuildCompareModelProfiled(const std::string& left, const std::string& right) {
   return BuildCompareModelProfiled(left, right, CompareBuildOptions{});
 }
@@ -890,12 +901,6 @@ static CompareBuildProfile BuildCompareModelProfiledInto(CompareModel& model,
   model.right_final_newline_missing = !right.empty() && right.back() != '\n';
   model.left_absent = options.left_exists.has_value() ? !*options.left_exists : left.empty();
   model.right_absent = options.right_exists.has_value() ? !*options.right_exists : right.empty();
-  const auto uses_crlf = [](const std::string_view buffer) {
-    const std::size_t newline = buffer.find('\n');
-    return newline != std::string_view::npos && newline > 0 && buffer[newline - 1] == '\r';
-  };
-  model.left_uses_crlf = uses_crlf(left);
-  model.right_uses_crlf = uses_crlf(right);
 
   const Clock::time_point total_start = Clock::now();
 

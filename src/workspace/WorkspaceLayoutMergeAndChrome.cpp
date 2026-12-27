@@ -1,5 +1,7 @@
 #include "workspace/WorkspaceLayout.h"
 
+#include "editor/EditorViewRenderer.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -17,7 +19,7 @@ constexpr float kScrollbarInset = kWorkspaceScrollbarInset;
 
 }
 float ComputeChromeButtonWidth(float measured_label_width) {
-  return std::clamp(measured_label_width + 18.0f, 64.0f, 160.0f);
+  return std::clamp(measured_label_width + 2.0f * ui::kGapL, 64.0f, 160.0f);
 }
 
 void ComputeVisibleStripLayoutsInto(std::vector<StripSlotLayout>& out,
@@ -166,8 +168,8 @@ SDL_FRect ComputeMergeResultViewportRect(const SDL_FRect& editor_surface,
                                          bool show_horizontal) {
   const float bottom_reserved = show_horizontal ? (kScrollbarThickness + kScrollbarInset) : 0.0f;
   const float content_height = std::max(0.0f, editor_surface.h - bottom_reserved);
-  return MakeRect(center_x, rows_y - 8.0f, gutter_width + center_width,
-                  std::max(0.0f, editor_surface.y + content_height - (rows_y - 8.0f)));
+  return MakeRect(center_x, rows_y - editor::kEditorTextTopInset, gutter_width + center_width,
+                  std::max(0.0f, editor_surface.y + content_height - (rows_y - editor::kEditorTextTopInset)));
 }
 
 std::optional<SDL_FRect> ComputeVisibleLineRangeRect(const SDL_FRect& viewport_rect,

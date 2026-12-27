@@ -1,4 +1,5 @@
 #include "workspace/markdown/MarkdownViewFrame.h"
+#include "util/TraceFlags.h"
 #include "workspace/state/ToolTab.h"
 #include "workspace/markdown/MarkdownViewService.h"
 #include "workspace/render/NotificationToastPaint.h"
@@ -337,8 +338,7 @@ std::optional<bool> WorkspaceShell::MotionDuringPointerGesture(const SDL_Event& 
 
 std::optional<bool> WorkspaceShell::MotionOverOpenMenus(const SDL_Event& event, const WorkspaceLayout& layout) {
   if (MenuSurfaceCapturingMouse()) {
-    static const bool menu_hover_trace =
-        util::PerformanceTrace::FlagEnabled("MICROIDE_TRACE_MENU_HOVER");
+    const bool menu_hover_trace = util::trace_flags::kMenuHover;
     const Uint64 t0 = menu_hover_trace ? SDL_GetTicksNS() : 0;
     const std::size_t rects_before =
         menu_hover_trace ? pending_render_invalidation_.rects.size() : 0;

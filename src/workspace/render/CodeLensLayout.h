@@ -7,6 +7,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "editor/EditorViewRenderer.h"
 #include "editor/EolDecorationLayout.h"
 #include "editor/InlayHintColumns.h"
 #include "editor/PluginDecorationStore.h"
@@ -30,9 +31,7 @@ void ForEachLineCodeLens(const render::TextRenderer& text_renderer,
     return;
   }
   const std::span<const editor::InlineTextDecoration> inline_texts = decorations.InlineTextsForLine(line);
-  const std::size_t line_cells =
-      viewport.soft_wrap() ? viewport.LogicalLineVisualWidth(row.line)
-                           : viewport.VisibleLineLayoutRef(row.line).visual_columns +
+  const std::size_t line_cells = viewport.LogicalLineVisualWidth(row.line) +
                                  editor::InlayRowDisplacement(row.hints).TotalInsertedCells();
   segments_scratch.clear();
   editor::BuildEolDecorationSegments(text_renderer, inline_texts, code_lenses,
@@ -41,7 +40,7 @@ void ForEachLineCodeLens(const render::TextRenderer& text_renderer,
                                                               .first_visible_cell = row.first_column,
                                                               .y = row.top,
                                                               .line_height = row.line_height,
-                                                              .right_limit = pane.x + pane.w - 12.0f},
+                                                              .right_limit = pane.x + pane.w - editor::kEditorInlineTextRightInset},
                                      segments_scratch);
   for (const editor::EolDecorationSegment& segment : segments_scratch) {
     if (segment.kind != editor::EolDecorationSegment::Kind::CodeLens ||

@@ -2,6 +2,7 @@
 
 #include "editor/OwnerPathIndexOps.h"
 #include "editor/PathKey.h"
+#include "util/Fnv1a.h"
 #include "util/PathMatch.h"
 
 #include <algorithm>
@@ -25,6 +26,17 @@ inline bool InlineTextLess(const InlineTextDecoration& a, const InlineTextDecora
 }
 inline bool CodeLensLess(const CodeLensDecoration& a, const CodeLensDecoration& b) {
   return a.line < b.line;
+}
+
+std::uint64_t HashOfInlineTexts(const std::vector<InlineTextDecoration>& inline_texts) {
+  std::uint64_t hash = util::kFnv1aOffsetBasis;
+  for (const InlineTextDecoration& inline_text : inline_texts) {
+    hash = util::Fnv1aValue(hash, inline_text.line);
+    hash = util::Fnv1aValue(hash, inline_text.anchor_column);
+    hash = util::Fnv1aValue(hash, inline_text.text.size());
+    hash = util::Fnv1aBytes(hash, inline_text.text);
+  }
+  return hash;
 }
 
 template <typename Decorations>
@@ -181,6 +193,7 @@ void PluginDecorationStore::RebuildPath(std::string_view path_key) {
         },
         kMaxMergedPerKind, CodeLensLess);
   }
+  merged.inline_text_hash = HashOfInlineTexts(merged.inline_texts);
 
   const auto existing = merged_by_path_.find(path_key);
   if (existing == merged_by_path_.end()) {

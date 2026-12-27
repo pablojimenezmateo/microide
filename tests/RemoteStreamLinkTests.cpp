@@ -12,7 +12,6 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <condition_variable>
 #include <filesystem>
 #include <memory>
 #include <mutex>
@@ -48,7 +47,6 @@ bool IsShutDown(int fd) {
 
 struct HostThatNeverAnswers {
   std::mutex mutex;
-  std::condition_variable changed;
   bool entered = false;
 
   RemoteStreamLink::Config Config() {
@@ -61,7 +59,6 @@ struct HostThatNeverAnswers {
           {
             std::lock_guard lock(mutex);
             entered = true;
-            changed.notify_all();
           }
           pollfd watched{.fd = silent.near.Get(), .events = POLLIN, .revents = 0};
           (void)::poll(&watched, 1, 60000);
@@ -72,9 +69,11 @@ struct HostThatNeverAnswers {
         .max_backoff = std::chrono::milliseconds(40)};
   }
 
-  bool WaitUntilTrying() {
-    std::unique_lock lock(mutex);
-    return changed.wait_for(lock, std::chrono::seconds(10), [this] { return entered; });
+  void AwaitTheAttempt() {
+    Await([this] {
+      std::lock_guard lock(mutex);
+      return entered;
+    }, "the attempt is under way");
   }
 };
 
@@ -83,10 +82,10 @@ void TestStoppingEndsAnAttemptInFlight() {
   LinkStateLog log;
   RemoteStreamLink link(host.Config(), log.Listener());
   link.Connect();
-  Expect(host.WaitUntilTrying(), "the attempt is under way");
+  host.AwaitTheAttempt();
   const auto stopped_at = std::chrono::steady_clock::now();
   link.Stop();
-  Expect(WaitForLinkState(log, State::Stopped), [&] { return "the link stops:\n" + log.Describe(); });
+  AwaitLinkState(log, State::Stopped, [&] { return "the link stops:\n" + log.Describe(); });
   const auto took = std::chrono::steady_clock::now() - stopped_at;
   Expect(took < kCancelBound, "without waiting for the host: " + Millis(took));
   Expect(log.States() == std::vector<State>{State::Connecting, State::Stopped},
@@ -98,7 +97,7 @@ void TestClosingEndsAnAttemptInFlight() {
   LinkStateLog log;
   std::optional<RemoteStreamLink> link(std::in_place, host.Config(), log.Listener());
   link->Connect();
-  Expect(host.WaitUntilTrying(), "the attempt is under way");
+  host.AwaitTheAttempt();
   const auto closed_at = std::chrono::steady_clock::now();
   link.reset();
   const auto took = std::chrono::steady_clock::now() - closed_at;
@@ -139,7 +138,7 @@ void TestAnUnreachableHostIsRetriedUntilItAnswers() {
   const auto terminals = std::make_shared<ReattachLog>();
   link.connection()->Track(terminals, link.connection()->client());
   link.Connect();
-  Expect(WaitForLinkState(log, State::Ready),
+  AwaitLinkState(log, State::Ready,
          [&] { return "the link is ready once the host answers:\n" + log.Describe(); });
   Expect(log.States() == std::vector<State>{State::Connecting, State::Offline, State::Connecting, State::Offline,
                                             State::Connecting, State::Ready},
@@ -161,11 +160,9 @@ void TestADroppedLinkReattachesItsTerminals() {
   const auto terminals = std::make_shared<ReattachLog>();
   link.connection()->Track(terminals, link.connection()->client());
   link.Connect();
-  Expect(WaitForLinkState(log, State::Ready), [&] { return "the link is ready:\n" + log.Describe(); });
+  AwaitLinkState(log, State::Ready, [&] { return "the link is ready:\n" + log.Describe(); });
   ::kill(-host.last_pid, SIGKILL);
-  Expect(WaitUntil([&] { return terminals->clients().size() == 2; }, std::chrono::seconds(20),
-                   std::chrono::milliseconds(5)),
-         "the link opens again after its stream drops");
+  Await([&] { return terminals->clients().size() == 2; }, "the link opens again after its stream drops");
   const auto clients = terminals->clients();
   Expect(clients[1] != nullptr && clients[1] != clients[0] && Answers(clients[1]),
          "and its terminals are given the new client, which answers");
@@ -185,10 +182,10 @@ void TestWhatRetryingCannotFixIsNotRetried() {
     LinkStateLog log;
     RemoteStreamLink link(host.Config(), log.Listener());
     link.Connect();
-    Expect(WaitForLinkState(log, State::Refused),
+    AwaitLinkState(log, State::Refused,
            [&] { return "a refused key or host key stops the link:\n" + log.Describe(); });
     link.Connect();
-    Expect(WaitForLinkState(log, State::Ready),
+    AwaitLinkState(log, State::Ready,
            [&] { return "until it is asked to, once the user has acted:\n" + log.Describe(); });
     Expect(host.opens == 2 && log.Count(State::Connecting) == 2, "without having tried again on its own");
   }
@@ -200,7 +197,7 @@ void TestWhatRetryingCannotFixIsNotRetried() {
     RemoteStreamLink link(std::move(config), log.Listener());
     host.opens = 0;
     link.Connect();
-    Expect(WaitForLinkState(log, State::Incompatible),
+    AwaitLinkState(log, State::Incompatible,
            [&] { return "a server outside the window is reported:\n" + log.Describe(); });
     Expect(link.status().message.find("refused this microide") != std::string::npos,
            "with the server's refusal: " + link.status().message);
@@ -213,7 +210,7 @@ void TestWhatRetryingCannotFixIsNotRetried() {
     RemoteStreamLink link(host.Config(), log.Listener());
     host.opens = 0;
     link.Connect();
-    Expect(WaitForLinkState(log, State::NoServer),
+    AwaitLinkState(log, State::NoServer,
            [&] { return "a host with no server is reported as having none:\n" + log.Describe(); });
     Expect(link.status().message.find("from microide on a PC") != std::string::npos,
            "with what to do: " + link.status().message);
@@ -231,13 +228,12 @@ void TestStoppingDetachesAndClosingDoesNotWaitOutTheBackoff() {
     const auto terminals = std::make_shared<ReattachLog>();
     link.connection()->Track(terminals, link.connection()->client());
     link.Connect();
-    Expect(WaitForLinkState(log, State::Ready), [&] { return "the link is ready:\n" + log.Describe(); });
+    AwaitLinkState(log, State::Ready, [&] { return "the link is ready:\n" + log.Describe(); });
     const pid_t attach = host.last_pid;
     link.Stop();
-    Expect(WaitUntil([&] { return !server_fixture_detail::ProcessIsAlive(attach); }, std::chrono::seconds(5),
-                     std::chrono::milliseconds(5)),
-           "stopping the link ends the attach on the host, though a terminal still holds the client");
-    Expect(WaitForLinkState(log, State::Stopped),
+    Await([&] { return !server_fixture_detail::ProcessIsAlive(attach); },
+          "stopping the link ends the attach on the host, though a terminal still holds the client");
+    AwaitLinkState(log, State::Stopped,
            [&] { return "a stopped link says so:\n" + log.Describe(); });
     Expect(terminals->clients().size() == 2 && terminals->clients().back() == nullptr,
            "and its terminals are detached");
@@ -251,8 +247,7 @@ void TestStoppingDetachesAndClosingDoesNotWaitOutTheBackoff() {
     LinkStateLog log;
     RemoteStreamLink link(host.Config(std::chrono::hours(1)), log.Listener());
     link.Connect();
-    Expect(WaitUntil([&] { return host.opens >= 4; }, std::chrono::seconds(20), std::chrono::milliseconds(5)),
-           "a link to an unreachable host keeps backing off");
+    Await([&] { return host.opens >= 4; }, "a link to an unreachable host keeps backing off");
   }
   Expect(std::chrono::steady_clock::now() - started < std::chrono::seconds(5),
          "and closing it does not wait for the next try");

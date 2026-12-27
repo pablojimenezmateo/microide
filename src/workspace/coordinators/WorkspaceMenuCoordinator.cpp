@@ -6,7 +6,7 @@
 #include <optional>
 #include <utility>
 
-#include "util/PerformanceTrace.h"
+#include "util/TraceFlags.h"
 #include "workspace/MenuPopupGeometry.h"
 #include "workspace/actions/WorkspaceActionCoordinator.h"
 #include "workspace/registries/WorkspaceMenuRegistry.h"
@@ -173,8 +173,7 @@ bool MenuCoordinator::ExecuteMenuItem(MenuId menu_id, std::size_t item_index) {
   menu_state_.last_run_menu_id = menu_id;
   menu_state_.last_run_item_index = item_index;
   ++menu_state_.rows_run;
-  static const bool qa_dry_run = util::PerformanceTrace::FlagEnabled("MICROIDE_QA_MENU_DRY_RUN");
-  if (qa_dry_run) {
+  if (util::trace_flags::kQaMenuDryRun) {
     CloseMenuBar();
     return true;
   }

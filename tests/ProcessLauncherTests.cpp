@@ -392,7 +392,7 @@ void TestBlameRunsThroughTheRequestsLauncher() {
   ScriptedProcessLauncher launcher;
   project::GitBlameService service;
   project::GitBlameRequest request;
-  request.launcher = &launcher;
+  request.launcher = project::BorrowLauncher(launcher);
   request.root = root;
   request.absolute_path = file;
   request.visible_line_count = 2;

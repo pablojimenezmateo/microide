@@ -7,6 +7,7 @@
 #include <execinfo.h>
 
 #include "util/Log.h"
+#include "util/TraceFlags.h"
 #include "workspace/WorkspaceStartupOptions.h"
 
 #include <algorithm>
@@ -574,9 +575,8 @@ bool Application::Initialize() {
 
   initialized_ = true;
   first_render_complete_ = false;
-  redraw_trace_.Configure(util::PerformanceTrace::FlagEnabled("MICROIDE_TRACE_REDRAW"),
-                          util::PerformanceTrace::FlagEnabled("MICROIDE_TRACE_REDRAW_VERBOSE"));
-  redraw_verifier_.Configure(RedrawVerifier::EnabledFromEnvironment());
+  redraw_trace_.Configure(util::trace_flags::kRedraw, util::trace_flags::kRedrawVerbose);
+  redraw_verifier_.Configure(util::trace_flags::kQaVerifyRedraw);
   if (redraw_verifier_.enabled()) {
     workspace::SetRowKeyVerification(true);
   }

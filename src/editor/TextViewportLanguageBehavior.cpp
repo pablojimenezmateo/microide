@@ -491,10 +491,7 @@ bool TextViewport::InInsertionSuppressedScope(std::size_t line, std::size_t colu
 }
 
 bool TextViewport::TryMultiCaretPairInsert(char ch) {
-  if (!has_multiple_carets()) {
-    return false;
-  }
-  if (MultiCaretSelectionsOverlap()) {
+  if (!has_multiple_carets() || MultiCaretSelectionsOverlap()) {
     return false;
   }
   ClearLastAppliedEdit();
@@ -556,6 +553,7 @@ bool TextViewport::TryMultiCaretPairInsert(char ch) {
     capture.PlanFootprints(slot_lines);
   }
 
+  RetireRowInsets();
   const ViewState before_state = CaptureViewState();
   const std::vector<SecondaryCaret> carets_before = secondary_carets_;
   std::optional<MultiSiteEdit> multi_site_edit;

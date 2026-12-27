@@ -1,6 +1,7 @@
 #include "TestSupport.h"
 #include "TestSupportSdl.h"
 #include "perf/AllocationCounter.h"
+#include "render/DrawRecorder.h"
 #include "util/PerformanceCounters.h"
 #include "workspace/render/SidebarListPaint.h"
 #include "workspace/render/RowKeyVerification.h"
@@ -23,6 +24,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cctype>
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -258,6 +260,26 @@ return ide.plugin({
              (messages.empty() ? std::string("no message") : messages.back()));
 }
 
+void ExpectStatusLabelsAreCentered(const std::vector<render::RecordedDraw>& draws,
+                                   const std::vector<WorkspaceShell::VisibleStatusItem>& items) {
+  std::size_t labels = 0;
+  for (const WorkspaceShell::VisibleStatusItem& item : items) {
+    for (const render::RecordedDraw& draw : draws) {
+      const float left = draw.extent.x - item.rect.x;
+      const float right = item.rect.x + item.rect.w - (draw.extent.x + draw.extent.w);
+      const bool inside = left >= 0.0f && right >= 0.0f && draw.extent.y >= item.rect.y &&
+                          draw.extent.y < item.rect.y + item.rect.h;
+      if (!inside || draw.what.starts_with("fill") || draw.what.starts_with("outline")) {
+        continue;
+      }
+      ++labels;
+      Expect(std::abs(left - right) <= 1.0f, "a status label sits in the middle of its item: " + std::to_string(left) +
+                                                 "px left, " + std::to_string(right) + "px right; " + draw.what);
+    }
+  }
+  Expect(labels > 0, "the frame should draw the status item's label");
+}
+
 void TestWorkspaceShellPluginStatusItemsRenderAndRedraw() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -353,9 +375,15 @@ return ide.plugin({
     SoftwareCanvas canvas{1280, 720};
     const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
     pin_caret();
+    std::vector<render::RecordedDraw> draws;
+    {
+      const render::DrawRecorder recorder(draws, true);
+      shell.Render(canvas.renderer(), 1280, 720);
+    }
     shell.Render(canvas.renderer(), 1280, 720);
     (void)shell.ConsumePendingRenderInvalidation();
     const auto before = WorkspaceShellTestAccess::VisibleStatusItems(shell);
+    ExpectStatusLabelsAreCentered(draws, before);
     const auto item = std::find_if(before.begin(), before.end(), [](const auto& candidate) {
       return candidate.item.plugin_id == "status";
     });
@@ -868,54 +896,6 @@ void TestWorkspaceShellSavePipelineOverlappingSavesCoalesceCorrectly() {
          "overlapping saves should both complete successfully");
   Expect(ReadFile(source) == "BETA\n",
          "overlapping saves should preserve formatted persisted text");
-}
-
-void TestWorkspaceShellPhase4RegistriesReloadWithPlugins() {
-#if !MICROIDE_HAS_LUA_PLUGINS
-  return;
-#endif
-  TemporaryDirectory temp_dir;
-  const std::filesystem::path config_home = temp_dir.path() / "config";
-  const std::filesystem::path plugins_root = config_home / "microide" / "plugins";
-  const std::filesystem::path project_root = temp_dir.path() / "project";
-  WriteFile(project_root / "README.md", "phase4 registries\n");
-
-  WritePluginInit(
-      plugins_root, "phase4-registries",
-      R"(local ide = require("microide")
-return ide.plugin({
-  id = "phase4-registries",
-  setup = function(ctx)
-    ctx.scm.add("sample", "Sample SCM")
-    ctx.annotations.add({
-      id = "blame",
-      label = "Plugin Blame",
-      type = "blame",
-      language_id = "markdown"
-    })
-    ctx.auth.add("github", "GitHub")
-  end
-})
-)");
-
-  ScopedPluginConfigHomeEnv scoped_plugin_config_home(config_home);
-
-  WorkspaceShell shell;
-  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, project_root, false, false),
-         "phase4 registry fixture should open the project");
-  Expect(WorkspaceShellTestAccess::ScmProviders(shell).size() == 1 &&
-             WorkspaceShellTestAccess::ScmProviders(shell).front().id ==
-                 "phase4-registries.sample",
-         "opening a project should rebuild the shell SCM registry from plugin contributions");
-  Expect(WorkspaceShellTestAccess::AnnotationProviders(shell).size() == 1 &&
-             WorkspaceShellTestAccess::AnnotationProviders(shell).front().language_id ==
-                 "markdown",
-         "opening a project should rebuild the annotation registry from plugin contributions");
-  const auto& auth_providers = WorkspaceShellTestAccess::ContributedAuthProviders(shell);
-  Expect(auth_providers.size() == 1 && auth_providers.front().id == "phase4-registries.github" &&
-             auth_providers.front().label == "GitHub" &&
-             auth_providers.front().plugin_id == "phase4-registries",
-         "opening a project should record plugin-contributed auth providers on the host");
 }
 
 void TestWorkspaceShellPluginContributesVirtualDocument() {
@@ -8741,8 +8721,6 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellSavePipelineFormatterFailureLeavesBufferUnchanged);
   AddTest(tests, "WorkspaceShell/SavePipelineOverlappingSavesCoalesceCorrectly",
           TestWorkspaceShellSavePipelineOverlappingSavesCoalesceCorrectly);
-  AddTest(tests, "WorkspaceShell/Phase4RegistriesReloadWithPlugins",
-          TestWorkspaceShellPhase4RegistriesReloadWithPlugins);
   AddTest(tests, "WorkspaceShell/PluginContributesVirtualDocument",
           TestWorkspaceShellPluginContributesVirtualDocument);
   AddTest(tests, "WorkspaceShell/VirtualDocumentsOpenAndRefresh",

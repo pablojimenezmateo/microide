@@ -228,7 +228,7 @@ and a `"  |  "` typed into a larger literal anywhere in `src`.
 
 ### Each separator has one meaning
 User-visible workspace text separates items with three constants from
-`workspace/WorkspaceUiText.h`, each for one meaning: `kFactSeparator` (`" · "`)
+`util/TextSeparators.h`, each for one meaning: `kFactSeparator` (`" · "`)
 between separate facts, `kHierarchySeparator` (`" › "`) between levels of a path or
 hierarchy, `kDirectionArrow` (`" → "`) from one side to the other. The pipe and the
 ASCII arrow are retired: the merge status reads `Conflict 1 of 3 · 3 unresolved · 1 file`
@@ -238,7 +238,7 @@ A label built from parts carries those parts as fields; nothing recovers data by
 searching a label for a separator. The compare and merge breadcrumb is a
 `BreadcrumbText` (path, sides, label), and a click reads its path.
 
-The same check enforces it in `src/workspace`: a string literal that is `" | "`,
+The same check enforces it in `src/workspace` and `src/compare`: a string literal that is `" | "`,
 `"  |  "` or `" -> "`, or that opens or closes with ` | ` or ` -> `, fails. `control/`
 is exempt (protocol text, not UI). A pipe or an arrow in the middle of a literal is
 not a joiner and passes: a log line, the man page's synopsis, and the compiler-style

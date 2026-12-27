@@ -25,14 +25,14 @@ WorkspaceShell::VisibleMenuBarItems WorkspaceShell::ComputeVisibleMenuBarItems(
   if (layout_mode_service_.CurrentMode() == LayoutMode::Compact) {
     return items;
   }
-  float x = menu_bar.x + 8.0f;
+  float x = menu_bar.x + ui::kGapL;
   const float y = menu_bar.y + 3.0f;
   const float height = std::max(18.0f, menu_bar.h - 6.0f);
   const auto window_buttons = ComputeVisibleWindowControlButtons(menu_bar);
   const float chevron_reserve = kWorkspaceMenuOverflowChevronWidth + 4.0f;
   const float available_right = window_buttons.empty()
-                                    ? menu_bar.x + menu_bar.w - 8.0f
-                                    : window_buttons.front().rect.x - 8.0f;
+                                    ? menu_bar.x + menu_bar.w - ui::kGapL
+                                    : window_buttons.front().rect.x - ui::kGapL;
 
   struct SpecWidth {
     const char* label = nullptr;
@@ -114,12 +114,12 @@ std::optional<SDL_FRect> WorkspaceShell::MenuOverflowChevronRect(
   }
   const auto window_buttons = ComputeVisibleWindowControlButtons(menu_bar);
   const float available_right = window_buttons.empty()
-                                    ? menu_bar.x + menu_bar.w - 8.0f
-                                    : window_buttons.front().rect.x - 8.0f;
+                                    ? menu_bar.x + menu_bar.w - ui::kGapL
+                                    : window_buttons.front().rect.x - ui::kGapL;
   const float y = menu_bar.y + 3.0f;
   const float height = std::max(18.0f, menu_bar.h - 6.0f);
   const float x = layout_mode_service_.CurrentMode() == LayoutMode::Compact
-                      ? menu_bar.x + 8.0f
+                      ? menu_bar.x + ui::kGapL
                       : available_right - kWorkspaceMenuOverflowChevronWidth;
   return MakeRect(x, y, kWorkspaceMenuOverflowChevronWidth, height);
 }
@@ -239,7 +239,7 @@ std::optional<SDL_FRect> WorkspaceShell::ComputePopupMenuRect(
     width = (raw_width - kPopupInset * 2.0f) * static_cast<float>(columns) +
             kPopupColumnGap * static_cast<float>(columns - 1) + kPopupInset * 2.0f;
   }
-  const float max_width = std::max(172.0f, bounds.w - 8.0f);
+  const float max_width = std::max(172.0f, bounds.w - 2.0f * ui::kGapS);
   width = std::clamp(width, 172.0f, max_width);
   const float x = std::clamp(anchor_rect.x, bounds.x + 4.0f,
                              bounds.x + std::max(4.0f, bounds.w - width - 4.0f));

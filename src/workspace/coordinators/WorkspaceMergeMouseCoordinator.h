@@ -71,6 +71,7 @@ class MergeMouseCoordinator {
 
   MergeTabState* ActiveMergeTab() const;
   ClampedLayout ClampScrollToLayout(const SDL_FRect& surface, MergeTabState& merge_tab) const;
+  bool HoverWhatIsUnder(const SDL_FRect& surface, MergeTabState& merge_tab, float x, float y, bool pointer_hovers);
 
   ProjectWorkspaceState& state_;
   InteractionState& interaction_state_;

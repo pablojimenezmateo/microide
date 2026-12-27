@@ -319,6 +319,21 @@ bool TruncateUtf8ToByteBudget(std::string& text, std::size_t max_bytes) {
   return true;
 }
 
+std::string SingleQuotedForShell(std::string_view text) {
+  std::string quoted;
+  quoted.reserve(text.size() + 2);
+  quoted.push_back('\'');
+  for (const char c : text) {
+    if (c == '\'') {
+      quoted += "'\\''";
+    } else {
+      quoted.push_back(c);
+    }
+  }
+  quoted.push_back('\'');
+  return quoted;
+}
+
 std::string FileNameWithin(std::string_view stem, std::string_view ending, std::size_t max_bytes) {
   std::string name(stem);
   TruncateUtf8ToByteBudget(name, max_bytes - std::min(ending.size(), max_bytes));

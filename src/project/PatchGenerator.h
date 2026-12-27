@@ -14,7 +14,12 @@ namespace microide::project {
 struct PatchGenerationOptions {
   std::size_t context_lines = 3;
   std::size_t max_patch_bytes = 64u * 1024 * 1024;
+  bool applied_in_reverse = false;
+  std::string added_file_mode = "100644";
+  std::string deleted_file_mode = "100644";
 };
+
+PatchGenerationOptions PatchOptionsFor(PatchOperationKind operation);
 
 PatchChangeSpan ChangeSpanForRows(const compare::CompareModel& model,
                                   std::size_t first_row,

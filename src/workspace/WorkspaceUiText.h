@@ -8,6 +8,7 @@
 
 #include "project/ProjectFileScanner.h"
 #include "util/StringUtil.h"
+#include "util/TextSeparators.h"
 
 namespace microide::workspace {
 
@@ -53,9 +54,9 @@ inline std::string ReloadedFromDiskMessage(const std::vector<std::filesystem::pa
   return "Reloaded " + std::to_string(paths.size()) + " files from disk";
 }
 
-inline constexpr std::string_view kFactSeparator = " · ";
-inline constexpr std::string_view kHierarchySeparator = " › ";
-inline constexpr std::string_view kDirectionArrow = " → ";
+using util::kDirectionArrow;
+using util::kFactSeparator;
+using util::kHierarchySeparator;
 inline constexpr std::string_view kNotesPlaceName = "Notes";
 inline constexpr std::string_view kNotesNeedAProject = "Open a project to use notes";
 inline constexpr std::string_view kNotesFilterPlaceholder = "Filter notes";

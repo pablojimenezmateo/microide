@@ -155,6 +155,7 @@ std::optional<WorkspaceShell::TabEntry> WorkspaceShell::BuildCompareTabEntry(
   rebuilt->compare->right_ref = compare_tab.right_ref;
   rebuilt->compare->left_path = left_source_path;
   rebuilt->compare->right_path = right_source_path;
+  rebuilt->compare->divider_fraction = compare_tab.divider_fraction;
   rebuilt->compare->scroll_row = compare_tab.scroll_row;
   rebuilt->compare->horizontal_scroll = compare_tab.horizontal_scroll;
   rebuilt->compare->build_options.ignore_whitespace = compare_tab.build_options.ignore_whitespace;
@@ -265,7 +266,7 @@ workspace::CompareSurfaceLayout WorkspaceShell::ComputeCompareSurfaceLayout(cons
         editor_text_renderer_.MeasureWidth(std::string_view{
             line_count_buf.data(),
             static_cast<std::size_t>(line_count_end - line_count_buf.data())}) +
-            12.0f);
+            2.0f * ui::kGapM);
     layout.divider_width = std::max(1.0f, std::ceil(editor_text_renderer_.CharWidth()));
     layout.header_y = rect.y + std::min(ui::kHeaderHeight, std::max(0.0f, rect.h));
     layout.rows_y = layout.header_y + layout.line_height + 6.0f;
@@ -275,9 +276,9 @@ workspace::CompareSurfaceLayout WorkspaceShell::ComputeCompareSurfaceLayout(cons
     const float reserved_height =
         reserve_horizontal ? (kWorkspaceScrollbarThickness + kWorkspaceScrollbarInset) : 0.0f;
     const float char_width = std::max(1.0f, editor_text_renderer_.CharWidth());
-    const float min_pane_width = 8.0f + char_width;
+    const float min_pane_width = kDiffPaneInset + char_width;
     layout.divider_width = std::min(layout.divider_width, std::max(1.0f, rect.w - reserved_width));
-    const float margin = std::clamp((rect.w - reserved_width - layout.divider_width) * 0.5f, 0.0f, 8.0f);
+    const float margin = std::clamp((rect.w - reserved_width - layout.divider_width) * 0.5f, 0.0f, kDiffPaneInset);
     layout.left_x = rect.x + margin;
     const float fixed_width = reserved_width + layout.divider_width + margin * 2.0f;
     layout.gutter_width = std::min(layout.gutter_width, std::max(0.0f, (rect.w - fixed_width) * 0.5f));
@@ -293,12 +294,12 @@ workspace::CompareSurfaceLayout WorkspaceShell::ComputeCompareSurfaceLayout(cons
     layout.center_x = layout.left_x + layout.gutter_width + layout.left_width;
     layout.right_x = layout.center_x + layout.divider_width;
 
-    const float row_region_height = rect.h - reserved_height - (layout.rows_y - rect.y) - 8.0f;
+    const float row_region_height = rect.h - reserved_height - (layout.rows_y - rect.y) - kDiffPaneInset;
     layout.visible_rows = std::max(
         1, static_cast<int>(row_region_height / std::max(1.0f, layout.line_height)));
 
-    const float left_pane_text_width = std::max(0.0f, layout.left_width - 8.0f);
-    const float right_pane_text_width = std::max(0.0f, layout.right_width - 8.0f);
+    const float left_pane_text_width = std::max(0.0f, layout.left_width - kDiffPaneInset);
+    const float right_pane_text_width = std::max(0.0f, layout.right_width - kDiffPaneInset);
     layout.left_visible_columns = std::max<std::size_t>(
         1, static_cast<std::size_t>(std::floor(left_pane_text_width / char_width)));
     layout.right_visible_columns = std::max<std::size_t>(
@@ -598,7 +599,6 @@ void WorkspaceShell::RefreshCompareTabDerivedState(CompareTabState& compare_tab)
   CompareTabReviewRefreshInput review_input{
       .repository_root = context_.current_project_state.root,
       .git_entry = std::nullopt,
-      .snapshot_generation = context_.current_project_state.sidebar.git.snapshot_generation,
       .content_changed = content_changed,
   };
   const compare::CompareSemanticFileMetadata semantic_before = compare_tab.semantic_file;

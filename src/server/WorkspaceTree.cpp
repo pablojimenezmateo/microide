@@ -28,6 +28,7 @@ namespace microide::server {
 namespace {
 
 using project::remote::IsSafeRelativePath;
+using project::remote::LinkTargetStaysInRoot;
 using project::remote::ManifestEntryKind;
 using project::remote::ManifestRow;
 
@@ -35,17 +36,6 @@ using util::UniqueFd;
 
 std::int64_t Nanoseconds(const struct timespec& time) {
   return static_cast<std::int64_t>(time.tv_sec) * 1'000'000'000 + time.tv_nsec;
-}
-
-bool LinkStaysInRoot(std::string_view link_path, std::string_view target) {
-  if (target.empty() || target.front() == '/') {
-    return false;
-  }
-  const std::filesystem::path resolved =
-      (std::filesystem::path(std::string(link_path)).parent_path() / std::string(target))
-          .lexically_normal();
-  const std::string text = resolved.generic_string();
-  return !text.empty() && text != ".." && text.rfind("../", 0) != 0 && text.front() != '/';
 }
 
 std::optional<std::string> InRootPathNamedAbsolutely(const std::filesystem::path& root,
@@ -434,7 +424,7 @@ std::optional<std::vector<ManifestRow>> WorkspaceTree::RowsFor(
           std::optional<std::string> following;
           if (next_view.front() == '/') {
             following = InRootPathNamedAbsolutely(root_, next_view);
-          } else if (LinkStaysInRoot(*hop, next_view)) {
+          } else if (LinkTargetStaysInRoot(*hop, next_view)) {
             following = (std::filesystem::path(*hop).parent_path() / std::string(next_view))
                             .lexically_normal()
                             .generic_string();
@@ -442,7 +432,7 @@ std::optional<std::vector<ManifestRow>> WorkspaceTree::RowsFor(
           hop = following.has_value() ? RealInRootPath(root_, *following) : std::nullopt;
         }
       }
-      if (LinkStaysInRoot(row.path, target_view)) {
+      if (LinkTargetStaysInRoot(row.path, target_view)) {
         row.kind = ManifestEntryKind::Symlink;
         row.link_target.assign(target_view);
         row.mode = static_cast<std::uint32_t>(info.st_mode & 07777);

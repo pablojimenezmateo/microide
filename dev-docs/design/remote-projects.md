@@ -760,7 +760,11 @@ host notices when the link drops.
   root is recreated as a link, a link outside the root becomes a regular file
   holding the target's content (read-only; a save to it is refused with a clear
   message), and a directory link is listed but not descended (loop guard). This
-  is a stated limitation, not a to-do.
+  is a stated limitation, not a to-do. One rule on both ends says which links stay
+  inside (`LinkTargetStaysInRoot`): not absolute, no more leading `..` than the
+  link has folders above it, and no `..` after a named folder, which could itself
+  be a link. The client refuses a row that breaks it, as it refuses a path outside
+  the root.
 
   **The local writer resolves before it writes.** Validating the manifest row's
   path string against the mirror root is not sufficient once in-root symlinks are
@@ -1059,7 +1063,14 @@ host notices when the link drops.
   removed or moved away on the host (a folder is one prefix) with that id, skips a
   row at or below it, and forgets the record once a listing or batch passes it.
   A write keeps the same id on its entry (`pushed_manifest`, persisted) because
-  there the entry survives.
+  there the entry survives. Ids start again with every server, so a full listing
+  is never compared by id: it was asked for after every removal and write the host
+  had answered, so it settles them all. Batches are compared by id; the server
+  sends a connection none before its first listing.
+- **A pushed file no listing names may be one the host ignores.** A file made here
+  under a `.gitignore` rule reaches the host and is never listed. Before a full
+  listing takes such a file for deleted, the client asks the host whether it is
+  there (`object/fetch` bounded to one byte), and keeps it when it is.
 - **The engine's own writes into `tree/` are not external changes locally
   either.** A pull is a temp+rename into the mirror, and the local
   `FileIndexWatcher` and the editor's external-change sweep see it like any other
