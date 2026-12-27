@@ -309,7 +309,8 @@ ResolvedGitOutgoingBase GitRepositoryService::ResolveOutgoingBaseCached(
       .upstream = repository_state.branch.upstream,
       .repo_available = repository_state.repo_available,
   };
-  if (outgoing_base_cache_valid_ && outgoing_base_cache_key_ == key) {
+  const bool shows_the_base = request.scope == GitSidebarRefreshScope::Full;
+  if (!shows_the_base && outgoing_base_cache_valid_ && outgoing_base_cache_key_ == key) {
     return outgoing_base_cache_value_;
   }
   ++outgoing_base_resolve_count_;

@@ -558,6 +558,30 @@ void TestOutgoingFilesGitCannotListAreAnError() {
          "a base git cannot compare with is one, not an empty list");
 }
 
+void TestABaseBranchCreatedLaterIsFoundByTheNextFullRefresh() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path repo_path = temp_dir.path() / "repo";
+  InitializeGitRepo(repo_path);
+  WriteFile(repo_path / "seed.txt", "seed\n");
+  CommitAll(repo_path, "base", "base");
+  RequireGitCommandSuccess(repo_path, {"checkout", "-q", "-b", "feature"}, "work on a feature branch");
+  RequireGitCommandSuccess(repo_path, {"branch", "-D", "main"}, "with no main branch");
+
+  ProjectBackgroundExecutor executor;
+  GitRepositoryService service(executor);
+  const auto base_label = [&] {
+    service.RunRefreshSynchronouslyForTesting(repo_path, platform::LocalProcessLauncher(),
+                                              GitSidebarRefreshScope::Full, OutgoingBaseChoice{}, false);
+    GitSidebarState::RefreshSnapshot snapshot;
+    Expect(service.ConsumePendingSidebarSnapshot(&snapshot), "the refresh is published");
+    return snapshot.base_label;
+  };
+  Expect(base_label().empty(), "no base branch to compare with yet");
+  RequireGitCommandSuccess(repo_path, {"branch", "main"}, "main is created at the same commit");
+  Expect(base_label() == "main", "the next full refresh compares with the new main");
+  executor.Shutdown();
+}
+
 void TestOutgoingBaseResolutionIsMemoizedByRepositoryIdentity() {
   ProjectBackgroundExecutor executor;
   GitRepositoryService service(executor);
@@ -692,6 +716,8 @@ void RegisterGitRepositoryServiceTests(std::vector<TestCase>& tests) {
           TestALaterSmallerRefreshStillAnswersTheLargerOne);
   AddTest(tests, "GitRepositoryService/AStatusOfTheProjectLeftIsNotTheNextProjects",
           TestAStatusOfTheProjectLeftIsNotTheNextProjects);
+  AddTest(tests, "GitRepositoryService/ABaseBranchCreatedLaterIsFoundByTheNextFullRefresh",
+          TestABaseBranchCreatedLaterIsFoundByTheNextFullRefresh);
   AddTest(tests, "GitRepositoryService/OutgoingBaseResolutionIsMemoizedByRepositoryIdentity",
           TestOutgoingBaseResolutionIsMemoizedByRepositoryIdentity);
 }
