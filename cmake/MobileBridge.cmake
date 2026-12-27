@@ -136,6 +136,7 @@ add_dependencies(microide_ssh microide_libssh)
 set(MICROIDE_MOBILE_SOURCES
   src/mobile/BridgeSupport.cpp
   src/mobile/CancelSignal.cpp
+  src/mobile/HostLookup.cpp
   src/mobile/KeyCheck.cpp
   src/mobile/LinkAsk.cpp
   src/mobile/LinkTerminalHost.cpp

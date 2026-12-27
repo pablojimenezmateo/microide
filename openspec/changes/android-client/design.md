@@ -677,14 +677,13 @@ stay the same.
   host, and a server that never answers hello: Stop reaches stopped and closing
   the link returns in under 10 ms (the tests bound it at 1 s); before, both waited
   for the attempt to time out (up to 75 s directly and 120 s through a jump,
-  measured before the open had one budget). Name resolution (`getaddrinfo`) is the
-  one step neither the cancel nor the budget cuts: a hung resolver holds the attempt
-  for the resolver's own timeouts (TD-2026-12-20-478): measured on the API 33
-  emulator with its one name server forwarding to an address that never answers,
-  10.0 s (four lookups, 10012-10035 ms). `Stop()` still returns at
-  once, and the app closes a link on a thread of its own (`HostLinks.close`), never
-  the main one, so no tap waits on it; the host shows Connecting… until the
-  resolver gives up, then Disconnected. `src/mobile` is the phone's ssh client, built only into
+  measured before the open had one budget). Name resolution keeps
+  the platform's own lookup (`getaddrinfo`), which nothing can cut: on the API 33
+  emulator, with its one name server forwarding to an address that never answers, it
+  gives up after 10.0 s. It runs on one of 4 pool threads (`HostLookup`), and the
+  attempt waits for its answer together with the cancel and the budget, so a hung
+  lookup ends its attempt at once and then ends by itself (TD-2026-12-20-478).
+  `src/mobile` is the phone's ssh client, built only into
   `libmicroide_mobile`, so the desktop's network-free rule
   (`CheckCoreIsNetworkFree`) does not scan it.
 - **A dropped connection is noticed at once.** When the ssh session ends, the

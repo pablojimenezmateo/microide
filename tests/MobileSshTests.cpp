@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -37,6 +38,7 @@
 #include <vector>
 
 #include "mobile/AuthorizedKeys.h"
+#include "mobile/HostLookup.h"
 #include "mobile/HostsRecord.h"
 #include "mobile/HostsStore.h"
 #include "mobile/LinkTerminalHost.h"
@@ -1210,6 +1212,111 @@ void TestADialThatReachesNoAddressSaysWhy() {
          "a dial out of time says so: " + error);
 }
 
+class HeldNames {
+ public:
+  mobile::HostLookup::Resolver Resolver() {
+    return [this](const std::string& address, const std::string& service) {
+      std::unique_lock lock(mutex_);
+      asked_.push_back(address);
+      released_.wait(lock, [this] { return is_released_; });
+      addrinfo* found = nullptr;
+      if (address != "desk" || ::getaddrinfo("127.0.0.1", service.c_str(), nullptr, &found) != 0) {
+        return mobile::HostAddresses{.first = nullptr, .problem = "no such name"};
+      }
+      return mobile::HostAddresses{.first = std::unique_ptr<addrinfo, mobile::AddressesFree>(found), .problem = {}};
+    };
+  }
+
+  [[nodiscard]] std::size_t asked() const {
+    const std::lock_guard lock(mutex_);
+    return asked_.size();
+  }
+
+  void Release() {
+    {
+      const std::lock_guard lock(mutex_);
+      is_released_ = true;
+    }
+    released_.notify_all();
+  }
+
+ private:
+  mutable std::mutex mutex_;
+  std::condition_variable released_;
+  std::vector<std::string> asked_;
+  bool is_released_ = false;
+};
+
+struct Dial {
+  bool reached = false;
+  std::string error;
+};
+
+Dial DialNow(mobile::HostLookup& lookup, const std::string& address, std::uint16_t port,
+             std::chrono::steady_clock::time_point deadline,
+             const std::shared_ptr<project::remote::StreamCancel>& cancel =
+                 std::make_shared<project::remote::StreamCancel>()) {
+  Dial dial;
+  dial.reached = mobile::DialHost(lookup, address, port, cancel, deadline, &dial.error).has_value();
+  return dial;
+}
+
+struct HangingDial {
+  HangingDial(mobile::HostLookup& lookup, std::chrono::steady_clock::time_point deadline)
+      : dial(std::async(std::launch::async,
+                        [&lookup, deadline, given = cancel] { return DialNow(lookup, "desk", 1, deadline, given); })) {}
+
+  Dial Cancelled() {
+    cancel->Cancel();
+    Await([this] { return dial.wait_for(std::chrono::seconds(0)) == std::future_status::ready; },
+          "a cancel ends the attempt while its lookup hangs");
+    return dial.get();
+  }
+
+  std::shared_ptr<project::remote::StreamCancel> cancel = std::make_shared<project::remote::StreamCancel>();
+  std::future<Dial> dial;
+};
+
+void TestAnAttemptLeavesALookupThatHangs() {
+  const auto far = std::chrono::steady_clock::now() + std::chrono::hours(1);
+  HeldNames names;
+  {
+    mobile::HostLookup lookup(names.Resolver());
+    HangingDial left(lookup, far);
+    Await([&] { return names.asked() == 1; }, "the name is looked up");
+    const Dial cancelled = left.Cancelled();
+    Expect(!cancelled.reached && cancelled.error == mobile::kCancelled, "a cancel says so: " + cancelled.error);
+    const Dial late = DialNow(lookup, "desk", 1, std::chrono::steady_clock::now());
+    Expect(!late.reached && late.error == "Timed out looking up desk", "and so does a spent budget: " + late.error);
+    names.Release();
+  }
+  Expect(names.asked() >= 1, "the lookup ends by itself after its attempt is gone");
+}
+
+void TestLookupsThatHangDoNotPileUp() {
+  const auto far = std::chrono::steady_clock::now() + std::chrono::hours(1);
+  const LoopbackListener listener(8);
+  HeldNames names;
+  mobile::HostLookup lookup(names.Resolver(), 2);
+  {
+    HangingDial first(lookup, far);
+    HangingDial second(lookup, far);
+    Await([&] { return names.asked() == 2; }, "two names are looked up at once");
+    Expect(!DialNow(lookup, "desk", listener.port, std::chrono::steady_clock::now()).reached,
+           "a third waits for a place until its budget ends");
+    const Dial numeric = DialNow(lookup, "127.0.0.1", listener.port, far);
+    Expect(numeric.reached, "an address that is a number needs no place: " + numeric.error);
+    (void)first.Cancelled();
+    (void)second.Cancelled();
+  }
+  names.Release();
+  const Dial found = DialNow(lookup, "desk", listener.port, far);
+  Expect(found.reached, "a name is found once a place is free: " + found.error);
+  Expect(names.asked() == 3, "a lookup nobody waits for any more is not begun: " + std::to_string(names.asked()));
+  const Dial unknown = DialNow(lookup, "nowhere", listener.port, far);
+  Expect(unknown.error == "Could not resolve nowhere: no such name", "an unknown name says so: " + unknown.error);
+}
+
 constexpr std::chrono::milliseconds kIntoTheHang{500};
 
 void ExpectALinkEndsAnAttemptTheHostNeverAnswers(Fixture& fixture, const std::string& id, const std::string& hole) {
@@ -1488,6 +1595,8 @@ void RegisterMobileSshTests(std::vector<TestCase>& tests) {
           TestWhatAServerSaysWhileItsStartIsConfirmedIsNotLost);
   AddTest(tests, "MobileSsh/WhatATargetSaysWhileTheForwardIsConfirmedIsNotLost",
           TestWhatATargetSaysWhileTheForwardIsConfirmedIsNotLost);
+  AddTest(tests, "MobileSsh/AnAttemptLeavesALookupThatHangs", TestAnAttemptLeavesALookupThatHangs);
+  AddTest(tests, "MobileSsh/LookupsThatHangDoNotPileUp", TestLookupsThatHangDoNotPileUp);
   AddTest(tests, "MobileSsh/LeavingEndsAQuestionAHostDoesNotAnswer", TestLeavingEndsAQuestionAHostDoesNotAnswer);
   AddTest(tests, "MobileSsh/ASignalDoesNotEndAQuestion", TestASignalDoesNotEndAQuestion);
   AddTest(tests, "MobileSsh/ALinkClosedWhileItIsAskedAnswersTheQuestion",
