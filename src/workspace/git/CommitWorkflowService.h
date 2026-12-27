@@ -58,14 +58,16 @@ class CommitWorkflowService {
 
   void Open(CommitWorkflowState& state);
   void Close(CommitWorkflowState& state);
-  void RefreshDerivedState(CommitWorkflowState& state, bool run_blocking_conflict_scan = false);
+  void RefreshDerivedState(CommitWorkflowState& state, bool run_blocking_conflict_scan = false,
+                           project::CommitOperationKind operation = project::CommitOperationKind::Create);
 
   std::shared_ptr<const platform::ProcessLauncher> ProjectLauncher() const;
   void OnDraftEdited(CommitWorkflowState& state);
   bool RequestCommit(CommitWorkflowState& state, project::CommitOperationKind operation);
   bool ConfirmPendingOperation(CommitWorkflowState& state);
   void CancelPendingConfirmation(CommitWorkflowState& state);
-  bool CanExecuteCommit(const CommitWorkflowState& state) const;
+  bool CanExecuteCommit(const CommitWorkflowState& state,
+                        project::CommitOperationKind operation = project::CommitOperationKind::Create) const;
   void RestorePersistedDraft(CommitWorkflowState& state,
                              const PersistedCommitDraftState& persisted);
 

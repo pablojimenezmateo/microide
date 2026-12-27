@@ -21,7 +21,8 @@ std::vector<CommitPreCheck> RunCommitPreChecks(
     std::string_view body,
     const std::unordered_set<std::string>& acknowledged_warning_ids,
     const CommitStagedSummary* precomputed_summary = nullptr,
-    bool scan_staged_diff_for_conflict_markers = true);
+    bool scan_staged_diff_for_conflict_markers = true,
+    CommitOperationKind operation = CommitOperationKind::Create);
 
 bool CommitPreChecksAllowExecution(const std::vector<CommitPreCheck>& checks,
                                    const std::unordered_set<std::string>& acknowledged_warning_ids);

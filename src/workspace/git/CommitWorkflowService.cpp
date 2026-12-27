@@ -96,7 +96,8 @@ std::shared_ptr<const platform::ProcessLauncher> CommitWorkflowService::ProjectL
 }
 
 void CommitWorkflowService::RefreshDerivedState(CommitWorkflowState& state,
-                                                const bool run_blocking_conflict_scan) {
+                                                const bool run_blocking_conflict_scan,
+                                                const project::CommitOperationKind operation) {
   const project::GitRepositoryState repository_state = git_repository_service_.CurrentState();
   if (state.staged_summary_generation != repository_state.generation) {
     state.staged_summary = project::BuildCommitStagedSummary(repository_state, *ProjectLauncher());
@@ -112,7 +113,7 @@ void CommitWorkflowService::RefreshDerivedState(CommitWorkflowState& state,
   }
   state.checks = project::RunCommitPreChecks(
       repository_state, *ProjectLauncher(), state.subject.text(), state.BodyText(),
-      state.acknowledged_warning_ids, &state.staged_summary, run_blocking_conflict_scan);
+      state.acknowledged_warning_ids, &state.staged_summary, run_blocking_conflict_scan, operation);
   if (callbacks_.request_frame != nullptr) {
     callbacks_.request_frame();
   }
@@ -163,8 +164,11 @@ void CommitWorkflowService::OnDraftEdited(CommitWorkflowState& state) {
   }
 }
 
-bool CommitWorkflowService::CanExecuteCommit(const CommitWorkflowState& state) const {
-  return state.open && !state.operation_in_flight && state.staged_summary.file_count > 0 &&
+bool CommitWorkflowService::CanExecuteCommit(const CommitWorkflowState& state,
+                                             const project::CommitOperationKind operation) const {
+  const bool has_what_it_commits =
+      state.staged_summary.file_count > 0 || operation == project::CommitOperationKind::Amend;
+  return state.open && !state.operation_in_flight && has_what_it_commits &&
          project::CommitPreChecksAllowExecution(state.checks, state.acknowledged_warning_ids);
 }
 
@@ -199,20 +203,22 @@ bool CommitWorkflowService::RequestCommitImpl(CommitWorkflowState& state,
     callbacks_.request_git_refresh();
     return true;
   }
-  RefreshDerivedState(state, true);
+  RefreshDerivedState(state, true, operation);
   for (const project::CommitPreCheck& check : state.checks) {
     if (check.severity == project::CommitPreCheckSeverity::Blocking) {
       ReportRefusal(check.message);
       return false;
     }
   }
-  if (!state.open || state.operation_in_flight || state.staged_summary.file_count == 0) {
-    if (state.staged_summary.file_count == 0) {
+  const bool nothing_to_commit =
+      state.staged_summary.file_count == 0 && operation != project::CommitOperationKind::Amend;
+  if (!state.open || state.operation_in_flight || nothing_to_commit) {
+    if (nothing_to_commit) {
       ReportRefusal("Nothing staged");
     }
     return false;
   }
-  if (!CanExecuteCommit(state)) {
+  if (!CanExecuteCommit(state, operation)) {
     std::string summary;
     for (const project::CommitPreCheck& check : state.checks) {
       if (check.severity != project::CommitPreCheckSeverity::Warning ||

@@ -876,6 +876,26 @@ void TestCommitsRunningInTwoProjectsBothFinish() {
          "and so does the one started before it in the other project");
 }
 
+void TestAmendingOnlyTheMessageNeedsNothingStaged() {
+  TwoProjectsToCommit projects;
+  RequireGitCommandSuccess(projects.first, {"reset", "-q"}, "nothing is staged");
+  projects.Show(projects.first);
+  projects.service.Open(projects.first_state);
+  projects.first_state.subject.SetText("Reworded");
+  Expect(projects.service.RequestCommit(projects.first_state, CommitOperationKind::Amend),
+         "amending with nothing staged is accepted: it rewrites the message");
+  Expect(projects.service.ConfirmPendingOperation(projects.first_state) && projects.first_state.operation_in_flight,
+         "and runs once confirmed");
+  if (!projects.first_state.operation_in_flight) {
+    return;
+  }
+  projects.Finish();
+  const std::string subject = microide::project::GitRepository(projects.first, Local())
+                                  .Execute({"log", "-1", "--format=%s"})
+                                  .output;
+  Expect(subject == "Reworded\n", "the last commit carries the new message: " + subject);
+}
+
 void TestReopeningTheFormDoesNotAllowASecondCommit() {
   TwoProjectsToCommit projects;
   projects.Show(projects.first);
@@ -961,6 +981,8 @@ void TestFailedCommitHookIsSaidOnceWithDetails() {
 
 void RegisterCommitWorkflowTests(std::vector<TestCase>& tests) {
   AddTest(tests, "CommitWorkflow/CommitsRunningInTwoProjectsBothFinish", TestCommitsRunningInTwoProjectsBothFinish);
+  AddTest(tests, "CommitWorkflow/AmendingOnlyTheMessageNeedsNothingStaged",
+          TestAmendingOnlyTheMessageNeedsNothingStaged);
   AddTest(tests, "CommitWorkflow/ReopeningTheFormDoesNotAllowASecondCommit",
           TestReopeningTheFormDoesNotAllowASecondCommit);
   AddTest(tests, "CommitWorkflow/TextTypedWhileACommitRunsIsKept", TestTextTypedWhileACommitRunsIsKept);
