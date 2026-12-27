@@ -29,6 +29,7 @@
 #include "project/remote/MirrorLock.h"
 #include "project/remote/MirrorPullSchedule.h"
 #include "project/remote/MirrorPush.h"
+#include "project/remote/MirrorReconcile.h"
 #include "project/remote/MirrorStore.h"
 #include "project/remote/RecentlyDeleted.h"
 #include "project/remote/RemoteWorkspace.h"
@@ -191,14 +192,7 @@ class MirrorSyncEngine {
   [[nodiscard]] std::future<void> PersistNow();
 
  private:
-  struct Plan {
-    std::vector<MirrorPullSchedule::Item> pulls;
-    std::vector<RecentlyDeleted::Item> restores;
-    std::vector<std::string> deletes;
-    std::vector<std::string> pushes;
-    std::vector<std::pair<std::string, std::string>> links;
-    std::vector<std::string> directories;
-  };
+  using Plan = MirrorPlan;
 
   using UntrackedFiles = std::vector<std::pair<std::string, std::filesystem::path>>;
   void SyncNow(std::optional<UntrackedFiles> swept = std::nullopt);
@@ -222,10 +216,9 @@ class MirrorSyncEngine {
   bool ForgetHostUnreadable(std::string_view path);
   void SaveIfUnsaved();
   void ReconcileRow(ManifestRow row, Plan& plan, std::uint64_t manifest_id);
-  void ReconcileListedFile(const std::string& path, MirrorStore::Entry& entry, bool listed_before,
-                           const MirrorStore::RemoteContent& listed_as, Plan& plan);
-  enum class HostHeld { AsListed, ThePushToo };
   void ReconcileDelete(const std::string& path, Plan& plan, HostHeld host_held);
+  [[nodiscard]] ReconcileInputs InputsOfReconcile() const;
+  void WriteReconciled(const std::string& path, Reconciled reconciled);
   void HoldMassDelete(Plan& plan, std::size_t previously_remote);
   void OnRepositoryMoved(Plan& plan);
   bool InBranchEvent() const;

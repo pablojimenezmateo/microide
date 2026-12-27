@@ -518,6 +518,7 @@ set(MICROIDE_KERNEL_SOURCES
   src/project/remote/LocalChangesUnderway.cpp
   src/project/remote/MirrorPullSchedule.cpp
   src/project/remote/MirrorPush.cpp
+  src/project/remote/MirrorReconcile.cpp
   src/project/remote/MirrorTrace.cpp
   src/project/remote/RecentlyDeleted.cpp
   src/project/remote/MirrorSyncEngine.cpp
@@ -1746,6 +1747,7 @@ add_executable(microide_kernel_tests
   tests/MirrorStoreTests.cpp
   tests/HostRemovalsTests.cpp
   tests/MirrorPullScheduleTests.cpp
+  tests/MirrorReconcileTests.cpp
   tests/RecentlyDeletedTests.cpp
   tests/MirrorSyncEngineTests.cpp
   tests/NotesHubTests.cpp

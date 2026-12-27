@@ -220,7 +220,7 @@ together with the budget and a socket registered with the cancel, and
 `android_res_cancel` drops the query. Its cost is a second, Android-only resolver
 path that the desktop tests cannot reach.
 
-### TD-2026-12-20-481 — `MirrorSyncEngine.cpp` is 2475 code lines and does three jobs.
+### TD-2026-12-20-481 — `MirrorSyncEngine.cpp` is 2279 code lines and does three jobs.
 
 Notes sync grew the engine from 2131 to 2773 lines. It decides what to do with each
 listed row, executes the pulls, pushes, deletes and tree ops on the host, and owns
@@ -231,20 +231,27 @@ Done (2026-12-23): which paths are on their way, the batches and who waits for w
 are `MirrorPullSchedule`, which calls no host and has tests of its own. The removal
 record is `HostRemovals`, and the copies set aside after a delete are `RecentlyDeleted`.
 
-The cut: the reconcile/plan step becomes a unit that reads a snapshot of the
-table and returns a `Plan`. That step is `ReconcileRow`, `ReconcileListedFile`,
-`ReconcileDelete`, `HoldMassDelete`, `ApplyWatchDelta`, `ReconcileMissingPulls`
-and the rename following (`FollowHostRenames` … `RenameOnHostFirst`). It does no host call,
-so it can be tested without a fake peer. The engine keeps execution (`Execute`,
-`PullNow`, `ApplyFetched`, `PushNow`, `DeleteTreeNow`, `DeleteNow`, `TreeOpNow`,
-`RestoreNow`), the queue and the table's one writer (the mutex invariant
-`CheckMirrorEngineHoldsItsMutexOverNoBlockingWork` stays on the engine).
+Done (2026-12-27): what a listed row and a path the host no longer lists mean for one
+entry is `MirrorReconcile` (`ReconcileListedRow`, `ReconcileUnlisted`). It reads the
+entry the table holds and the file here, and returns the entry to write or erase, the
+change on the host to record and what it adds to the `MirrorPlan`. It calls no host and
+no engine, and `MirrorReconcileTests` test it with a store alone. The engine applies
+each result at once (`WriteReconciled`), so it is still the table's one writer and a
+later row of the same pass sees an earlier row's write.
 
-The split is not move-only. The reconcile step reads the table and the removal
-record, and writes the table itself through `PutEntry`. Splitting it out means a
-snapshot going in and the entries to write coming back in the `Plan`. It
-was left out of notes-folders-and-sync (2026-12-20) so the remote flows that series
-passed stay valid.
+What is left of the cut: the whole pass. `SyncNow` and `ApplyWatchDelta` still walk the
+rows themselves, and `HoldMassDelete`, `OnRepositoryMoved`, `ReconcileMissingPulls` and
+the rename following (`FollowHostRenames` … `RenameOnHostFirst`) are engine members.
+A pass that takes a snapshot of the table and returns every write in the `Plan` needs
+two things first. The rename following moves files in the mirror and writes entries
+that the rows after it read, so the pass needs an overlay of its own writes, or the
+renames must become plan steps that run before the rows are decided. And the held
+deletes, the recently deleted copies and the branch-event clock are engine state the
+mass-delete rule reads and writes; they would move into the unit with an injected
+clock. The engine keeps execution (`Execute`, `PullNow`, `ApplyFetched`, `PushBatch`,
+`DeleteTreeNow`, `DeleteNow`, `TreeOpNow`, `RestoreNow`), the queue and the table's
+one writer (the mutex invariant `CheckMirrorEngineHoldsItsMutexOverNoBlockingWork`
+stays on the engine).
 
 ### TD-2026-12-23-482 — the exception filters of the breakpoints panel are shared by all adapters.
 
