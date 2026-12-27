@@ -42,13 +42,4 @@ bool StagedDiffIntroducesConflictMarker(std::string_view diff) {
   return false;
 }
 
-std::optional<std::size_t> FirstConflictMarkerLine(std::span<const std::string> lines) {
-  for (std::size_t i = 0; i < lines.size(); ++i) {
-    if (IsConflictStartLine(lines[i])) {
-      return i;
-    }
-  }
-  return std::nullopt;
-}
-
 }

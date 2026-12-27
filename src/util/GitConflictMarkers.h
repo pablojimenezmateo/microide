@@ -25,8 +25,6 @@ inline bool IsConflictSeparatorLine(std::string_view line) { return IsConflictMa
 bool ContainsCompleteConflictMarkers(std::string_view text);
 bool StagedDiffIntroducesConflictMarker(std::string_view diff);
 
-std::optional<std::size_t> FirstConflictMarkerLine(std::span<const std::string> lines);
-
 struct ConflictMarkerScan {
   bool complete = false;
   std::optional<std::size_t> first_marker_line;
