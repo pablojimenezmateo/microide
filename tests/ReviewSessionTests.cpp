@@ -412,6 +412,34 @@ void TestAFileResolvedOutsideOpensNoMerge() {
   Expect(!TestAccess::ActiveTabIsMerge(shell), "a file with no conflict stages left opens no merge");
 }
 
+void TestReviewingTheFirstCommitShowsItsFilesAsAdded() {
+  TemporaryDirectory temp_dir;
+  const auto repo_path = temp_dir.path() / "repo";
+  WriteFile(repo_path / "a.txt", "a1\n");
+  InitializeGitRepo(repo_path);
+  CommitAll(repo_path, "first", "first commit");
+
+  EnsureDummySdlVideoInitialized();
+  WorkspaceShell shell;
+  TestAccess::SetProjectRoot(shell, repo_path);
+  TestAccess::SetWindowSize(shell, 1280, 720);
+  Expect(TestAccess::ExecuteCommandLine(shell, "review-commit"), "review-commit is accepted");
+  TestAccess::FlushPendingFileReads(shell);
+  Expect(HasCompareTabFor(shell, repo_path / "a.txt"), "the first commit's file gets a compare tab");
+  SoftwareCanvas canvas(1280, 720);
+  shell.Render(canvas.renderer(), 1280, 720);
+  TestAccess::FlushPendingFileReads(shell);
+  if (!TestAccess::ActiveTabIsCompare(shell)) {
+    return;
+  }
+  const auto& compare = TestAccess::ActiveCompare(shell);
+  const bool shows_the_added_line = std::ranges::any_of(compare.model.rows, [](const auto& row) {
+    return row.kind == microide::compare::CompareRowKind::Added && row.right_text == "a1";
+  });
+  Expect(!compare.load_pending && shows_the_added_line && compare.model.left_absent,
+         "and the file is shown as added by a commit that has no parent");
+}
+
 void TestReviewCommitTabsCarryTheirOwnReviewFileIndex() {
   TemporaryDirectory temp_dir;
   const auto repo_path = temp_dir.path() / "repo";
@@ -2150,6 +2178,8 @@ void RegisterReviewSessionTests(std::vector<TestCase>& tests) {
           TestABlameKeepsTheLauncherOfAProjectClosedUnderIt);
   AddTest(tests, "ReviewSession/AStatusRefreshKeepsTheLauncherOfAProjectClosedUnderIt",
           TestAStatusRefreshKeepsTheLauncherOfAProjectClosedUnderIt);
+  AddTest(tests, "ReviewSession/ReviewingTheFirstCommitShowsItsFilesAsAdded",
+          TestReviewingTheFirstCommitShowsItsFilesAsAdded);
   AddTest(tests, "ReviewSession/MergeHeaderRepaintsWhenTheResultGoesStale",
           TestMergeHeaderRepaintsWhenTheResultGoesStale);
   AddTest(tests, "ReviewSession/ConflictsOpensMergeTabsPerConflict",
