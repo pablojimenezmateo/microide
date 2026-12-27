@@ -401,6 +401,7 @@ class TextViewport {
   LayoutLine VisibleWrappedRowLayout(std::size_t visual_row_index,
                                      std::size_t cursor_visual_row) const;
   WrappedVisualRow WrappedVisualRowLayout(std::size_t visual_row_index) const;
+  bool RowShowsTheEndOfItsLine(std::size_t line_index, std::size_t row_visual_end) const;
   LogicalPosition LogicalPositionForVisualHit(int visual_row, int visual_col) const;
   struct VisualHit {
     LogicalPosition position;
