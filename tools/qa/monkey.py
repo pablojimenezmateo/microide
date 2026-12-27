@@ -2699,8 +2699,10 @@ class Monkey:
             self._report_converged(f"after the host answered again at step {self.step_index}")
         elif kind == "refuse":
             if name:
-                self._report(f"the host refused a save at step {self.step_index}",
-                             self.push_refused.run(name, f"// refused by the host {counter}"))
+                found = self.push_refused.run(name, f"// refused by the host {counter}")
+                self._report_with_evidence(f"the host refused a save at step {self.step_index}", found,
+                                           self.push_refused.evidence)
+                self.push_refused.evidence = {}
         elif kind == "conflict":
             how, _, name = name.partition(":")
             if name and how in mo.CONFLICT_WAYS and self._pointer_reaches_the_window(self.conflict_rows):

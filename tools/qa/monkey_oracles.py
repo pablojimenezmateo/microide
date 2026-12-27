@@ -2889,9 +2889,27 @@ class PushRefused:
         self.mirror = mirror
         self.host_root = host_root
         self.outcomes: collections.Counter[str] = collections.Counter()
+        # Of the last text found missing: where it was typed and what each side
+        # holds (_keep_evidence).
+        self.evidence: dict[str, bytes] = {}
 
     def _remote(self) -> dict[str, Any]:
         return _remote_of(self.app, self.mirror)
+
+    def _keep_evidence(self, name: str, typed: dict[str, Any], replies: dict[str, Any]) -> None:
+        """What says whether the app lost the text or the typing went to another
+        view: the replies to the oracle's lines, the tab in front with its kind,
+        dirty flag and text -- when the text had been typed and now -- the
+        notices, the blocked count, and the mirror's file."""
+        said = {"replies": replies, "typed": typed, "now": self._in_front(), "remote": self._remote(),
+                "notifications": _notice_texts(self.app)}
+        self.evidence = {"refused-save.json": json.dumps(said, indent=1).encode(),
+                         "refused-mirror-file": (self.mirror / name).read_bytes()}
+
+    def _in_front(self) -> dict[str, Any]:
+        shown = self.app.query("ui")
+        return {"tab": self.app.active_tab(), "buffer": self.app.query("buffer"),
+                "ui": {key: shown.get(key) for key in ("focus", "modal", "prompt", "overlay", "menu")}}
 
     def candidate(self, files: list[str]) -> str | None:
         """The first of `files` both sides hold alike as a regular file of text."""
@@ -2918,15 +2936,18 @@ class PushRefused:
             return []
         host_file = self.host_root / name
         before = host_file.read_bytes()
+        lost = self.outcomes["text lost"]
         modes = (host_file.stat().st_mode & 0o7777, host_file.parent.stat().st_mode & 0o7777)
         host_file.chmod(0o444)
         host_file.parent.chmod(0o555)
         try:
-            self.app.send_line(f"open {q.quote_arg(str(self.mirror / name))}", record=False)
-            self.app.send_line("goto 1:1", record=False)
-            self.app.send_line("type " + q.quote_arg(marker + "\n"), record=False)
-            self.app.send_line("save", record=False)
+            replies = {line: self.app.send_line(line, record=False) for line in (
+                f"open {q.quote_arg(str(self.mirror / name))}", "goto 1:1", "type " + q.quote_arg(marker + "\n"))}
+            typed = self._in_front()
+            replies["save"] = self.app.send_line("save", record=False)
             found = self._refused(name, marker, host_file, before)
+            if self.outcomes["text lost"] > lost:
+                self._keep_evidence(name, typed, replies)
         except q.QaFailure as error:
             self.outcomes["not typed"] += 1
             found = [] if not self.app.alive() else [("remote", f"a save the host refuses could not be made: {error}")]

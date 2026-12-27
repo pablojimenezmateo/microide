@@ -22,6 +22,7 @@ class _Judge:
 
     def run(self, *args):
         self.ran.append(args)
+        self.evidence = {"kept": b"by the judge"}
         return [("remote", "a verdict")]
 
 
@@ -44,6 +45,7 @@ class RemoteFaultActionTest(unittest.TestCase):
         monkey.notes_hub_steps = []
         monkey.log = []
         monkey._report = lambda label, found: monkey.log.append(("report", label, found))
+        monkey._report_with_evidence = lambda label, found, evidence: monkey.log.append(("report", label, found, evidence))
         monkey._report_converged = lambda label: monkey.log.append(("converged", label))
 
         class Host:
@@ -114,7 +116,7 @@ class RemoteFaultActionTest(unittest.TestCase):
         refuse = seen["remote:fault-refuse"]
         self.assertEqual(refuse[0], ("row", {"external": "remote-fault", "target": "refuse:src/main.cpp",
                                              "counter": 41}))
-        self.assertEqual(refuse[1][2], [("remote", "a verdict")])
+        self.assertEqual(refuse[1][2:], ([("remote", "a verdict")], {"kept": b"by the judge"}))
 
     def test_the_second_client_changes_the_hubs_notes_recorded_first_and_replayed_alike(self) -> None:
         import monkey_oracles as mo

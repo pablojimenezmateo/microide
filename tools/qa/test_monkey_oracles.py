@@ -6288,6 +6288,11 @@ class _RefuseWorld:
     def query(self, what, args=None):
         if what == "notifications":
             return list(self.rows)
+        if what == "ui":
+            return {"focus": "editor", "modal": None, "prompt": None, "overlay": {"visible": False},
+                    "menu": {"open": False}, "elements": ["not kept"]}
+        if what == "buffer":
+            return {"kind": "editor", "dirty": "save" not in self.lines, "text": self.typed}
         return {"projectRoot": str(self.mirror), "remote": {
             "state": self.state, "blocked": self.blocked, "unsentPushes": self.unsent, "filesPending": 0,
             "conflicts": self.conflicts}}
@@ -6308,6 +6313,9 @@ class _RefuseWorld:
         elif verb == "remote-blocked" and self.wrong != "retry does nothing":
             self._push()
         return {"ok": True}
+
+    def active_tab(self):
+        return {"kind": "editor", "path": str(self.opened)}
 
     def _marker(self) -> str:
         return self.typed.strip("'\"").replace("\\n", "")
@@ -6376,6 +6384,7 @@ class PushRefusedTest(unittest.TestCase):
             oracle = monkey_oracles.PushRefused(world, world.mirror, world.host)
             for run in range(runs):
                 found = oracle.run("src/main.cpp", f"// refused by the host {4 + run}")
+                world.evidence = oracle.evidence
                 world.blocked, world.pending, world.rows = 0, None, []
                 world.refused_at = world.freed_at = None
                 (world.host / "src" / "main.cpp").write_bytes((world.mirror / "src" / "main.cpp").read_bytes())
@@ -6444,9 +6453,26 @@ class PushRefusedTest(unittest.TestCase):
             self.assertIn("a save the host refused was not reported: src/main.cpp", found[0][1])
 
     def test_text_that_is_not_in_the_mirror_is_reported_as_lost(self) -> None:
-        found, outcomes, _ = self.judge("loses the text")
+        found, outcomes, world = self.judge("loses the text")
         self.assertEqual(outcomes, {"text lost": 1})
         self.assertEqual(found[0][0], "data")
+        self.assertEqual(sorted(world.evidence), ["refused-mirror-file", "refused-save.json"])
+        self.assertEqual(world.evidence["refused-mirror-file"], b"int main() {}\n")
+        said = json.loads(world.evidence["refused-save.json"])
+        opened = f"open {monkey_oracles.q.quote_arg(str(world.mirror / 'src/main.cpp'))}"
+        self.assertEqual(said["replies"], {line: {"ok": True} for line in (
+            opened, "goto 1:1", world.lines[2], "save")})
+        front = {"tab": {"kind": "editor", "path": str(world.mirror / "src/main.cpp")},
+                 "ui": {"focus": "editor", "modal": None, "prompt": None, "overlay": {"visible": False},
+                        "menu": {"open": False}}}
+        text = world.lines[2].partition(" ")[2]
+        self.assertEqual(said["typed"], {**front, "buffer": {"kind": "editor", "dirty": True, "text": text}},
+                         "before the save")
+        self.assertEqual(said["now"], {**front, "buffer": {"kind": "editor", "dirty": False, "text": text}})
+        self.assertEqual(said["remote"]["blocked"], 1)
+        self.assertTrue(said["notifications"][0].startswith("Cannot save src/main.cpp on "))
+        self.assertEqual(self.judge("writes the host anyway")[2].evidence, {}, "another verdict keeps none")
+        self.assertEqual(self.judge()[2].evidence, {})
 
     def test_a_host_file_changed_under_the_refusal_is_reported(self) -> None:
         found, outcomes, _ = self.judge("writes the host anyway")
