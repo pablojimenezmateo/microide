@@ -81,19 +81,19 @@ class NotesPlace {
                     wake = WakeWatch(opened.value.wakeFd) { readNews(opened.value) }
                     changed++
                     editors.saveAll()
-                    relink(link)
+                    relink()
                 }
             }
             starting = false
         }
     }
 
-    fun relink(link: (Notes) -> Unit) {
-        this.link = link
+    fun relink() {
         val opened = notes ?: return
+        val linking = link ?: return
         holdsLink = true
         scope.launch {
-            val linked = withContext(worker) { load { link(opened) } }
+            val linked = withContext(worker) { load { linking(opened) } }
             syncProblem = (linked as? Loaded.Failed)?.message
             if (!isShown && backgroundSync == null) {
                 backgroundSync = BackgroundSync {}
@@ -108,7 +108,7 @@ class NotesPlace {
         endBackgroundSync()
         syncUnder(SyncConditions(inBackground = false, onWifi = false))
         if (linkStep(isShown, holdsLink, syncIsOver = false) == LinkStep.Relink) {
-            link?.also { relink(it) }
+            relink()
         }
     }
 
@@ -127,7 +127,8 @@ class NotesPlace {
     fun syncInBackground(onWifi: Boolean, open: () -> Notes, link: (Notes) -> Unit, done: () -> Unit) {
         backgroundSync = BackgroundSync(done)
         syncUnder(SyncConditions(inBackground = true, onWifi))
-        if (notes == null) start(open, link) else relink(link)
+        this.link = link
+        if (notes == null) start(open, link) else relink()
     }
 
     fun stopBackgroundSync() {

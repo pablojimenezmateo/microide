@@ -11,6 +11,7 @@ class ScreensAskTheBridgeOffTheMainThreadTest {
     private val asked = Regex("""(?<![.\w])(bridge|keys)(?:\.|::)(\w+)""")
     private val offTheMainThread = listOf(
         Regex("""\boffScreen\s*\{$"""),
+        Regex("""\bchanges\.make\(.*\)\s*\{$"""),
         Regex("""\bloadedOffScreen\s*(\([^{}]*\))?\s*\{$"""),
         Regex("""\bhandedOver\(\{$"""),
         Regex("""\bval linkNotes = \{$"""),

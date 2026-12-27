@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import dev.pjimenez.microide.bridge.TerminalNative
 import dev.pjimenez.microide.ui.terminal.RetainedTerminal
 
@@ -21,6 +22,7 @@ class AppState(private val saved: SavedStateHandle = SavedStateHandle()) : ViewM
     private val terminals = HashMap<Screen, RetainedTerminal>()
     val links = HostLinks()
     val notes = NotesPlace()
+    val hostChanges = HostChanges(viewModelScope, links::close, notes::relink)
 
     init {
         saved.get<Bundle>(UNSAVED_NOTES)?.let { notes.editors.restore(it.unsavedTexts()) }
@@ -53,7 +55,9 @@ class AppState(private val saved: SavedStateHandle = SavedStateHandle()) : ViewM
 
     fun leave(path: String) = moveTo(stack.filterNot { it.isWithinNotes(path) })
 
-    fun home() = moveTo(listOf(Screen.Hosts))
+    fun leave(screen: Screen) = moveTo(stack - screen)
+
+    fun leaveHost(id: String) = moveTo(stack.filterNot { it.isOfHost(id) })
 
     fun replace(next: Screen) = moveTo(stack.dropLast(1) + next)
 

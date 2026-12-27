@@ -86,6 +86,16 @@ fun Screen.isWithinNotes(path: String): Boolean {
     return here == path || here.startsWith("$path/")
 }
 
+fun Screen.isOfHost(id: String): Boolean =
+    when (this) {
+        is Screen.EditHost -> this.id == id
+        is Screen.HostDetail -> this.id == id
+        is Screen.HostTerminal -> this.id == id
+        is Screen.NewTerminal -> this.id == id
+        is Screen.StartedTerminal -> this.id == id
+        else -> false
+    }
+
 private fun Screen.terminalName(): String? =
     when (this) {
         is Screen.HostTerminal -> name
@@ -152,7 +162,7 @@ fun App(state: AppState, bridge: Bridge, keys: KeyRing, device: String, unlock: 
                     onFolder = { state.open(Screen.Notes(it)) },
                     onNote = { state.open(Screen.Note(it)) },
                 )
-                Screen.NotesSync -> NotesSyncScreen(state.notes, relink = { state.notes.relink(linkNotes) })
+                Screen.NotesSync -> NotesSyncScreen(state.notes, state.notes::relink)
                 Screen.ShareTo -> ShareToScreen(state.notes, state.shared, onDone = { state.sharedInto(it) })
                 Screen.DeletedNotes -> DeletedNotesScreen(state.notes)
                 is Screen.Note -> NoteScreen(state.notes, current.path)
@@ -166,15 +176,13 @@ fun App(state: AppState, bridge: Bridge, keys: KeyRing, device: String, unlock: 
                     editor?.let { NoteEditorScreen(state.notes, it) }
                 }
                 is Screen.NotesEntry -> NotesEntryScreen(state.notes, current.path, current.folder, onGone = { state.leave(current.path) })
-                is Screen.EditHost -> EditHostScreen(bridge, current.id, onDone = { moved ->
-                    state.notes.relink(linkNotes)
-                    if (moved) current.id?.let { state.links.close(it) }
-                    state.back()
-                }, onRemoved = {
-                    state.notes.relink(linkNotes)
-                    current.id?.let { state.links.close(it) }
-                    state.home()
-                })
+                is Screen.EditHost -> EditHostScreen(
+                    bridge,
+                    state.hostChanges,
+                    current.id,
+                    onDone = { state.leave(current) },
+                    onRemoved = { current.id?.let { state.leaveHost(it) } },
+                )
                 is Screen.HostDetail -> HostScreen(
                     bridge,
                     keys,
