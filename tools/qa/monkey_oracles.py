@@ -3205,6 +3205,18 @@ class HostHistory:
         except (q.QaFailure, KeyError):
             return ""
 
+    def _comes_back(self, last: str) -> bool:
+        """Whether the terminal in front shows `last`; the next one is brought
+        to the front when it does not. A terminal the kill left out of the
+        session is adopted into a last tab, and the one in front stays there
+        (openspec/specs/remote-terminal)."""
+        if _remote_of(self.app, self.mirror).get("state") != "ready":
+            return False
+        if last in self._text():
+            return True
+        self.app.send_line("term-next", record=False)
+        return False
+
     def run(self, counter: int, lines: int = HOST_HISTORY_LINES) -> list[tuple[str, str]]:
         if not RemoteConvergence.settled(_remote_of(self.app, self.mirror)):
             self.outcomes["not settled"] += 1
@@ -3221,9 +3233,7 @@ class HostHistory:
                 self.outcomes["session not written"] += 1
                 return []
             self.app.crash_and_relaunch(restore_workspace=True)
-            if not _await(self.app, self.ATTACH_SECONDS,
-                               lambda: _remote_of(self.app, self.mirror).get("state") == "ready"
-                               and last in self._text()):
+            if not _await(self.app, self.ATTACH_SECONDS, lambda: self._comes_back(last)):
                 self.outcomes["tail not back"] += 1
                 return [] if not self.app.alive() else [
                     ("remote", f"a host terminal that printed {lines} lines did not show its last one again "

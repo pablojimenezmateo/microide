@@ -7034,6 +7034,7 @@ class _HistoryWorld:
         self.wheeled_at: float | None = None
         self.tail = self.TAIL
         self.above = 0
+        self.tabs_before_it = 0
         self.running = True
 
     def alive(self) -> bool:
@@ -7044,6 +7045,8 @@ class _HistoryWorld:
             assert args == {"lines": 20000}
             if self.wrong == "terminal gone" and self.back_at is not None:
                 raise monkey_oracles.q.QaFailure("no terminal tabs")
+            if self.back_at is not None and self.tabs_before_it:
+                return {"text": "$ another terminal"}
             return {"text": "\n".join(["$ seq", *self.held, "$ "])}
         assert what == "status"
         return {"projectRoot": "/mirror", "remote": {"state": self.state, "filesPending": 0}}
@@ -7070,6 +7073,9 @@ class _HistoryWorld:
                 raise monkey_oracles.q.QaFailure("no host session")
             self.command = line
             self.printed_at = self.now
+        elif line == "term-next":
+            assert self.state == "ready", "the adopted terminal comes with the connection"
+            self.tabs_before_it -= 1
         elif line.startswith("pointer wheel "):
             assert line == "pointer wheel 400.0 500.0 -40", line
             if self.wheeled_at is None:
@@ -7141,6 +7147,14 @@ class HostHistoryTest(unittest.TestCase):
         self.assertEqual(len(world.lines[4:]), 3, "a wheel a page, and none once line 1 is there")
         self.assertIn("seq 1 1500 ", self.judge(lines=monkey_oracles.HOST_HISTORY_LINES)[2].lines[1])
 
+    def test_a_terminal_adopted_behind_the_one_in_front_is_brought_forward(self) -> None:
+        def change(world):
+            world.tabs_before_it = 2
+        found, outcomes, world = self.judge(change=change)
+        self.assertEqual((found, outcomes), ([], {"paged": 1}))
+        self.assertEqual(world.lines[4:6], ["term-next", "term-next"])
+        self.assertNotIn("term-next", world.lines[6:])
+
     def test_a_terminal_given_everything_at_once_is_clean_and_counted_apart(self) -> None:
         found, outcomes, world = self.judge("holds it all")
         self.assertEqual((found, outcomes), ([], {"held whole": 1}))
@@ -7164,7 +7178,7 @@ class HostHistoryTest(unittest.TestCase):
             self.assertEqual((found, outcomes), ([("remote", "a host terminal that printed 100 lines did not show its "
                                                              "last one again 60 s after the app was started "
                                                              "again")], {"tail not back": 1}), wrong)
-            self.assertEqual(world.lines[4:], [])
+            self.assertLessEqual(set(world.lines[4:]), {"term-next"}, "looked for, and nothing scrolled")
 
     def test_the_waits_are_as_long_as_a_slow_run_allows(self) -> None:
         def late(name, seconds):
