@@ -147,11 +147,15 @@ void TestTheNoteClockMovedAheadRingsWhatIsDueByThen() {
          "and a reminder not due by then does not ring");
 
   const util::JsonValue late = NoteClockMovedAhead(fixture, due - fixture.Now());
+  Expect(late["now"].AsInt() >= due && late["reminders"].AsArray()[0]["due"].AsInt() == due &&
+             !late["reminders"].AsArray()[0]["unseen"].AsBool(true),
+         "moved to the minute it is due, the answer is of the moment the ring was asked for, not yet won");
   fixture.Settle();
   Expect(fixture.Toast() != nullptr && fixture.Toast()->message == "Reminder: plan",
-         "moved to the minute it is due, it rings as it does when its time comes, not as overdue");
-  Expect(late["reminders"].AsArray()[0]["unseen"].AsBool() && late["reminders"].AsArray()[0]["due"].AsInt(-1) == 0,
-         "and the query's answer shows it rung");
+         "once its ring is claimed it rings as it does when its time comes, not as overdue");
+  const util::JsonValue rung = Access::ControlQuery(fixture.flow.shell, "note-clock");
+  Expect(rung["reminders"].AsArray()[0]["unseen"].AsBool() && rung["reminders"].AsArray()[0]["due"].AsInt(-1) == 0,
+         "and the next answer shows it rung");
 
   std::string error;
   util::JsonObject back;

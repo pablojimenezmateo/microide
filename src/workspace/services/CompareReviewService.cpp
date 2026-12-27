@@ -492,7 +492,7 @@ std::shared_ptr<CompareReviewService::CommentPlacement> CompareReviewService::Pl
     placement->requests.push_back(CompareTabLoadRequest{
         .path = absolute,
         .root = state_.root,
-        .launcher = placement->launcher.get(),
+        .launcher = placement->launcher,
         .left_ref = target.base_commit,
         .right_ref = target.head_commit,
         .build_options = {.syntax = send.diff_syntax_of_path ? send.diff_syntax_of_path(absolute) : nullptr},

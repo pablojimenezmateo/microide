@@ -2440,9 +2440,10 @@ class ReminderClock:
     `note-clock` query moves the clock the reminders read (and the app's alarm
     is set by) ahead to the earliest pending one.
 
-    What the app owes: every reminder due by the new time has rung -- it is
-    marked unseen, its next time is none or later, and a notice names its note
-    -- and none that is due later has. A reminder already overdue before the
+    What the app owes: every reminder due by the new time rings -- soon after
+    the move (its ring is claimed in the note's file first) it is marked
+    unseen, its next time is none or later, and a notice names its note -- and
+    none that is due later has. A reminder already overdue before the
     move is not judged: one found overdue at a start is held until the notes
     have synced (NoteReminderService's launch hold)."""
 
@@ -2459,8 +2460,8 @@ class ReminderClock:
             if not pending:
                 self.outcomes["nothing pending"] += 1
                 return []
-            after = self.app.query("note-clock", {"advance": min(pending) - before["now"]})
-            found, rung = self.judge(before, after)
+            self.app.query("note-clock", {"advance": min(pending) - before["now"]})
+            found, rung = self._once_claimed(before)
             for note in rung:
                 name = Path(note).stem
                 if not self._told(f"Reminder: {name}"):
@@ -2470,6 +2471,17 @@ class ReminderClock:
             return []
         self.outcomes["disagreed" if found else f"rang:{len(rung)}"] += 1
         return [("state", detail) for detail in found]
+
+    def _once_claimed(self, before: dict[str, Any]) -> tuple[list[str], list[str]]:
+        """The verdict on the clock as it stands once the rings have landed: a
+        ring is claimed in the note's file off the shell thread, so the answer
+        to the move itself still lists what is due as pending."""
+        end = time.monotonic() + self.TOLD_SECONDS * q.SLOW_FACTOR
+        while True:
+            found, rung = self.judge(before, self.app.query("note-clock"))
+            if not found or _past(end):
+                return found, rung
+            time.sleep(0.1)  # pragma: no mutate
 
     def _told(self, opening: str) -> bool:
         end = time.monotonic() + self.TOLD_SECONDS * q.SLOW_FACTOR

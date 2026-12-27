@@ -6558,31 +6558,50 @@ class SelfAccountTest(unittest.TestCase):
 
 
 class _ReminderApp:
-    """The reminder service and its clock: a move ahead rings what is due by
-    then, each ring is a notice, and a recurring reminder moves to its next
-    time."""
+    """The reminder service and its clock: a move ahead asks what is due by
+    then to ring, a ring lands `lands_after` seconds later (its claim in the
+    note's file) and is then a notice, and a recurring reminder moves to its
+    next time."""
 
-    def __init__(self, wrong: str = "") -> None:
+    def __init__(self, wrong: str = "", lands_after: float = 0.0) -> None:
         self.wrong = wrong
+        self.lands_after = lands_after
         self.now = 1000
         self.ahead = 0
+        self.time = 0.0
         self.reminders = [{"note": "work/plan.md", "due": 1060, "unseen": False},
                           {"note": "daily.md", "due": 1060, "unseen": False, "every": 86400},
                           {"note": "later.md", "due": 5000, "unseen": False},
                           {"note": "held.md", "due": 900, "unseen": False},
                           {"note": "done.md", "due": 0, "unseen": True}]
+        self.claims: list[tuple[float, dict, int]] = []
         self.rows: list[dict] = []
         self.asked: list = []
+
+    def tick(self, now: float) -> None:
+        self.time = now
+
+    def _land(self) -> None:
+        landing = [claim for claim in self.claims if claim[0] <= self.time]
+        self.claims = [claim for claim in self.claims if claim[0] > self.time]
+        for _, reminder, due in landing:
+            reminder["unseen"] = True
+            reminder["due"] = due + reminder["every"] if "every" in reminder else 0
+            if self.wrong == "stays due" and "every" in reminder:
+                reminder["due"] = due
+            if self.wrong != "tells nobody":
+                self.rows.append({"message": f"Reminder: {reminder['note'].rsplit('/', 1)[-1][:-3]}"})
 
     def query(self, what, args=None):
         if self.wrong == "does not answer":
             raise monkey_oracles.q.QaFailure("no answer")
+        self._land()
         if what == "notifications":
             return list(self.rows)
         assert what == "note-clock"
         self.asked.append(args)
         before = self.now
-        self.now += (args or {}).get("advance", 0) + 1
+        self.now += (args or {}).get("advance", 0) + (1 if args or not self.ahead else 0)
         self.ahead += (args or {}).get("advance", 0)
         for reminder in self.reminders:
             due = reminder["due"]
@@ -6590,12 +6609,8 @@ class _ReminderApp:
                 due = self.now
             if not before < due <= self.now or self.wrong == "rings nothing":
                 continue
-            reminder["unseen"] = True
-            reminder["due"] = due + reminder["every"] if "every" in reminder else 0
-            if self.wrong == "stays due" and "every" in reminder:
-                reminder["due"] = due
-            if self.wrong != "tells nobody":
-                self.rows.append({"message": f"Reminder: {reminder['note'].rsplit('/', 1)[-1][:-3]}"})
+            if not any(claimed is reminder for _, claimed, _ in self.claims):
+                self.claims.append((self.time + self.lands_after, reminder, due))
         if self.wrong == "forgets one" and args:
             self.reminders = self.reminders[1:]
         return {"now": self.now, "aheadSeconds": self.ahead,
@@ -6603,14 +6618,14 @@ class _ReminderApp:
 
 
 class ReminderClockTest(unittest.TestCase):
-    def judge(self, wrong: str = "", change=None):
-        app = _ReminderApp(wrong)
+    def judge(self, wrong: str = "", change=None, lands_after: float = 0.0, slow: float = 1.0):
+        app = _ReminderApp(wrong, lands_after)
         if change:
             change(app)
-        clock = _FaultClock(type("World", (), {"tick": lambda self, now: None})())
+        clock = _FaultClock(app)
         with mock.patch.object(monkey_oracles.time, "monotonic", clock.monotonic), \
                 mock.patch.object(monkey_oracles.time, "sleep", clock.sleep), \
-                mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 1.0):
+                mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", slow):
             oracle = monkey_oracles.ReminderClock(app)
             found = oracle.run()
         return [detail for kind, detail in found if kind == "state"], dict(oracle.outcomes), app
@@ -6618,7 +6633,18 @@ class ReminderClockTest(unittest.TestCase):
     def test_the_clock_moves_to_the_earliest_pending_reminder_and_what_is_due_rings(self) -> None:
         found, outcomes, app = self.judge()
         self.assertEqual((found, outcomes), ([], {"rang:2": 1}))
-        self.assertEqual(app.asked, [None, {"advance": 59}], "to the earliest time still ahead, held ones aside")
+        self.assertEqual(app.asked, [None, {"advance": 59}, None],
+                         "to the earliest time still ahead, held ones aside, then how the clock stands")
+
+    def test_a_ring_is_waited_for_as_long_as_a_slow_run_allows(self) -> None:
+        limit = monkey_oracles.ReminderClock.TOLD_SECONDS
+        found, outcomes, app = self.judge(lands_after=0.5 * limit)
+        self.assertEqual((found, outcomes), ([], {"rang:2": 1}), "a ring lands once its claim in the file is won")
+        self.assertEqual(self.judge(lands_after=1.5 * limit, slow=2.0)[1], {"rang:2": 1})
+        found, outcomes, app = self.judge(lands_after=1.5 * limit)
+        self.assertEqual(outcomes, {"disagreed": 1})
+        self.assertTrue(found[0].startswith("the reminder of work/plan.md was due at 1060 and at ") and
+                        found[0].endswith(" it has not rung (due 1060, unseen False)"), found)
 
     def test_a_reminder_due_this_very_second_or_without_a_time_is_not_pending(self) -> None:
         def due_now(app):
@@ -6634,7 +6660,7 @@ class ReminderClockTest(unittest.TestCase):
 
     def test_the_outcomes_count_every_move_of_the_clock(self) -> None:
         app = _ReminderApp()
-        clock = _FaultClock(type("World", (), {"tick": lambda self, now: None})())
+        clock = _FaultClock(app)
         with mock.patch.object(monkey_oracles.time, "monotonic", clock.monotonic), \
                 mock.patch.object(monkey_oracles.time, "sleep", clock.sleep), \
                 mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 1.0):
