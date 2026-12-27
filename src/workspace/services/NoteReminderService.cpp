@@ -335,41 +335,44 @@ void NoteReminderService::FollowFolderRename(const std::filesystem::path& from, 
   Committed(touched);
 }
 
-void NoteReminderService::Forget(const std::filesystem::path& path) {
-  if (reminders_.empty()) {
-    return;
-  }
-  const std::optional<std::string> key = KeyOf(path);
-  if (!key.has_value()) {
-    const std::optional<std::string> folder = notes::NotesFolderOf(path, notes_root_);
-    if (!folder.has_value() || folder->empty()) {
-      return;
+std::vector<notes::ReminderFile> NoteReminderService::Forget(const std::filesystem::path& path) {
+  std::vector<std::string> gone;
+  if (const std::optional<std::string> key = KeyOf(path)) {
+    if (FindKey(*key) != nullptr) {
+      gone.push_back(*key);
     }
-    std::vector<std::string> forgotten;
+  } else if (const std::optional<std::string> folder = notes::NotesFolderOf(path, notes_root_);
+             folder.has_value() && !folder->empty()) {
     for (const Reminder* reminder : RemindersUnder(*folder)) {
-      forgotten.push_back(reminder->note);
+      gone.push_back(reminder->note);
     }
-    if (forgotten.empty()) {
-      return;
+  }
+  std::vector<notes::ReminderFile> forgotten;
+  for (const std::string& note : gone) {
+    forgotten.push_back(notes::ReminderFile{.note = note, .record = RecordOf(*FindKey(note))});
+    EraseKey(note);
+    if (operations_.dismiss) {
+      operations_.dismiss(NotificationKey(note));
     }
-    for (const std::string& note : forgotten) {
-      EraseKey(note);
-      if (operations_.dismiss) {
-        operations_.dismiss(NotificationKey(note));
-      }
+  }
+  if (!gone.empty()) {
+    Committed(gone);
+  }
+  return forgotten;
+}
+
+void NoteReminderService::PutBack(std::vector<notes::ReminderFile> forgotten) {
+  std::vector<std::string> back;
+  for (notes::ReminderFile& file : forgotten) {
+    Reminder reminder = ReminderOf(std::move(file.note), file.record);
+    if (Usable(reminder) && FindKey(reminder.note) == nullptr && reminders_.size() < notes::kMaxReminderFiles) {
+      back.push_back(reminder.note);
+      reminders_.push_back(std::move(reminder));
     }
-    Committed(forgotten);
-    return;
   }
-  Reminder* reminder = FindKey(*key);
-  if (reminder == nullptr) {
-    return;
+  if (!back.empty()) {
+    Committed(back);
   }
-  EraseKey(*key);
-  if (operations_.dismiss) {
-    operations_.dismiss(NotificationKey(*key));
-  }
-  Committed({*key});
 }
 
 void NoteReminderService::FireDue() { Fire(Firing::WhileRunning); }

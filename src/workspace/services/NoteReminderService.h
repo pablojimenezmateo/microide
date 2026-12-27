@@ -67,7 +67,8 @@ class NoteReminderService {
   bool Snooze(const std::filesystem::path& note);
   bool MarkSeen(const std::filesystem::path& note);
   void FollowRename(const std::filesystem::path& from, const std::filesystem::path& to);
-  void Forget(const std::filesystem::path& path);
+  std::vector<project::notes::ReminderFile> Forget(const std::filesystem::path& path);
+  void PutBack(std::vector<project::notes::ReminderFile> forgotten);
   void FireDue();
 
   [[nodiscard]] const Reminder* Find(const std::filesystem::path& note) const;

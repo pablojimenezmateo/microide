@@ -2,6 +2,7 @@
 #include "TestRunner.h"
 #include "TestSupport.h"
 #include "TestSupportSdl.h"
+#include "WorkspaceShellEventHelpers.h"
 #include "TerminalSessionTestAccess.h"
 
 #include "support/CounterDelta.h"
@@ -11,6 +12,8 @@
 #include "project/NotesLibrary.h"
 #include "workspace/WorkspaceProjectPresentation.h"
 #include "workspace/WorkspaceUiText.h"
+#include "project/NoteReminderFiles.h"
+#include "workspace/services/NoteReminderService.h"
 #include "workspace/services/NotesService.h"
 #include "workspace/services/PromptSurfaceService.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
@@ -65,6 +68,13 @@ struct Recorder {
   std::vector<std::filesystem::path> reloaded;
   std::vector<std::string> inserted;
   std::vector<std::string> notifications;
+  std::vector<NotificationService::Request> toasts;
+  std::vector<notes::ReminderFile> reminders_of_closed;
+  std::vector<notes::ReminderFile> restored_reminders;
+  std::vector<project::FileWriteGate::TreeOp> sync_ops;
+  std::vector<std::filesystem::path> sync_written;
+  std::vector<std::filesystem::path> sync_expected;
+  std::vector<std::filesystem::path> sync_settled;
   int listing_changes = 0;
   std::vector<std::string> selected_rows;
 
@@ -107,6 +117,7 @@ struct ServiceFixture {
   std::filesystem::path root = temp.path() / "project";
   Recorder record;
   bool trash_succeeds = true;
+  bool trash_is_the_desktops = false;
   std::vector<std::pair<std::filesystem::path, std::string>> open_texts;
   std::vector<std::pair<std::filesystem::path, std::string>> unsaved_texts;
   bool unsaved_writes_succeed = true;
@@ -192,9 +203,20 @@ struct ServiceFixture {
         .place_caret_at_end = {},
         .follow_rename = [this](const std::filesystem::path& from,
                                 const std::filesystem::path& to) { record.renamed.emplace_back(from, to); },
-        .close_deleted = [this](const std::filesystem::path& path) { record.closed.push_back(path); },
+        .close_deleted =
+            [this](const std::filesystem::path& path) {
+              record.closed.push_back(path);
+              return std::exchange(record.reminders_of_closed, {});
+            },
+        .restore_reminders = [this](std::vector<notes::ReminderFile> reminders) {
+          record.restored_reminders = std::move(reminders);
+        },
         .rewrite_links = {},
-        .notify = [this](NotificationService::Request request) { record.notifications.push_back(request.message); },
+        .notify =
+            [this](NotificationService::Request request) {
+              record.notifications.push_back(request.message);
+              record.toasts.push_back(std::move(request));
+            },
         .listing_changed =
             [this](std::string_view select_row) {
               ++record.listing_changes;
@@ -203,8 +225,21 @@ struct ServiceFixture {
         .reminder_mark = {},
         .reload_note = [this](const std::filesystem::path& note) { record.reloaded.push_back(note); },
         .write_gate = [this]() -> project::FileWriteGate& { return gate; },
+        .sync_wrote = [this](const std::filesystem::path& path) { record.sync_written.push_back(path); },
+        .sync_tree_ops =
+            [this](std::vector<project::FileWriteGate::TreeOp> ops) {
+              std::ranges::move(ops, std::back_inserter(record.sync_ops));
+            },
         .sync_rows = {.line = [this]() { return sync_line; }},
         .sync_rescan = [this]() { ++watch_reports; },
+        .sync_expect =
+            [this](std::vector<std::filesystem::path> paths) {
+              std::ranges::move(paths, std::back_inserter(record.sync_expected));
+            },
+        .sync_settle =
+            [this](std::vector<std::filesystem::path> paths) {
+              std::ranges::move(paths, std::back_inserter(record.sync_settled));
+            },
     };
   }
 
@@ -236,6 +271,9 @@ struct ServiceFixture {
       }
       if (!trash_succeeds) {
         return platform::TrashOperationResult{.ok = false, .error_message = "the trash is full"};
+      }
+      if (trash_is_the_desktops) {
+        return platform::MovePathToTrash(path);
       }
       std::error_code error;
       std::filesystem::remove_all(path, error);
@@ -599,6 +637,138 @@ void TestDeleteClosesTheTabsOnlyAfterTheTrashSucceeds() {
   Expect(fixture.record.closed == std::vector<std::filesystem::path>{plan}, "its tabs close");
   Expect(NamesOf(fixture.Service().Listings().Listing("")).empty(), "and it leaves the listing");
   Expect(!fixture.Service().MutationInFlight(plan), "nothing is held afterwards");
+}
+
+struct DeletedPlan {
+  ServiceFixture fixture;
+  std::filesystem::path plan = NotesFolder("Work") / "plan.md";
+  std::filesystem::path sketch = notes::AttachmentsFolder(NotesFolder("Work")) / "sketch.png";
+  notes::ReminderFile reminder{.note = "Work/plan.md", .record = {.due = 5'000'000'000, .changed = 100}};
+
+  DeletedPlan() {
+    fixture.trash_is_the_desktops = true;
+    WriteFile(plan, "the plan ![](attachments/sketch.png)\n");
+    WriteFile(sketch, "png bytes");
+    fixture.Service().Expand("Work");
+    (void)fixture.SettledRows();
+    fixture.record.reminders_of_closed = {reminder};
+    fixture.Service().DeleteNote(plan);
+    fixture.Settle();
+    Expect(!std::filesystem::exists(plan) && !std::filesystem::exists(sketch), "the note and its attachment are deleted");
+  }
+
+  [[nodiscard]] const NotificationService::Request& Toast() const { return fixture.record.toasts.back(); }
+  void Undo() {
+    const NotificationService::Request offered = Toast();
+    fixture.record.sync_ops.clear();
+    fixture.record.sync_written.clear();
+    fixture.Service().DeleteUndo().Undo(offered.actions.front().args.front());
+    fixture.Settle();
+  }
+};
+
+void TestADeletedNoteOffersUndoWhichPutsItBack() {
+  DeletedPlan deleted;
+  const NotificationService::Request offered = deleted.Toast();
+  Expect(offered.message == "Moved “plan” to the trash" && offered.key == workspace::kNoteDeletedNotificationKey &&
+             offered.actions.size() == 1 && offered.actions[0].label == "Undo" &&
+             offered.actions[0].id == workspace::ActionId::UndoNoteDelete && offered.actions[0].args.size() == 1,
+         "the toast of a delete offers Undo: " + offered.message);
+  deleted.Undo();
+  ServiceFixture& fixture = deleted.fixture;
+  Expect(ReadFile(deleted.plan) == "the plan ![](attachments/sketch.png)\n" && ReadFile(deleted.sketch) == "png bytes",
+         "Undo puts the note and its attachment back");
+  Expect(fixture.record.AllIoOffThisThread(), "off the shell thread");
+  Expect(fixture.record.sync_ops.empty() &&
+             fixture.record.sync_written == std::vector<std::filesystem::path>{deleted.plan, deleted.sketch},
+         "sync hears of two ordinary writes");
+  Expect(std::ranges::count(fixture.record.sync_expected, deleted.plan) == 2 &&
+             std::ranges::count(fixture.record.sync_settled, deleted.plan) == 2,
+         "which it was told to expect, and that they are settled");
+  Expect(fixture.record.restored_reminders.size() == 1 && fixture.record.restored_reminders[0].note == "Work/plan.md" &&
+             fixture.record.restored_reminders[0].record == deleted.reminder.record,
+         "the reminder the delete removed is put back");
+  Expect(NamesOf(fixture.Service().Listings().Listing("Work")) == std::vector<std::string>{"plan"} &&
+             fixture.record.selected_rows.back() == deleted.plan.string(),
+         "the note is listed again and selected");
+  Expect(deleted.Toast().message == "Put back “plan”" && deleted.Toast().actions.empty() &&
+             deleted.Toast().key == workspace::kNoteDeletedNotificationKey,
+         "the same toast says so and offers nothing more: " + deleted.Toast().message);
+
+  fixture.Service().DeleteUndo().Undo(offered.actions.front().args.front());
+  fixture.Settle();
+  Expect(deleted.Toast().message == "That delete can no longer be undone here. Look in the trash." &&
+             ReadFile(deleted.plan) == "the plan ![](attachments/sketch.png)\n",
+         "an offer is good for one undo: " + deleted.Toast().message);
+}
+
+void TestUndoIsRefusedWhenTheNameIsTakenOrTheTrashWasEmptied() {
+  {
+    DeletedPlan deleted;
+    WriteFile(deleted.plan, "written since\n");
+    deleted.Undo();
+    Expect(deleted.Toast().message == "Could not put back “plan”: that name is taken again" &&
+               deleted.Toast().tone == NotificationService::Tone::Warning &&
+               ReadFile(deleted.plan) == "written since\n" && !std::filesystem::exists(deleted.sketch),
+           "a note written under the name since is left alone: " + deleted.Toast().message);
+    Expect(deleted.fixture.record.sync_written.empty() && deleted.fixture.record.restored_reminders.empty() &&
+               std::ranges::count(deleted.fixture.record.sync_settled, deleted.plan) == 2,
+           "sync hears of no write, and that nothing more is expected");
+  }
+  {
+    DeletedPlan deleted;
+    std::filesystem::remove_all(deleted.fixture.temp.path() / "data" / "Trash");
+    deleted.Undo();
+    Expect(deleted.Toast().message == "Could not put back “plan”: it is no longer in the trash" &&
+               !std::filesystem::exists(deleted.plan),
+           "a note emptied from the trash cannot come back: " + deleted.Toast().message);
+  }
+}
+
+void TestTheNextDeleteEndsTheOfferOfTheOneBefore() {
+  DeletedPlan deleted;
+  const NotificationService::Request first = deleted.Toast();
+  const std::filesystem::path other = NotesFolder("Work") / "other.md";
+  WriteFile(other, "other\n");
+  deleted.fixture.Service().DeleteNote(other);
+  deleted.fixture.Settle();
+  Expect(deleted.Toast().message == "Moved “other” to the trash" && deleted.Toast().key == first.key,
+         "the second delete takes the toast of the first");
+  deleted.fixture.Service().DeleteUndo().Undo(first.actions.front().args.front());
+  deleted.fixture.Settle();
+  Expect(!std::filesystem::exists(deleted.plan) && !std::filesystem::exists(other) &&
+             deleted.Toast().message == "That delete can no longer be undone here. Look in the trash.",
+         "the first delete can no longer be undone: " + deleted.Toast().message);
+}
+
+void TestADeletedFolderOffersUndoWhichPutsEverythingBack() {
+  ServiceFixture fixture;
+  fixture.trash_is_the_desktops = true;
+  const std::filesystem::path work = NotesFolder("Work");
+  WriteFile(work / "plan.md", "the plan\n");
+  WriteFile(work / "Old" / "ideas.md", "ideas\n");
+  WriteFile(notes::AttachmentsFolder(work) / "sketch.png", "png bytes");
+  (void)fixture.SettledRows();
+  fixture.Service().DeleteFolder(work, true);
+  fixture.Settle();
+  const NotificationService::Request offered = fixture.record.toasts.back();
+  Expect(!std::filesystem::exists(work) && offered.message == "Moved the folder “Work” to the trash" &&
+             offered.actions.size() == 1 && offered.actions[0].label == "Undo",
+         "the toast of a folder delete offers Undo: " + offered.message);
+  fixture.record.sync_ops.clear();
+  fixture.Service().DeleteUndo().Undo(offered.actions.front().args.front());
+  fixture.Settle();
+  Expect(ReadFile(work / "plan.md") == "the plan\n" && ReadFile(work / "Old" / "ideas.md") == "ideas\n" &&
+             ReadFile(notes::AttachmentsFolder(work) / "sketch.png") == "png bytes",
+         "Undo puts the folder back with its notes, folders and attachments");
+  using TreeOp = project::FileWriteGate::TreeOp;
+  Expect(fixture.record.sync_written.size() == 3 && !fixture.record.sync_ops.empty() &&
+             fixture.record.sync_ops.front().kind == TreeOp::Kind::CreateDirectory &&
+             fixture.record.sync_ops.front().path == work,
+         "sync hears of the folder and of every file in it");
+  const std::vector<std::string> rows = RowLabels(fixture.SettledRows());
+  Expect(rows.size() == 1 && rows[0].starts_with("Work") && fixture.record.toasts.back().message == "Put back the folder “Work”",
+         "the folder is listed again: " + Joined(rows));
 }
 
 void TestAFailedTrashKeepsTheNoteAndSaysWhy() {
@@ -1429,6 +1599,50 @@ struct ShellFixture {
   }
 };
 
+void TestTheToastOfADeleteOffersUndoAndItActs() {
+  ShellFixture fixture;
+  WorkspaceShell& shell = *fixture.shell;
+  const std::filesystem::path plan = NotesFolder("Work") / "plan.md";
+  const std::filesystem::path sketch = NotesFolder("Work") / "attachments" / "sketch.png";
+  WriteFile(plan, "the plan ![](attachments/sketch.png)\n");
+  WriteFile(sketch, "png bytes");
+  fixture.Notes().OpenNote(plan, workspace::KeyboardAfterOpen::MovesToTheEditor);
+  fixture.Settle();
+  workspace::NoteReminderService& reminders = Access::NoteReminders(shell);
+  const std::int64_t due = reminders.Now() + 86'400;
+  Expect(reminders.Set(plan, {.due = due}), "the note has a reminder");
+  fixture.Settle();
+  const std::filesystem::path reminder_file = notes::NotesRoot() / notes::ReminderFilePath("Work/plan.md");
+  Expect(fixture.HasTab(plan) && std::filesystem::exists(reminder_file), "the note is open and its reminder is stored");
+
+  fixture.Notes().DeleteNote(plan);
+  fixture.Settle();
+  Expect(!std::filesystem::exists(plan) && !std::filesystem::exists(sketch) && !fixture.HasTab(plan) &&
+             reminders.Find(plan) == nullptr && !std::filesystem::exists(reminder_file),
+         "the delete takes the note, its attachment, its tab and its reminder");
+  const auto toasts = [&]() -> const std::vector<NotificationService::Notification>& {
+    return Access::ActiveNotifications(shell);
+  };
+  Expect(toasts().size() == 1 && toasts()[0].key == workspace::kNoteDeletedNotificationKey &&
+             toasts()[0].message == "Moved “plan” to the trash" && toasts()[0].actions.size() == 1 &&
+             toasts()[0].actions[0].label == "Undo",
+         "one toast says so and offers Undo");
+
+  const SDL_FRect undo = Access::NotificationButtonRect(shell, 0, 0);
+  Expect(undo.w > 0.0f && SendMouseDown(shell, undo.x + undo.w * 0.5f, undo.y + undo.h * 0.5f, SDL_BUTTON_LEFT),
+         "a click on Undo is handled");
+  fixture.Settle();
+  Expect(ReadFile(plan) == "the plan ![](attachments/sketch.png)\n" && ReadFile(sketch) == "png bytes",
+         "the note and its attachment are back");
+  const workspace::NoteReminderService::Reminder* back = reminders.Find(plan);
+  const std::optional<notes::ReminderRecord> stored = notes::ReadReminderFile(reminder_file);
+  Expect(back != nullptr && back->due == due && stored.has_value() && stored->due == due,
+         "with its reminder, in the table and on disk");
+  Expect(toasts().size() == 1 && toasts()[0].message == "Put back “plan”" && toasts()[0].actions.empty(),
+         "and the toast says so with nothing more to undo");
+  Expect(!fixture.HasTab(plan), "the tab the delete closed stays closed");
+}
+
 void TestANoteOpensInTheFocusedGroup() {
   ShellFixture fixture;
   Expect(fixture.Notes().CreateNote("Work", "plan") == notes::NameRefusal::None, "the name is accepted");
@@ -2131,6 +2345,13 @@ void RegisterNotesServiceTests(std::vector<TestCase>& tests) {
       {"NotesService/RenamingAFolderCarriesItsNotesAndItsExpansion",
        TestRenamingAFolderCarriesItsNotesAndItsExpansion},
       {"NotesService/DeleteClosesTheTabsOnlyAfterTheTrashSucceeds", TestDeleteClosesTheTabsOnlyAfterTheTrashSucceeds},
+      {"NotesService/ADeletedNoteOffersUndoWhichPutsItBack", TestADeletedNoteOffersUndoWhichPutsItBack},
+      {"NotesShell/TheToastOfADeleteOffersUndoAndItActs", TestTheToastOfADeleteOffersUndoAndItActs},
+      {"NotesService/UndoIsRefusedWhenTheNameIsTakenOrTheTrashWasEmptied",
+       TestUndoIsRefusedWhenTheNameIsTakenOrTheTrashWasEmptied},
+      {"NotesService/TheNextDeleteEndsTheOfferOfTheOneBefore", TestTheNextDeleteEndsTheOfferOfTheOneBefore},
+      {"NotesService/ADeletedFolderOffersUndoWhichPutsEverythingBack",
+       TestADeletedFolderOffersUndoWhichPutsEverythingBack},
       {"NotesService/AFailedTrashKeepsTheNoteAndSaysWhy", TestAFailedTrashKeepsTheNoteAndSaysWhy},
       {"NotesService/DeletingAFolderWithNotesAsksOnce", TestDeletingAFolderWithNotesAsksOnce},
       {"NotesService/DeleteWritesTheOpenTabsTextBeforeTheTrash", TestDeleteWritesTheOpenTabsTextBeforeTheTrash},

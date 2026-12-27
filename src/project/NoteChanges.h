@@ -30,9 +30,21 @@ struct TrashedNote {
   platform::TrashOperationResult result;
   std::vector<FileWriteGate::TreeOp> ops;
   std::vector<std::string> kept_attachments;
+  std::vector<platform::TrashedPath> moved;
 };
 [[nodiscard]] TrashedNote TrashNoteWithAttachments(const std::filesystem::path& note,
                                                    std::span<const std::string> attachments, const TrashMover& trash);
+[[nodiscard]] platform::TrashedPath MovedToTrash(const std::filesystem::path& from,
+                                                 const platform::TrashOperationResult& result);
+
+[[nodiscard]] SyncedChanges EverythingIn(const std::filesystem::path& folder);
+struct RestoredFromTrash {
+  std::string refusal;
+  SyncedChanges changes;
+
+  [[nodiscard]] bool ok() const { return refusal.empty(); }
+};
+[[nodiscard]] RestoredFromTrash RestoreTrashed(std::span<const platform::TrashedPath> moved);
 
 struct TreeMatch {
   std::string folder;

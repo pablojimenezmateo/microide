@@ -76,7 +76,12 @@ The current SDL shell already includes:
   note's move with the attachments only it uses (shared ones copied, a clash renamed, the link
   rewrite reported to the caller); `NotesService` lists, creates, opens, renames, deletes and attaches on the
   serial write queue, so a note's rename or delete is ordered with its autosaves, and no file
-  call outside it is allowed (`CheckNotesFileOperationsGoThroughNotesService`). A tab is a note by
+  call outside it is allowed (`CheckNotesFileOperationsGoThroughNotesService`). The toast of a
+  delete offers Undo (`workspace/notes/NoteDeleteUndo`): the delete remembers what the trash
+  returned for that one operation and the reminders it removed, and Undo moves them back on the
+  write queue (`notes::RestoreTrashed`, over `platform::RestoreFromTrash`) and reports ordinary
+  writes to sync. Only the toast's action reaches it and the next delete replaces it; there is
+  no list of deleted notes on the desktop. A tab is a note by
   its path (`TabIsNote`): it autosaves whatever `editor.autosave` says, is written as typed, and
   counts as unsaved (`TabCountsAsUnsaved`) only after a failed write; the raw
   `TabEntryIsDirty` still drives autosave and reload-if-clean. The language server and blame skip

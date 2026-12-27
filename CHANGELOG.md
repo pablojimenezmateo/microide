@@ -8,6 +8,15 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ## [Unreleased]
 
+### Added
+
+- **Undo right after deleting a note or a folder.** The notification of a
+  delete in Notes offers Undo, which moves the note back from the trash with
+  its attachments and its reminder, or the folder with everything in it. With
+  notes sync on, a delete that already reached the other machines comes back
+  there too as the same note. The offer lasts as long as the notification, or
+  until the next delete; older deletions are in the desktop trash.
+
 ### Changed
 
 - **One `+` button in Notes for notes and folders.** It opens a menu with New

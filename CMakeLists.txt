@@ -908,6 +908,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/notes/NotesSearch.cpp
   src/workspace/notes/NotesSyncProblems.cpp
   src/workspace/notes/NotesSyncRows.cpp
+  src/workspace/notes/NoteDeleteUndo.cpp
   src/workspace/notes/NoteVersions.cpp
   src/workspace/services/NoteReminderService.cpp
   src/workspace/services/NoteReminderSyncService.cpp
@@ -1753,6 +1754,7 @@ add_executable(microide_kernel_tests
   tests/NotesHubTests.cpp
   tests/NotesSyncLinkTests.cpp
   tests/NotesSyncPolicyTests.cpp
+  tests/NoteChangesTests.cpp
   tests/NotesSyncTests.cpp
   tests/MirrorSyncMatrixTests.cpp
   tests/MirrorFaultMatrixTests.cpp

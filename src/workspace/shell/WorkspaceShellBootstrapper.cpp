@@ -830,7 +830,7 @@ void WorkspaceShell::Bootstrapper::ApplyPulledNotes(WorkspaceShell* shell, std::
     if (open != nullptr && open->dirty()) {
       continue;
     }
-    shell->glue_->note_reminders->Forget(path);
+    (void)shell->glue_->note_reminders->Forget(path);
     EditorTabService& editor_tabs = shell->MakeEditorTabService();
     PromptSurfaceService& prompt_surfaces = shell->MakePromptSurfaceService();
     shell->MakePathMutationCoordinator(editor_tabs, prompt_surfaces).ReconcileAfterExternalDelete(path);
