@@ -353,7 +353,7 @@ even when it is scrolled out of view and so has no `setting:` element. With an o
 `overlay` adds `query` (its text field, with the picker's mode prefix: `>sort`, `:12`), `count` (rows in the
 list), `kind` for a quick pick (`launch-config`, `color-theme`, `document-symbol`, `workspace-symbol`,
 `go-to-line`, `language-mode`, `recent-editor`, `command-choices`) and `selected`
-(the row Enter runs). With a prompt up, `prompt` is `{kind: unsaved|input|confirm,
+(the row Enter runs); the code actions list adds `error`, why the last one could not be applied. With a prompt up, `prompt` is `{kind: unsaved|input|confirm,
 title, message, detail?, input?, refusal?}`; `refusal` is the reason shown under
 the field while the prompt holds the text it refused. `popups` is `{hover: {kind: blame|diagnostic|symbol|
 debug-value, text, rect, action?: {label, rect}} | null, signatureHelp: <label> | null, signatureHelpDetail: <active parameter, then docs> | null}`

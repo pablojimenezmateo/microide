@@ -1415,6 +1415,10 @@ void WorkspaceShell::ControlUiDetails(const WorkspaceLayout& layout, util::JsonO
                !state.overlay.workflow.file_finder_compare_title.empty()) {
       overlay["title"] = util::JsonValue(state.overlay.workflow.file_finder_compare_title);
     }
+    if (const std::string& refusal = state.overlay.workflow.code_actions.error;
+        state.overlay.mode == OverlayMode::CodeActions && !refusal.empty()) {
+      overlay["error"] = util::JsonValue(refusal);
+    }
     if (state.overlay.mode == OverlayMode::FileFinder) {
       util::JsonObject index;
       index["files"] = util::JsonValue(static_cast<std::int64_t>(state.file_finder.indexed_file_count()));

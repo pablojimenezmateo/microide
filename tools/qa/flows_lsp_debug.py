@@ -433,6 +433,85 @@ def flow_lsp_workspace_edits(app: q.App) -> None:
 
 
 
+def _batch_folder(app: q.App) -> dict[str, str]:
+    """The folder the scripted server's batch works on, as it is before it."""
+    assert app.project is not None
+    folder = app.project / "lsp" / "batch"
+    shutil.rmtree(folder, ignore_errors=True)
+    for name, text in {"new.txt": "the new text\n", "target.txt": "the old text\n", "new-folder/a.txt": "new a\n",
+                       "folder/a.txt": "old a\n", "folder/b.txt": "old b\n", "emptied.txt": "had text\n",
+                       "gone/deep/c.txt": "c\n", "gone.txt": "gone\n"}.items():
+        write(app, f"lsp/batch/{name}", text)
+    (folder / "empty").mkdir()
+    return _tree_of(app)
+
+
+def _tree_of(app: q.App) -> dict[str, str]:
+    """Every entry below lsp/batch: a file's text, a folder as "/"."""
+    assert app.project is not None
+    folder = app.project / "lsp" / "batch"
+    return {str(path.relative_to(folder)): "/" if path.is_dir() else path.read_text()
+            for path in sorted(folder.rglob("*"))}
+
+
+def _run_code_action(app: q.App, title: str) -> bool:
+    app.send("focus", "editor")
+    app.click_text(1, 1)
+    app.key("ctrl+period")
+    row: dict = {}
+
+    def offered() -> bool:
+        row.update(next((e for e in app.elements("overlay-row") if (e.get("label") or "").strip() == title), {}))
+        return bool(row)
+    if not app.wait_until(offered, 5.0, f"the action {title!r}"):
+        return False
+    app.click(*app.center(row))
+    return True
+
+
+def flow_lsp_replace_files(app: q.App) -> None:
+    """A code action whose file operations replace and delete: a file renamed
+    over a file that is open, a folder over a folder, a file created over one, a
+    folder deleted with what it holds. The tree ends as the operations say, and
+    the open file shows its new text. The same batch with a last operation that
+    cannot be done puts every file back byte for byte and says so. All of it
+    again with hard links refused, with the exchange of two paths refused, and
+    for target.txt with both: what a filesystem that has neither makes the app do instead."""
+    after = {"target.txt": "the new text\n", "folder": "/", "folder/a.txt": "new a\n", "emptied.txt": "",
+             "made": "/", "made/deep": "/", "made/deep/fresh.txt": ""}
+    _batch_folder(app)
+    open_file(app, "lsp/main.qalsp", "qa_name = 1\n")
+    if not app.wait_until(lambda: app.lsp_ready(), 15.0, "the qa-lsp server to be ready"):
+        return
+    for refused in ("", "tree-op.linking-aside", "tree-op.exchanging", "*@target.txt"):
+        how = f"with {refused} refused" if refused else "as this filesystem does it"
+        before = _batch_folder(app)
+        open_file(app, "lsp/batch/target.txt")
+        app.wait_until(lambda: app.text() == "the old text\n", 5.0, "target.txt to show its old text")
+        open_file(app, "lsp/main.qalsp")
+        if refused:
+            app.query("crash-points", {"arm": f"fail=EPERM:{refused}#0"})
+
+        if not _run_code_action(app, "QA: replace files and fail"):
+            return
+        app.wait_until(lambda: app.ui()["overlay"].get("error") == "Could not apply fix", 5.0,
+                       "the list to say the action could not be done")
+        app.expect(_tree_of(app) == before, f"a batch that fails half way puts everything back, {how}",
+                   f"{_tree_of(app)}")
+        step(app, f"the failed batch, {how}", 0.2)
+        app.key("Escape")
+
+        if not _run_code_action(app, "QA: replace files"):
+            return
+        app.wait_until(lambda: _tree_of(app) == after, 5.0, f"the batch to be done, {how} ({_tree_of(app)})")
+        app.query("crash-points", {"disarm": True})
+        open_file(app, "lsp/batch/target.txt")
+        app.wait_until(lambda: app.text() == "the new text\n" and not app.buffer().get("dirty"), 5.0,
+                       f"the open file to show the text that replaced it, {how}")
+        step(app, f"the batch, {how}", 0.2)
+        app.key("ctrl+w")
+
+
 def flow_lsp_declaration_implementation(app: q.App) -> None:
     """Go to Declaration lands on the header's declaration; Go to Implementation
     (Ctrl+F12) on a method nothing overrides finds nothing and SAYS so (VS Code's
@@ -511,6 +590,7 @@ FLOWS: dict[str, Callable[[q.App], None]] = {
     "lsp-format": flow_lsp_format,
     "dbg-session": flow_debug_session,
     "lsp-workspace-edits": flow_lsp_workspace_edits,
+    "lsp-replace-files": flow_lsp_replace_files,
     "lsp-snippet-mirrors": flow_lsp_snippet_mirrors,
 }
 
@@ -518,5 +598,6 @@ PLUGINS: dict[str, tuple[str, ...]] = {
     **{name: ("cpp-lsp",) for name in FLOWS if name.startswith("lsp-")},
     "dbg-session": ("gdb-dap",),
     "lsp-workspace-edits": ("qa-lsp",),
+    "lsp-replace-files": ("qa-lsp",),
     "lsp-snippet-mirrors": ("cpp-lsp", "qa-snippets"),
 }

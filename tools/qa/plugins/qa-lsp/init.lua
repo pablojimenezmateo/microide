@@ -69,6 +69,26 @@ def call_item(uri, name, line):
     span = {"start": {"line": line, "character": 0}, "end": {"line": line, "character": max(1, len(name))}}
     return {"name": name, "kind": 12, "detail": "qa", "uri": uri, "range": span, "selectionRange": span}
 
+# What the actions on a file beside a folder `batch` do: every way a file
+# operation replaces or removes something there is, as one batch. The second
+# action ends in one no check before the batch can refuse: a file below a file.
+def replacements(folder):
+    def at(name):
+        return uri_of(os.path.join(folder, name))
+    over = {"overwrite": True}
+    batch = [
+        {"kind": "rename", "oldUri": at("new.txt"), "newUri": at("target.txt"), "options": over},
+        {"kind": "rename", "oldUri": at("new-folder"), "newUri": at("folder"), "options": over},
+        {"kind": "create", "uri": at("emptied.txt"), "options": over},
+        {"kind": "create", "uri": at("made/deep/fresh.txt")},
+        {"kind": "delete", "uri": at("gone"), "options": {"recursive": True}},
+        {"kind": "delete", "uri": at("gone.txt")},
+        {"kind": "delete", "uri": at("empty")},
+    ]
+    refused = {"kind": "create", "uri": at("target.txt/below.txt")}
+    return [{"title": title, "kind": "refactor", "edit": {"documentChanges": operations}} for title, operations in (
+        ("QA: replace files", batch), ("QA: replace files and fail", batch + [refused]))]
+
 while True:
     message = read()
     if message is None:
@@ -102,6 +122,9 @@ while True:
     elif method == "textDocument/codeAction":
         folder = os.path.dirname(path_of(params["textDocument"]["uri"]))
         created = uri_of(os.path.join(folder, "created.qalsp"))
+        if os.path.isdir(os.path.join(folder, "batch")):
+            send({"jsonrpc": "2.0", "id": message["id"], "result": replacements(os.path.join(folder, "batch"))})
+            continue
         send({"jsonrpc": "2.0", "id": message["id"], "result": [{
             "title": "QA: create and rename files", "kind": "refactor",
             "edit": {"documentChanges": [
