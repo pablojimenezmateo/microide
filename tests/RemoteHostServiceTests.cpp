@@ -2324,6 +2324,40 @@ void TestASaveRightBeforeOrAfterAProjectClosesReachesTheHost() {
   RemoveFakeMaster(target);
 }
 
+void TestAQuitTellsEachSessionWhenTheQuitGivesUp() {
+  FakeSshHost host;
+  const std::filesystem::path host_root = host.home / "src" / "app";
+  WriteFile(host_root / "main.c", "int x;\n");
+  const std::string target = "dev@fake-quit-ends-" + std::to_string(::getpid());
+  WorkspaceShell shell;
+  PointAtFakeHost(shell, host);
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open " + target + ":" + host_root.string()),
+         "the project opens");
+  const std::filesystem::path mirror = WorkspaceShellTestAccess::ProjectRoot(shell);
+  Expect(WaitUntil(
+             [&] {
+               Pump(shell);
+               return std::filesystem::exists(mirror / "main.c");
+             },
+             std::chrono::seconds(30), std::chrono::milliseconds(10)),
+         "its mirror fills");
+  workspace::RemoteHostService& hosts = WorkspaceShellTestAccess::RemoteHosts(shell);
+  using workspace::RemoteHostServiceTestAccess;
+  Expect(RemoteHostServiceTestAccess::WhenEachSessionGivesUp(hosts) ==
+             std::vector<std::optional<std::chrono::steady_clock::time_point>>{std::nullopt},
+         "a session that is not ending has no time to give up at");
+  constexpr auto kBudget = std::chrono::hours(1);
+  RemoteHostServiceTestAccess::SetQuitBudget(hosts, kBudget);
+  const auto before = std::chrono::steady_clock::now();
+  hosts.SettleForQuit();
+  const auto after = std::chrono::steady_clock::now();
+  const auto ends = RemoteHostServiceTestAccess::WhenEachSessionGivesUp(hosts);
+  Expect(ends.size() == 1 && ends.front().has_value() && *ends.front() >= before + kBudget &&
+             *ends.front() <= after + kBudget,
+         "the quit gives the project's session its own deadline: the flush of what is queued ends when the quit does");
+  RemoveFakeMaster(target);
+}
+
 void TestQuittingRightAfterAProjectClosedWaitsForItsTable() {
   FakeSshHost host;
   const std::filesystem::path host_root = host.home / "src" / "app";
@@ -3324,6 +3358,8 @@ void RegisterRemoteHostServiceTests(std::vector<TestCase>& tests) {
           TestOnlyQuittingWaitsForAHeldTableSaveAndOnlyItsBudget);
   AddTest(tests, "RemoteHostService/ASaveRightBeforeOrAfterAProjectClosesReachesTheHost",
           TestASaveRightBeforeOrAfterAProjectClosesReachesTheHost);
+  AddTest(tests, "RemoteHostService/AQuitTellsEachSessionWhenTheQuitGivesUp",
+          TestAQuitTellsEachSessionWhenTheQuitGivesUp);
   AddTest(tests, "RemoteHostService/QuittingRightAfterAProjectClosedWaitsForItsTable",
           TestQuittingRightAfterAProjectClosedWaitsForItsTable);
   AddTest(tests, "RemoteHostService/ClosingAProjectWhoseSshHangsFreesItAtOnce",

@@ -113,6 +113,7 @@ class RemoteHostSession {
   void Connect();
   void Disconnect(std::string reason = {});
   void EndBy(std::chrono::steady_clock::time_point give_up_at);
+  std::optional<std::chrono::steady_clock::time_point> ends_by() const { return give_up_at_; }
   Status status() const;
   const Config& config() const { return config_; }
   const std::shared_ptr<RemoteConnection>& connection() const { return connection_; }
