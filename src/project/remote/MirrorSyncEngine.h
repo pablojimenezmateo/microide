@@ -30,6 +30,7 @@
 #include "project/remote/MirrorLock.h"
 #include "project/remote/MirrorPullSchedule.h"
 #include "project/remote/MirrorPush.h"
+#include "project/remote/MirrorDeleter.h"
 #include "project/remote/MirrorPusher.h"
 #include "project/remote/MirrorReconcile.h"
 #include "project/remote/MirrorStore.h"
@@ -225,7 +226,6 @@ class MirrorSyncEngine {
   void OnRepositoryMoved(Plan& plan);
   bool InBranchEvent() const;
   void Execute(Plan plan, std::function<void()> on_done);
-  bool DeleteTreeNow(const std::string& path);
   void SavePulled();
   [[nodiscard]] bool StillWanted(const MirrorPullSchedule::Item& item) const;
   void LaunchPulls(const MirrorPullSchedule::RunPtr& run);
@@ -236,9 +236,6 @@ class MirrorSyncEngine {
   void EndExternalWork();
   void PullNow(std::vector<MirrorPullSchedule::Item> items, Lane lane);
   void StreamPriorityPull(std::string path, std::function<void()> done);
-  void DeleteNow(const std::vector<std::string>& paths, bool undoable);
-  void RestoreNow(std::vector<RecentlyDeleted::Item> restores);
-  void TrashWhatCannotGoBack(const RecentlyDeleted::Item& item);
   std::filesystem::path IncomingDirectory() const { return store_.meta() / "incoming"; }
   std::filesystem::path NextIncomingFile();
   void ReconcileMissingPulls(const std::vector<std::string>& paths);
@@ -297,6 +294,7 @@ class MirrorSyncEngine {
   HostRemovals removed_on_host_;
   HostUnreadablePaths host_unreadable_;
   PathFailures trash_failures_{"cannot move ", " to the trash: "};
+  MirrorDeleter deleter_;
   PathFailures unkept_versions_{"", ": "};
   bool rescan_owed_ = false;
   std::atomic<std::size_t> host_changes_queued_{0};

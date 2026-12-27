@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace microide::tests::architecture {
 
@@ -18,8 +19,13 @@ void RunMirrorEngineMutexRuleFixtures() {
   Expect(!CheckMirrorEngineHoldsItsMutexOverNoBlockingWork(root).missing_targets.empty(),
          "a tree without the engine must report a missing target");
 
-  const auto pusher = root / "src/project/remote/MirrorPusher.cpp";
-  WriteFile(pusher, "void P::Record() { engine_.put_entry(path, entry); objects_.Put(hash, content); }\n");
+  const std::vector<std::filesystem::path> units = {root / "src/project/remote/MirrorPusher.cpp",
+                                                    root / "src/project/remote/MirrorDeleter.cpp"};
+  const std::string through_the_writer =
+      "void U::Record() { engine_.put_entry(path, entry); engine_.erase_entry(gone); objects_.Put(hash, content); }\n";
+  for (const std::filesystem::path& unit : units) {
+    WriteFile(unit, through_the_writer);
+  }
 
   const std::string door =
       "void E::PutEntry(std::string_view path, Entry entry) {\n"
@@ -59,16 +65,22 @@ void RunMirrorEngineMutexRuleFixtures() {
          "a table write outside the mutex must be flagged");
 
   WriteFile(engine, door);
-  WriteFile(pusher, "void P::Record() { store_.Put(path, entry); }\n");
-  Expect(CheckMirrorEngineHoldsItsMutexOverNoBlockingWork(root).violations.size() == 1,
-         "a unit the engine runs that writes the table itself must be flagged");
-  std::filesystem::remove(pusher);
-  Expect(!CheckMirrorEngineHoldsItsMutexOverNoBlockingWork(root).missing_targets.empty(),
-         "a tree without the unit must report a missing target");
-  WriteFile(pusher, "void P::Record() { engine_.put_entry(path, entry); }\n");
-  Expect(CheckMirrorEngineHoldsItsMutexOverNoBlockingWork(root).violations.empty() &&
-             CheckMirrorEngineHoldsItsMutexOverNoBlockingWork(root).missing_targets.empty(),
-         "a unit that writes through the writer it was handed must pass");
+  for (const std::filesystem::path& unit : units) {
+    const std::string name = unit.filename().string();
+    WriteFile(unit, "void U::Record() { store_.Put(path, entry); }\n");
+    Expect(CheckMirrorEngineHoldsItsMutexOverNoBlockingWork(root).violations.size() == 1,
+           "a unit the engine runs that writes the table itself must be flagged: " + name);
+    WriteFile(unit, "void U::Forget() { store_.Erase(path); }\n");
+    Expect(CheckMirrorEngineHoldsItsMutexOverNoBlockingWork(root).violations.size() == 1,
+           "a unit the engine runs that erases from the table itself must be flagged: " + name);
+    std::filesystem::remove(unit);
+    Expect(!CheckMirrorEngineHoldsItsMutexOverNoBlockingWork(root).missing_targets.empty(),
+           "a tree without the unit must report a missing target: " + name);
+    WriteFile(unit, through_the_writer);
+    Expect(CheckMirrorEngineHoldsItsMutexOverNoBlockingWork(root).violations.empty() &&
+               CheckMirrorEngineHoldsItsMutexOverNoBlockingWork(root).missing_targets.empty(),
+           "a unit that writes through the writer it was handed must pass: " + name);
+  }
 
   WriteFile(engine, "void E::Status() { std::lock_guard lock(mutex_); }\n");
   Expect(!CheckMirrorEngineHoldsItsMutexOverNoBlockingWork(root).missing_targets.empty(),
@@ -211,7 +223,7 @@ void RunWorkerRunNotesUnitsRuleFixtures() {
         "src/project/NoteReminderFiles.cpp", "src/project/NoteReminders.cpp", "src/project/NotesSyncPolicy.cpp",
         "src/project/remote/NotesSyncLink.cpp", "src/project/remote/NotesHubConnection.cpp",
         "src/project/remote/NotesHubRecord.cpp", "src/project/remote/MirrorPusher.cpp",
-        "src/project/remote/RecentlyDeleted.cpp"}) {
+        "src/project/remote/RecentlyDeleted.cpp", "src/project/remote/MirrorDeleter.cpp"}) {
     WriteFile(root / unit, "void F(const P& root, const P& path) { (void)notes::IsNote(path, root); }\n");
   }
   const auto library = root / "src/project/NotesLibrary.cpp";

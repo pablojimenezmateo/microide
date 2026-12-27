@@ -19,7 +19,6 @@
 #include <tuple>
 #include <utility>
 
-#include "platform/Trash.h"
 #include "project/remote/MirrorTrace.h"
 #include "project/remote/RemoteTrace.h"
 #include "project/remote/TreeFiles.h"
@@ -69,6 +68,22 @@ MirrorSyncEngine::MirrorSyncEngine(RemoteWorkspace& workspace, MirrorStore& stor
       pulls_(MirrorPullSchedule::Limits{.batch_files = options_.pull_batch_files,
                                         .batch_bytes = options_.pull_batch_bytes,
                                         .large_file_bytes = options_.large_file_bytes}),
+      deleter_(workspace_, store_,
+               MirrorDeleter::Ledgers{.recently_deleted = recently_deleted_,
+                                      .held_deletes = held_deletes_,
+                                      .removed_on_host = removed_on_host_,
+                                      .trash_failures = trash_failures_},
+               MirrorDeleter::Policy{.trash_pulled_delete = options_.policy.trash_pulled_delete,
+                                     .trash = options_.policy.trash,
+                                     .clock = options_.hold_clock},
+               MirrorDeleter::Engine{
+                   .put_entry = [this](std::string_view path, MirrorStore::Entry entry) { PutEntry(path, std::move(entry)); },
+                   .erase_entry = [this](std::string_view path) { EraseEntry(path); },
+                   .set_error = [this](std::string error) { SetError(std::move(error)); },
+                   .save = [this]() { Save(); },
+                   .list_pending = [this]() { ListPending(); },
+                   .publish_held_deletes = [this]() { PublishHeldDeletes(); },
+                   .materialized = callbacks_.materialized}),
       alive_(std::make_shared<Alive>(this)),
       queue_(util::SerialWorkQueue::StartMode::kEager,
              util::SerialWorkQueue::Hooks{
@@ -488,7 +503,7 @@ bool MirrorSyncEngine::TreeOpNow(const LocalTreeOp& op) {
     return true;
   }
   if (op.kind == LocalTreeOp::Kind::Delete) {
-    return DeleteTreeNow(op.path);
+    return deleter_.DeleteTreeOnHost(op.path);
   }
   Precondition expect = Precondition::Anything();
   if (const MirrorStore::Entry* entry = store_.Find(op.path); entry != nullptr && entry->base.has_value()) {
@@ -878,7 +893,7 @@ void MirrorSyncEngine::ApproveHeldDeletes() {
   PostHostChange([this]() {
     const std::vector<std::string> deletes = held_deletes_.TakeAll();
     PublishHeldDeletes();
-    DeleteNow(deletes, false);
+    deleter_.DeleteHere(deletes, false);
     ListPending();
     Save();
   });
@@ -1426,8 +1441,8 @@ void MirrorSyncEngine::SavePulled() {
 }
 
 void MirrorSyncEngine::Execute(Plan plan, std::function<void()> on_done) {
-  DeleteNow(plan.deletes, true);
-  RestoreNow(std::move(plan.restores));
+  deleter_.DeleteHere(plan.deletes, true);
+  deleter_.Restore(std::move(plan.restores));
   std::vector<std::string> changed_paths;
   for (const auto& [path, target] : plan.links) {
     if (MakeTreeSymlink(store_.tree(), path, target).ok()) {
@@ -1753,219 +1768,6 @@ void MirrorSyncEngine::ApplyFetched(std::optional<std::vector<RemoteWorkspace::F
   Changed();
 }
 
-bool MirrorSyncEngine::DeleteTreeNow(const std::string& path) {
-  using TreeOp = RemoteWorkspace::TreeOp;
-  using Status = RemoteWorkspace::WriteResult::Status;
-  struct Item {
-    std::string path;
-    Precondition expect;
-    RemoteWorkspace::WriteResult result;
-  };
-  struct Batch {
-    std::mutex mutex;
-    std::condition_variable done;
-    std::vector<Item> items;
-    std::size_t outstanding = 0;
-  };
-  auto batch = std::make_shared<Batch>();
-  const auto& entries = store_.entries();
-  const std::string prefix = path + "/";
-  for (auto it = entries.lower_bound(path);
-       it != entries.end() && (it->first == path || it->first.rfind(prefix, 0) == 0); ++it) {
-    const MirrorStore::Entry& entry = it->second;
-    const Precondition expect =
-        entry.base.has_value() ? Precondition::Of(*entry.base)
-        : entry.has_remote && entry.remote.kind == ManifestEntryKind::File ? Precondition::Of(entry.remote.hash)
-                                                                           : Precondition::Anything();
-    batch->items.push_back(Item{.path = it->first, .expect = expect, .result = {}});
-  }
-  batch->outstanding = batch->items.size();
-  for (std::size_t i = 0; i < batch->items.size(); ++i) {
-    workspace_.ApplyTreeOp(TreeOp::Delete, batch->items[i].path, {}, batch->items[i].expect,
-                           [batch, i](RemoteWorkspace::WriteResult result) {
-                             std::lock_guard lock(batch->mutex);
-                             batch->items[i].result = std::move(result);
-                             --batch->outstanding;
-                             batch->done.notify_all();
-                           });
-  }
-  {
-    std::unique_lock lock(batch->mutex);
-    if (!batch->done.wait_for(lock, std::chrono::seconds(120), [&] { return batch->outstanding == 0; })) {
-      return false;
-    }
-  }
-  bool unreachable = false;
-  bool kept = false;
-  std::vector<std::string> removed;
-  std::uint64_t removed_as_of = 0;
-  std::set<std::string> directories;
-  const bool directory = batch->items.empty() || batch->items.size() > 1 || batch->items.front().path != path;
-  {
-    std::lock_guard path_lock(store_.PathLock(path));
-    for (Item& item : batch->items) {
-      if (directory) {
-        for (std::size_t slash = item.path.rfind('/'); slash != std::string::npos && slash > path.size();
-             slash = item.path.rfind('/', slash - 1)) {
-          directories.insert(item.path.substr(0, slash));
-        }
-      }
-      if (item.result.unreachable) {
-        unreachable = true;
-        continue;
-      }
-      const MirrorStore::Entry* held = store_.Find(item.path);
-      if (held == nullptr) {
-        continue;
-      }
-      if (item.result.status == Status::Ok ||
-          (item.result.status == Status::Conflict && !item.result.hash.has_value())) {
-        EraseEntry(item.path);
-        removed.push_back(item.path);
-        removed_as_of = std::max(removed_as_of, item.result.manifest_id);
-      } else if (item.result.status == Status::Conflict) {
-        MirrorStore::Entry entry = *held;
-        entry.conflict = true;
-        entry.push_pending = false;
-        PutEntry(item.path, std::move(entry));
-        kept = true;
-      } else {
-        SetError(item.result.error);
-      }
-    }
-  }
-  const auto note_removed_files = [&]() {
-    for (const std::string& file : removed) {
-      removed_on_host_.Note(file, removed_as_of);
-    }
-  };
-  if (unreachable || !directory) {
-    note_removed_files();
-    return !unreachable;
-  }
-  directories.insert(path);
-  std::vector<std::string> ordered(directories.begin(), directories.end());
-  std::sort(ordered.begin(), ordered.end(),
-            [](const std::string& a, const std::string& b) { return a.size() > b.size(); });
-  for (const std::string& dir : ordered) {
-    const auto result = workspace_.ApplyTreeOpSync(TreeOp::Delete, dir, {}, Precondition::Anything());
-    if (result.unreachable) {
-      note_removed_files();
-      return false;
-    }
-    if (result.status == Status::Error && !kept) {
-      SetError(result.error);
-    }
-    if (dir == path && result.status == Status::Ok) {
-      removed_on_host_.Note(path, std::max(removed_as_of, result.manifest_id));
-      return true;
-    }
-  }
-  note_removed_files();
-  return true;
-}
-
-void MirrorSyncEngine::DeleteNow(const std::vector<std::string>& paths, bool undoable) {
-  if (paths.empty()) {
-    return;
-  }
-  std::vector<std::string> removed;
-  for (const std::string& path : paths) {
-    const bool trash = options_.policy.trash_pulled_delete && options_.policy.trash_pulled_delete(path);
-    std::lock_guard path_lock(store_.PathLock(path));
-    const MirrorStore::Entry* held = store_.Find(path);
-    if (held == nullptr || held->push_pending || held->conflict) {
-      continue;
-    }
-    const Precondition expect = held->base.has_value() ? Precondition::Of(*held->base)
-                                                       : Precondition::Anything();
-    FileOpResult result;
-    if (undoable || trash) {
-      std::filesystem::path aside = recently_deleted_.NextPlace();
-      bool moved = false;
-      result = SetAsideTreeEntry(store_.tree(), path, expect, aside, &moved);
-      if (result.status == FileOpResult::Status::Error) {
-        if (trash) {
-          trash_failures_.Note(path, result.error);
-          continue;
-        }
-        result = DeleteTreeEntry(store_.tree(), path, expect);
-      } else if (result.ok() && moved && trash) {
-        const auto trashed = platform::MovePathToTrashFolder(options_.policy.trash, aside, store_.tree() / path);
-        if (!trashed.ok) {
-          const bool back = RestoreTreeEntry(store_.tree(), path, aside).ok();
-          trash_failures_.Note(
-              path, trashed.error_message + (back ? std::string() : "; it is kept at " + aside.string()));
-          continue;
-        }
-        aside = trashed.resulting_path;
-      }
-      if (result.ok() && moved && undoable) {
-        recently_deleted_.Keep({.path = path,
-                               .aside = std::move(aside),
-                               .entry = *held,
-                               .at = options_.hold_clock(),
-                               .trashed = trash});
-      }
-    } else {
-      result = DeleteTreeEntry(store_.tree(), path, expect);
-    }
-    if (result.ok()) {
-      EraseEntry(path);
-      removed.push_back(path);
-    } else if (result.status == FileOpResult::Status::Conflict) {
-      MirrorStore::Entry entry = *held;
-      entry.has_remote = false;
-      entry.conflict = true;
-      PutEntry(path, std::move(entry));
-    }
-  }
-  if (!removed.empty() && callbacks_.materialized) {
-    callbacks_.materialized(removed);
-  }
-}
-
-void MirrorSyncEngine::RestoreNow(std::vector<RecentlyDeleted::Item> restores) {
-  if (restores.empty()) {
-    return;
-  }
-  std::vector<std::string> restored;
-  for (RecentlyDeleted::Item& item : restores) {
-    std::lock_guard path_lock(store_.PathLock(item.path));
-    const MirrorStore::Entry* const now = store_.Find(item.path);
-    if (now == nullptr && RestoreTreeEntry(store_.tree(), item.path, item.aside).ok()) {
-      if (item.trashed) {
-        platform::ForgetTrashInfo(item.aside);
-      }
-      PutEntry(item.path, std::move(item.entry));
-      held_deletes_.Hold(item.path);
-      restored.push_back(item.path);
-      continue;
-    }
-    if (item.trashed) {
-      continue;
-    }
-    if (now != nullptr && now->has_remote) {
-      item.Erase();
-      continue;
-    }
-    TrashWhatCannotGoBack(item);
-  }
-  PublishHeldDeletes();
-  ListPending();
-  Save();
-  if (!restored.empty() && callbacks_.materialized) {
-    callbacks_.materialized(restored);
-  }
-}
-
-void MirrorSyncEngine::TrashWhatCannotGoBack(const RecentlyDeleted::Item& item) {
-  const platform::TrashOperationResult trashed =
-      platform::MovePathToTrashFolder(options_.policy.trash, item.aside, store_.tree() / item.path);
-  SetError("the host deleted " + item.path + " and it cannot be put back here; " +
-           (trashed.ok ? std::string("it is in the trash") : "it is kept at " + item.aside.string()));
-}
-
 void MirrorSyncEngine::ReconcileMissingPulls(const std::vector<std::string>& paths) {
   Plan plan;
   const std::size_t previously_remote = store_.tally().remote;
@@ -1979,8 +1781,8 @@ void MirrorSyncEngine::ReconcileMissingPulls(const std::vector<std::string>& pat
   HoldMassDelete(plan, previously_remote);
   ListPending();
   Save();
-  DeleteNow(plan.deletes, true);
-  RestoreNow(std::move(plan.restores));
+  deleter_.DeleteHere(plan.deletes, true);
+  deleter_.Restore(std::move(plan.restores));
 }
 
 bool MirrorSyncEngine::RefusesHostPath(std::string_view path) const {

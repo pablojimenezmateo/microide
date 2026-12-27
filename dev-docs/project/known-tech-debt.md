@@ -220,7 +220,7 @@ together with the budget and a socket registered with the cancel, and
 `android_res_cancel` drops the query. Its cost is a second, Android-only resolver
 path that the desktop tests cannot reach.
 
-### TD-2026-12-20-481 — `MirrorSyncEngine.cpp` is 2126 code lines and does three jobs.
+### TD-2026-12-20-481 — `MirrorSyncEngine.cpp` is 1930 code lines and does three jobs.
 
 Notes sync grew the engine from 2131 to 2773 lines. It decides what to do with each
 listed row, executes the pulls, pushes, deletes and tree ops on the host, and owns
@@ -265,13 +265,18 @@ batch to the host, record the answer through `SettlePush`). It reaches the table
 through the engine's writer (`MirrorPusher::Engine`: `put_entry`, `save`, `push_later`
 …), so the engine is still the one writer and its mutex invariant is unchanged.
 
+Done (2026-12-27, fourth step): the deletes are `MirrorDeleter` (`DeleteTreeOnHost`: a
+tree removed here, sent to the host file by file and then its folders; `DeleteHere`: what
+the host removed, set aside or moved to the trash; `Restore`: a held delete's files put
+back). It is handed the ledgers it records in (`RecentlyDeleted`, `HeldDeletes`,
+`HostRemovals`, the trash failures) and the engine's writer (`put_entry`, `erase_entry`),
+and both rules name it: it writes no table entry itself and reads no environment.
+
 What is left is execution and conflict settling: `Execute`, `PullNow`, `ApplyFetched`,
-`DeleteTreeNow`, `DeleteNow`, `TreeOpNow`, `RestoreNow`, `ReconcileMissingPulls`, the
-rename carrying (`CarryToHostRename` … `RenameOnHostFirst`) and `SettleConflicts` /
-`SettleConflict`. Each can leave the way sending did, as a unit that is handed the
-engine's writer; the deletes (`DeleteTreeNow`, `DeleteNow`, `RestoreNow`, about 230
-lines) and the conflict settling (about 190) are the two largest. The engine keeps the
-queue, the pass and the table's one writer
+`TreeOpNow`, `ReconcileMissingPulls`, the rename carrying (`CarryToHostRename` …
+`RenameOnHostFirst`) and `SettleConflicts` / `SettleConflict` (about 190 lines, the
+largest). Each can leave the way sending did, as a unit that is handed the engine's
+writer. The engine keeps the queue, the pass and the table's one writer
 (`CheckMirrorEngineHoldsItsMutexOverNoBlockingWork` stays on the engine).
 
 ### TD-2026-12-23-482 — the exception filters of the breakpoints panel are shared by all adapters.

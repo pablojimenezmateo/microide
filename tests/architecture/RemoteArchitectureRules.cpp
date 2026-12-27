@@ -100,7 +100,8 @@ RuleResult CheckMirrorEngineHoldsItsMutexOverNoBlockingWork(const std::filesyste
         .message = "MirrorSyncEngine.cpp no longer locks mutex_ or no longer writes the table through "
                    "store_.Put / store_.Erase / store_.Adopt; the rule scans nothing"});
   }
-  static constexpr std::array<std::string_view, 1> kUnitsHandedTheWriter = {"src/project/remote/MirrorPusher.cpp"};
+  static constexpr std::array<std::string_view, 2> kUnitsHandedTheWriter = {"src/project/remote/MirrorPusher.cpp",
+                                                                            "src/project/remote/MirrorDeleter.cpp"};
   for (const std::string_view unit : kUnitsHandedTheWriter) {
     const std::filesystem::path unit_path = repo_root / unit;
     if (!RequireRuleTarget(result, unit_path)) {
@@ -114,7 +115,7 @@ RuleResult CheckMirrorEngineHoldsItsMutexOverNoBlockingWork(const std::filesyste
             .line = LineNumberAt(unit_text, at),
             .message = std::string(write) +
                        " in a unit the engine runs: the engine is the table's one writer, so the unit writes "
-                       "through the writer it was handed (put_entry)."});
+                       "through the writer it was handed (put_entry, erase_entry)."});
       }
     }
   }
@@ -330,14 +331,14 @@ RuleResult CheckWorkerRunNotesUnitsReadNoEnvironment(const std::filesystem::path
   RuleResult result;
   result.label = "the notes units that run on workers are handed their folders and read no environment";
   result.hard_fail = true;
-  static constexpr std::array<std::string_view, 13> kWorkerRunUnits = {
+  static constexpr std::array<std::string_view, 14> kWorkerRunUnits = {
       "src/project/NoteChanges.cpp",           "src/project/NoteHistory.cpp",
       "src/project/NoteHistoryGate.cpp",       "src/project/NoteReminderFiles.cpp",
       "src/project/NoteReminders.cpp",         "src/project/NotesLibrary.cpp",
       "src/project/NotesSyncPolicy.cpp",       "src/project/remote/NotesSyncLink.cpp",
       "src/project/remote/NotesHubConnection.cpp", "src/project/remote/NotesHubRecord.cpp",
       "src/project/remote/MirrorSyncEngine.cpp",   "src/project/remote/MirrorPusher.cpp",
-      "src/project/remote/RecentlyDeleted.cpp",
+      "src/project/remote/RecentlyDeleted.cpp",    "src/project/remote/MirrorDeleter.cpp",
   };
   static constexpr std::array<std::string_view, 7> kEnvironmentReads = {
       "getenv(",               "NotesRoot()",          "SystemTrashFolder(", "MovePathToTrash(",
