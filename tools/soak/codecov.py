@@ -31,6 +31,7 @@ import shutil
 import subprocess
 import sys
 import time
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +41,11 @@ from typing import Any
 # build/, and the first report was 0 lines of 0.
 IGNORE = r"(/third_party/|/_deps/|^/usr/)"
 KINDS = ("lines", "functions", "branches")
+# Files of src/ no job can execute, each with why and what covers it instead:
+# a path under src/ per `[exclude."..."]` table, `reason` and `covered_by` both
+# required. Not a way to raise the figure: a file a job does enter is reported
+# under "Exclusions to delete", and counts as any other.
+EXCLUSIONS = Path(__file__).resolve().parent / "code-exclusions.toml"
 
 
 def tool(name: str) -> str | None:
@@ -151,12 +157,57 @@ def summarize(export: dict[str, Any], source_root: str) -> dict[str, Any]:
     return {"totals": totals, "files": files, "areas": dict(areas)}
 
 
+def load_exclusions(path: Path = EXCLUSIONS) -> dict[str, dict[str, str]]:
+    """The written exclusions: {path under src/: {reason, covered_by}}. One
+    without a reason or without what covers it instead is refused -- an
+    exclusion that says neither is a number moved, not a decision."""
+    if not path.is_file():
+        return {}
+    tables = tomllib.loads(path.read_text()).get("exclude", {})
+    for name, table in tables.items():
+        for key in ("reason", "covered_by"):
+            if not str(table.get(key, "")).strip():
+                raise ValueError(f"{path.name}: [exclude.\"{name}\"] has no `{key}`")
+    return {name: {"reason": str(table["reason"]), "covered_by": str(table["covered_by"])}
+            for name, table in tables.items()}
+
+
+def apply_exclusions(summary: dict[str, Any], exclusions: dict[str, dict[str, str]]) -> dict[str, Any]:
+    """`summary` with the excluded files set apart: `excluded` (those no job
+    entered, with their counts and reasons), `reachable` (the totals without
+    them) and `stale_exclusions` (named but entered by a job, or no longer a
+    file of the build: to delete). `totals`, `files` and `areas` stay whole, so
+    the history's figures mean what they always did.
+
+    >>> files = {"a/Run.cpp": {"lines": [5, 10], "functions": [1, 2], "branches": [1, 4]},
+    ...          "a/Cli.cpp": {"lines": [0, 30], "functions": [0, 3], "branches": [0, 6]},
+    ...          "a/Used.cpp": {"lines": [2, 8], "functions": [1, 1], "branches": [0, 0]}}
+    >>> why = {"reason": "exits before the window", "covered_by": "tests/CliTests.cpp"}
+    >>> out = apply_exclusions({"totals": {"lines": [7, 48], "functions": [2, 6], "branches": [1, 10]},
+    ...                         "files": files, "areas": {}},
+    ...                        {"a/Cli.cpp": why, "a/Used.cpp": why, "a/Gone.cpp": why})
+    >>> out["reachable"], sorted(out["excluded"]), out["stale_exclusions"]
+    ({'lines': [7, 18], 'functions': [2, 3], 'branches': [1, 4]}, ['a/Cli.cpp'], ['a/Gone.cpp', 'a/Used.cpp'])
+    >>> out["excluded"]["a/Cli.cpp"]["lines"], out["totals"]["lines"]
+    (30, [7, 48])
+    """
+    files = summary["files"]
+    excluded = {name: {**why, "lines": files[name]["lines"][1]} for name, why in exclusions.items()
+                if name in files and not files[name]["functions"][0] and not files[name]["lines"][0]}
+    reachable = {kind: [summary["totals"][kind][0],
+                        summary["totals"][kind][1] - sum(files[name][kind][1] for name in excluded)]
+                 for kind in KINDS}
+    return {**summary, "excluded": excluded, "reachable": reachable,
+            "stale_exclusions": sorted(name for name in exclusions if name not in excluded)}
+
+
 def percent(pair: list[int]) -> str:
     return f"{100 * pair[0] / pair[1]:5.1f}%" if pair[1] else "    -"
 
 
 def report_markdown(summary: dict[str, Any], sha: str, runs: int) -> str:
     totals, files, areas = summary["totals"], summary["files"], summary["areas"]
+    excluded, reachable = summary.get("excluded", {}), summary.get("reachable", totals)
     lines = ["# Source coverage of the soak", "",
              f"What the soak's jobs executed of `src/` at `{sha[:12]}`, from {runs} run(s) of the coverage build "
              f"(clang source-based; profiles merged across runs and commits). Generated "
@@ -165,16 +216,19 @@ def report_markdown(summary: dict[str, Any], sha: str, runs: int) -> str:
              f"- functions: **{percent(totals['functions']).strip()}** "
              f"({totals['functions'][0]} of {totals['functions'][1]})",
              f"- branches: **{percent(totals['branches']).strip()}** "
-             f"({totals['branches'][0]} of {totals['branches'][1]})", "",
+             f"({totals['branches'][0]} of {totals['branches'][1]})",
+             *([f"- of what a job can reach ({len(excluded)} file(s) excluded by design, below): lines "
+                f"**{percent(reachable['lines']).strip()}**, functions {percent(reachable['functions']).strip()}, "
+                f"branches {percent(reachable['branches']).strip()}"] if excluded else []), "",
              "A line no job executes is code the soak cannot find a defect in. Each row below is a place to "
              "aim a profile, an action or a fixture at -- or an exclusion to write down with what covers it "
-             "instead (`tools/soak/surface-extra.toml`).", "",
+             "instead (`tools/soak/code-exclusions.toml`).", "",
              "## By area", "", "| area | lines | functions | branches | lines not executed |", "|---|---|---|---|---|"]
     for name, counts in sorted(areas.items(), key=lambda item: item[1]["lines"][0] - item[1]["lines"][1]):
         lines.append(f"| {name} | {percent(counts['lines'])} | {percent(counts['functions'])} | "
                      f"{percent(counts['branches'])} | {counts['lines'][1] - counts['lines'][0]} |")
     dark = sorted((name for name, counts in files.items()
-                   if counts["functions"][1] and not counts["functions"][0]),
+                   if counts["functions"][1] and not counts["functions"][0] and name not in excluded),
                   key=lambda name: -files[name]["lines"][1])
     lines += ["", f"## Files no job ever entered ({len(dark)})", "",
               "Not one function of these was called (headers of only inline code included).", ""]
@@ -190,6 +244,20 @@ def report_markdown(summary: dict[str, Any], sha: str, runs: int) -> str:
               for missing, name in partial[:60]]
     lines += ["", "For the functions of a file that were never called:", "", "```bash",
               "tools/soak/soak.py coverage --functions src/<path>", "```", ""]
+    if excluded:
+        lines += [f"## Excluded by design ({len(excluded)} file(s), "
+                  f"{sum(entry['lines'] for entry in excluded.values())} lines)", "",
+                  "No job can execute these (`tools/soak/code-exclusions.toml`): why, and what covers them instead.",
+                  "", "| file | lines | why no job reaches it | covered by |", "|---|---|---|---|"]
+        lines += [f"| `{name}` | {entry['lines']} | {entry['reason']} | {entry['covered_by']} |"
+                  for name, entry in sorted(excluded.items())]
+        lines.append("")
+    stale = summary.get("stale_exclusions", [])
+    if stale:
+        lines += [f"## Exclusions to delete ({len(stale)})", "",
+                  "Named in `tools/soak/code-exclusions.toml`, and a job executes them or the build no longer "
+                  "has them: the exclusion is wrong now.", ""]
+        lines += [f"- `{name}`" for name in stale] + [""]
     return "\n".join(lines)
 
 
@@ -284,10 +352,12 @@ def write_report(out: Path, binary: Path, objects: list[Path], profdata: Path, s
     summary = summarize(export(binary, objects, profdata), str(source_root.resolve()) + "/")
     if not summary["files"]:
         raise RuntimeError(f"no file of the report is under {source_root}: the binary was built elsewhere")
+    summary = apply_exclusions(summary, load_exclusions())
     out.mkdir(parents=True, exist_ok=True)
     record = {"t": time.time(), "sha": sha, "runs": runs, **summary}
     markdown = report_markdown(summary, sha, runs)
-    line = {"t": round(record["t"]), "sha": sha, "runs": runs, **summary["totals"]}
+    line = {"t": round(record["t"]), "sha": sha, "runs": runs, **summary["totals"],
+            "reachable_lines": summary["reachable"]["lines"]}
     if since and since != sha:
         per_file = changed_since(binary, objects, profdata, source_root, since, sha)
         record["changed"] = {"base": since, "files": per_file}
