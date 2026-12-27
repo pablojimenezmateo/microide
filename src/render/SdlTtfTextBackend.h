@@ -10,6 +10,7 @@
 #include <SDL3_ttf/SDL_ttf.h>
 
 #include <array>
+#include <compare>
 #include <cstdint>
 #include <filesystem>
 #include <list>
@@ -22,6 +23,14 @@
 #include <vector>
 
 namespace microide::render {
+
+struct FontFace {
+  std::filesystem::path file;
+  int index = 0;
+
+  bool empty() const { return file.empty(); }
+  auto operator<=>(const FontFace&) const = default;
+};
 
 class SdlTtfTextBackend final : public TextRendererBackend {
  public:
@@ -36,7 +45,7 @@ class SdlTtfTextBackend final : public TextRendererBackend {
   bool SetFontFamily(std::string_view family) override;
   bool SetFontStyle(util::FontStyle style) override;
   std::vector<std::string> FixedWidthFontFamilies() const override;
-  static std::filesystem::path StyledFaceFile(const std::filesystem::path& regular, util::FontStyle style);
+  static FontFace StyledFace(const FontFace& regular, util::FontStyle style);
   static std::string FontDisplayNameFromStemForTesting(std::string_view stem);
   static std::filesystem::path FaceCoveringCodepointForTesting(char32_t codepoint);
   float CharWidth() const override { return char_width_; }
@@ -77,29 +86,28 @@ class SdlTtfTextBackend final : public TextRendererBackend {
     int count_ink_height = 0;
   };
   struct MetricsKey {
-    std::string font_path;
+    FontFace face;
     float point_size = 0.0f;
     int hdpi = 0;
     int vdpi = 0;
     int synthetic_style = 0;
 
     bool operator<(const MetricsKey& other) const {
-      return std::tie(font_path, point_size, hdpi, vdpi, synthetic_style) <
-             std::tie(other.font_path, other.point_size, other.hdpi, other.vdpi, other.synthetic_style);
+      return std::tie(face, point_size, hdpi, vdpi, synthetic_style) <
+             std::tie(other.face, other.point_size, other.hdpi, other.vdpi, other.synthetic_style);
     }
   };
   static PixelMetrics MeasurePixelMetrics(TTF_Font* font, const MetricsKey& key);
   void RefreshMetrics();
   void ClearGlyphAtlases();
-  bool OpenPrimaryFont(const std::filesystem::path& path);
-  static std::filesystem::path ResolveFamilyToFile(std::string_view family);
-  static std::filesystem::path LocateFontFile();
+  bool OpenPrimaryFont(const FontFace& face);
+  static FontFace ResolveFamily(std::string_view family);
+  static FontFace LocateDefaultFace();
   static std::vector<std::filesystem::path> FontSearchRoots();
   enum class FaceOpen : std::uint8_t { Unchanged, Changed, Failed };
   FaceOpen OpenFaceForStyle();
-  FaceOpen UseRegularFace(const std::filesystem::path& regular);
-  static std::vector<std::filesystem::path> LocateFallbackFontFiles(
-      const std::filesystem::path& primary_font);
+  FaceOpen UseRegularFace(const FontFace& regular);
+  static std::vector<FontFace> LocateFallbackFaces(const FontFace& primary);
   void CloseFonts();
   void CloseFallbackFonts();
   void LoadFallbackFonts();
@@ -127,8 +135,8 @@ class SdlTtfTextBackend final : public TextRendererBackend {
   mutable std::vector<TTF_Font*> fallback_fonts_;
   mutable bool fallback_fonts_loaded_ = false;
   mutable std::vector<std::uint64_t> checked_codepoints_;
-  std::filesystem::path font_path_;
-  std::filesystem::path regular_font_path_;
+  FontFace face_;
+  FontFace regular_face_;
   util::FontStyle font_style_ = util::FontStyle::Regular;
   int synthetic_style_ = 0;
   std::string requested_font_family_;

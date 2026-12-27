@@ -1510,17 +1510,17 @@ void TestSdlTtfStyledFacesResolveToTheFamilysFilesOrSynthesize() {
   using microide::util::FontStyle;
   using microide::render::SdlTtfTextBackend;
   TemporaryDirectory temp_dir;
-  const std::filesystem::path regular = temp_dir.path() / "Fam-Regular.ttf";
-  WriteFile(regular, "");
+  const microide::render::FontFace regular{.file = temp_dir.path() / "Fam-Regular.ttf"};
+  WriteFile(regular.file, "");
   WriteFile(temp_dir.path() / "Fam-Bold.ttf", "");
   WriteFile(temp_dir.path() / "Fam-Oblique.ttf", "");
-  Expect(SdlTtfTextBackend::StyledFaceFile(regular, util::FontStyle::Bold) == temp_dir.path() / "Fam-Bold.ttf",
+  Expect(SdlTtfTextBackend::StyledFace(regular, util::FontStyle::Bold).file == temp_dir.path() / "Fam-Bold.ttf",
          "-Regular's bold sibling is -Bold");
-  Expect(SdlTtfTextBackend::StyledFaceFile(regular, util::FontStyle::Italic) == temp_dir.path() / "Fam-Oblique.ttf",
+  Expect(SdlTtfTextBackend::StyledFace(regular, util::FontStyle::Italic).file == temp_dir.path() / "Fam-Oblique.ttf",
          "an -Oblique sibling is the italic");
-  Expect(SdlTtfTextBackend::StyledFaceFile(regular, util::FontStyle::BoldItalic).empty(),
+  Expect(SdlTtfTextBackend::StyledFace(regular, util::FontStyle::BoldItalic).empty(),
          "no bold italic file: synthesized");
-  Expect(SdlTtfTextBackend::StyledFaceFile(regular, util::FontStyle::Regular).empty(), "regular is the file itself");
+  Expect(SdlTtfTextBackend::StyledFace(regular, util::FontStyle::Regular).empty(), "regular is the file itself");
 
   EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(320, 60);
@@ -1547,6 +1547,24 @@ void TestSdlTtfStyledFacesResolveToTheFamilysFilesOrSynthesize() {
   Expect(regular_ink > 0 && bold_ink > regular_ink + regular_ink / 20,
          "the bold face draws heavier: regular " + std::to_string(regular_ink) + ", bold " +
              std::to_string(bold_ink));
+}
+
+void TestSdlTtfAFamilyInsideAFontCollectionOpensItsOwnFace() {
+#if MICROIDE_HAS_SDL3_TTF
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(64, 32);
+  auto backend = microide::render::SdlTtfTextBackend::Create(canvas.renderer());
+  Expect(backend != nullptr, "the real SDL_ttf backend builds");
+  if (!std::filesystem::exists("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc")) {
+    std::fprintf(stderr, "skipped: this machine has no Noto Sans CJK collection\n");
+    return;
+  }
+  Expect(backend->SetFontFamily("Noto Sans CJK JP"), "the first family of the collection opens");
+  const float proportional = backend->CharWidth();
+  Expect(backend->SetFontFamily("Noto Sans Mono CJK JP"), "another family of the same file is another face");
+  Expect(backend->CharWidth() < proportional,
+         "with its own cell: " + std::to_string(backend->CharWidth()) + " of " + std::to_string(proportional));
+#endif
 }
 
 void TestSdlTtfSetFontFamilyResilientToUnresolved() {
@@ -4547,6 +4565,8 @@ void RegisterTextRendererTests(std::vector<TestCase>& tests) {
   AddTest(tests,
           "TextRenderer SDL_ttf SetFontPointSize resizes glyph metrics",
           TestSdlTtfSetFontPointSizeResizesGlyphMetrics);
+  AddTest(tests, "TextRenderer SDL_ttf a family inside a font collection opens its own face",
+          TestSdlTtfAFamilyInsideAFontCollectionOpensItsOwnFace);
   AddTest(tests,
           "TextRenderer SDL_ttf SetFontFamily resilient to unresolved family",
           TestSdlTtfSetFontFamilyResilientToUnresolved);
