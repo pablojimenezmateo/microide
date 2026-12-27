@@ -59,7 +59,7 @@ std::optional<std::string> MergeNoteTexts(const std::string& base, const std::st
     }
     hunk.choice = compare::MergeChoice::BothIncomingFirst;
   }
-  return compare::MergeResultText(model);
+  return compare::MergeResultText(model, util::LineEndingSeparator(util::DetectLineEnding(local)));
 }
 
 Settlement SettleReminderConflict(const remote::MirrorSyncEngine::ConflictSides& sides) {
