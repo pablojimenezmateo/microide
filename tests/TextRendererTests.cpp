@@ -517,6 +517,34 @@ void TestAsciiGlyphAtlasMatchesPerColorRendering() {
   TTF_CloseFont(font);
 }
 
+void TestInsertingAKeyTheFullCacheAlreadyHoldsReplacesItsEntry() {
+  microide::render::StringTextureCache cache;
+  const SDL_Color white{0xff, 0xff, 0xff, 0xff};
+  const auto key = [](std::size_t index) { return "k" + std::to_string(index); };
+  for (std::size_t index = 0; index < microide::render::StringTextureCache::kMaxEntries; ++index) {
+    (void)cache.Insert(key(index), white, nullptr, 1, 1);
+  }
+  Expect(cache.size() == microide::render::StringTextureCache::kMaxEntries, "the cache is full");
+
+  const microide::render::StringTextureCache::Entry* replaced = cache.Insert(key(100), white, nullptr, 7, 1);
+  Expect(replaced != nullptr && replaced->width == 7,
+         "inserting a key the cache holds answers with the new entry, not the one it replaced");
+  Expect(cache.size() == microide::render::StringTextureCache::kMaxEntries,
+         "and no other entry leaves to make room for a key that was already there (" +
+             std::to_string(cache.size()) + " entries)");
+  Expect(cache.Find(key(0), white) != nullptr, "the oldest entry is still held");
+  const microide::render::StringTextureCache::Entry* found = cache.Find(key(100), white);
+  Expect(found != nullptr && found->width == 7, "and the key finds its new entry");
+
+  for (std::size_t index = 0; index < microide::render::StringTextureCache::kMaxEntries; ++index) {
+    (void)cache.Insert("n" + std::to_string(index), white, nullptr, 1, 1);
+  }
+  Expect(cache.size() == microide::render::StringTextureCache::kMaxEntries,
+         "the eviction order still walks every entry once after the replacement");
+  Expect(cache.Find(key(100), white) == nullptr && cache.Find(key(0), white) == nullptr,
+         "and the entries older than a cache's worth of inserts are gone");
+}
+
 void TestAGlyphNoFallbackHasIsFoundWithFontconfig() {
   EnsureDummySdlVideoInitialized();
   if (microide::render::SdlTtfTextBackend::FaceCoveringCodepointForTesting(0x274C).empty()) {
@@ -3954,6 +3982,8 @@ void RegisterTextRendererTests(std::vector<TestCase>& tests) {
           "TextRenderer SDL_ttf repeated glyphs measure by char width",
           TestSdlTtfAsciiRepeatedGlyphsMeasureByCharWidth);
   AddTest(tests, "TextRenderer/ALineOfFactsDropsWholeFactsFromItsEnd", TestALineOfFactsDropsWholeFactsFromItsEnd);
+  AddTest(tests, "TextRenderer/InsertingAKeyTheFullCacheAlreadyHoldsReplacesItsEntry",
+          TestInsertingAKeyTheFullCacheAlreadyHoldsReplacesItsEntry);
   AddTest(tests, "TextRenderer/APathTooLongIsShortenedInTheMiddle", TestAPathTooLongIsShortenedInTheMiddle);
   AddTest(tests,
           "TextRenderer SDL_ttf texture cache LRU protects a repeatedly drawn string",

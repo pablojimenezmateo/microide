@@ -76,6 +76,7 @@ class StringTextureCache {
   using Map = std::unordered_map<Key, Node, KeyHash, KeyEqual>;
 
   static std::size_t EntryByteCost(int width, int height);
+  Map::iterator InsertNewKey(std::string_view text, SDL_Color color, const Entry& entry, std::size_t entry_bytes);
   Map::iterator EvictOldest();
   void LruUnlink(Node& node);
   void LruPushBack(Node& node);
