@@ -12,6 +12,7 @@
 #include <thread>
 #include <variant>
 
+#include "project/remote/ReconnectPace.h"
 #include "project/remote/RemoteConnection.h"
 #include "project/remote/RemoteProtocol.h"
 #include "util/PosixFd.h"
@@ -138,6 +139,7 @@ class RemoteStreamLink {
   };
 
   void Run();
+  [[nodiscard]] bool WaitsBeforeReconnecting(const std::string& lost);
   void ConnectUntilSettled(std::optional<std::string> lost);
   std::shared_ptr<StreamCancel> BeginAttempt();
   void EndAttempt();
@@ -149,6 +151,7 @@ class RemoteStreamLink {
   void Post(Wake wake, std::string_view reason = {});
 
   Config config_;
+  ReconnectPace pace_{config_.min_backoff, config_.max_backoff};
   Listener listener_;
   std::shared_ptr<RemoteConnection> connection_ = std::make_shared<RemoteConnection>();
   std::shared_ptr<LinkSignal> signal_ = std::make_shared<LinkSignal>();

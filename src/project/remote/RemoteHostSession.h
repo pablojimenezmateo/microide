@@ -17,6 +17,7 @@
 #include "project/remote/LinkHeartbeat.h"
 #include "project/remote/RemoteProtocol.h"
 #include "project/remote/RemoteConnection.h"
+#include "project/remote/ReconnectPace.h"
 #include "project/remote/RemoteServerClient.h"
 
 namespace microide::project::remote {
@@ -169,6 +170,7 @@ class RemoteHostSession {
   void RetryUntilReady(std::chrono::milliseconds delay);
 
   Config config_;
+  ReconnectPace pace_{config_.min_backoff, config_.max_backoff};
   Listener listener_;
   std::atomic_bool update_installed_{false};
   std::string host_architecture_;

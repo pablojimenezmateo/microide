@@ -239,6 +239,12 @@ void RemoteStreamLink::Run() {
             lost = std::move(reason);
           }
           attached_ = {};
+          if (wake == Wake::Connect) {
+            pace_.Restart();
+          }
+          if (lost.has_value() && WaitsBeforeReconnecting(*lost)) {
+            break;
+          }
           ConnectUntilSettled(std::move(lost));
         }
         break;
@@ -246,6 +252,15 @@ void RemoteStreamLink::Run() {
         break;
     }
   }
+}
+
+bool RemoteStreamLink::WaitsBeforeReconnecting(const std::string& lost) {
+  const std::chrono::milliseconds pause = pace_.PauseAfterLoss(ReconnectPace::Clock::now());
+  if (pause.count() == 0) {
+    return false;
+  }
+  Report(State::Offline, lost, pause);
+  return Interrupted(pause);
 }
 
 void RemoteStreamLink::ConnectUntilSettled(std::optional<std::string> lost) {
@@ -256,6 +271,7 @@ void RemoteStreamLink::ConnectUntilSettled(std::optional<std::string> lost) {
     const std::optional<Status> failed = Attempt(cancel);
     EndAttempt();
     if (!failed.has_value()) {
+      pace_.LinkUp(ReconnectPace::Clock::now());
       Report(State::Ready);
       return;
     }

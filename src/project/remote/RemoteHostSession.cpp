@@ -755,6 +755,7 @@ bool RemoteHostSession::Attempt(bool reconnecting) {
   }
   connection_->Replace(std::move(client));
   ReapplyForwards();
+  pace_.LinkUp(ReconnectPace::Clock::now());
   Report(State::Ready, "connected to " + config_.target.Display());
   return true;
 }
@@ -874,7 +875,10 @@ void RemoteHostSession::ReconnectUntilReady() {
     reason = std::exchange(link_loss_reason_, std::string());
   }
   Report(State::Reconnecting, "reconnecting to " + config_.target.Display(), std::move(reason));
-  if (!Attempt(true)) {
+  const std::chrono::milliseconds pause = pace_.PauseAfterLoss(ReconnectPace::Clock::now());
+  if (pause.count() > 0) {
+    RetryUntilReady(pause);
+  } else if (!Attempt(true)) {
     RetryUntilReady(config_.min_backoff);
   }
 }
@@ -914,6 +918,7 @@ void RemoteHostSession::Run() {
         }
         if (state == State::Ready) {
           if (!LinkAlive()) {
+            pace_.Restart();
             ReconnectUntilReady();
           }
           break;
