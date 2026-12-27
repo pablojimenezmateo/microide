@@ -1294,9 +1294,10 @@ SyntaxState HighlightLineInto(std::string_view line,
     tokens->clear();
     return end_state;
   }
-  if (line.empty() || line.size() > kMaxHighlightLineBytes) {
+  const bool resume = state.definition_id == definition_id && state.region_depth > 0;
+  if (line.size() > kMaxHighlightLineBytes || (line.empty() && !resume)) {
     tokens->clear();
-    if (state.definition_id == definition_id && state.region_depth > 0) {
+    if (resume) {
       end_state = state;
     }
     return end_state;
@@ -1307,7 +1308,6 @@ SyntaxState HighlightLineInto(std::string_view line,
   }
   tokens->assign(line.size(), SyntaxTokenKind::Plain);
 
-  const bool resume = state.definition_id == definition_id && state.region_depth > 0;
   HighlightLineScoped(registry, definition_id, resume ? state.region_stack : nullptr,
                       resume ? state.region_depth : 0, line, *tokens, &end_state,
                       true);
@@ -1328,15 +1328,15 @@ SyntaxState AdvanceState(std::string_view line,
   if (definition_id == kPlainTextDefinitionId) {
     return end_state;
   }
-  if (line.empty() || line.size() > kMaxHighlightLineBytes) {
-    if (state.definition_id == definition_id && state.region_depth > 0) {
+  const bool resume = state.definition_id == definition_id && state.region_depth > 0;
+  if (line.size() > kMaxHighlightLineBytes || (line.empty() && !resume)) {
+    if (resume) {
       end_state = state;
     }
     return end_state;
   }
 
   std::vector<SyntaxTokenKind> no_tokens;
-  const bool resume = state.definition_id == definition_id && state.region_depth > 0;
   HighlightLineScoped(registry, definition_id, resume ? state.region_stack : nullptr,
                       resume ? state.region_depth : 0, line, no_tokens, &end_state,
                       false);
