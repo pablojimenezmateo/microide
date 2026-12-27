@@ -302,6 +302,83 @@ def flow_server_processes(app: q.App) -> None:
     step(app, "the host's programs")
 
 
+def flow_server_terminal_editor(app: q.App) -> None:
+    """`$EDITOR FILE` in a host terminal, as `git commit` runs it: the attached editor
+    is asked, and what it answers is written; unchanged, new and unwritable files, a
+    terminal left while the edit waits, and a file the editor cannot take, which the
+    host's own editor opens."""
+    assert app.project is not None
+    with HostServer(app) as host:
+        tools = host.home / "bin"
+        tools.mkdir()
+        own = tools / "sensible-editor"
+        own.write_text('#!/bin/sh\necho "$@" >> "$HOME/own-editor.txt"\n')
+        own.chmod(0o755)
+        host.env["PATH"] = f"{tools}:{host.env['PATH']}"
+        work = host.home / "work"
+        work.mkdir()
+        with host.editor(root=str(app.project)) as client:
+            handle = client.result("term/open", {"root": str(app.project), "cwd": str(work), "rows": 24, "columns": 80,
+                                                 "shell": ["sh"]})["handle"]
+            tokens = iter(range(1, 100))
+            typed = iter(range(1, 100))
+
+            def edit(arguments: str, answer: dict[str, str] | None, code: int) -> None:
+                """Runs $EDITOR and answers it (None: it never asks); waits for its exit code."""
+                number = next(typed)
+                _type(client, handle, number, f'"$EDITOR" {arguments}; echo do\'\'ne{number}=$?\n'.encode())
+                if answer is not None:
+                    token = next(tokens)
+                    app.wait_until(lambda: client.result("term/edit-done", {"token": token, **answer})["delivered"], 8.0,
+                                   f"$EDITOR {arguments} to ask the attached editor")
+                app.wait_until(lambda: f"done{number}={code}".encode() in _terminal_text(client), 8.0,
+                               f"$EDITOR {arguments} to end with {code}")
+
+            (work / "message").write_text("subject\n")
+            inode = (work / "message").stat().st_ino
+            edit("+3 message", {"text": "a longer subject\n"}, 0)
+            app.expect((work / "message").read_text() == "a longer subject\n" and (work / "message").stat().st_ino == inode,
+                       "the answer is written into the same file")
+            app.expect(str(work / "message").encode() in _terminal_text(client), "the editor was told which file")
+            edit("--wait message", {"text": ""}, 0)
+            app.expect((work / "message").read_text() == "", "an emptied file is emptied")
+            edit("-w -- -new.txt", {"text": "new\n"}, 0)
+            app.expect((work / "-new.txt").read_text() == "new\n", "a file that was not there is made")
+            edit("untouched.txt", {"text": ""}, 0)
+            edit("untouched.txt", {}, 0)
+            app.expect(not (work / "untouched.txt").exists(), "one left empty is not")
+            (work / "fixed").write_text("fixed\n")
+            (work / "fixed").chmod(0o444)
+            edit("fixed", {"text": "changed\n"}, 1)
+            app.expect((work / "fixed").read_text() == "fixed\n" and b"cannot write" in _terminal_text(client),
+                       "a file it may not write is left, and said so")
+            (work / "latin").write_bytes(b"caf\xe9\n")
+            (work / "large").write_bytes(b"x" * (1024 * 1024 + 1))
+            for arguments in ("latin", "large", "-R message", "message fixed", "."):
+                edit(arguments, None, 0)
+            asked = (host.home / "own-editor.txt").read_text().splitlines()
+            app.expect(asked == ["latin", "large", "-R message", "message fixed", "."],
+                       "what the editor cannot take goes to the host's own", f"{asked}")
+
+            alone = {**host.env, "MICROIDE_TERMINAL_HANDLE": "99"}
+            helper = host.sockets / "microide-edit"
+            app.expect(subprocess.run([helper, "gone.txt"], env=alone, cwd=work).returncode == 0
+                       and (host.home / "own-editor.txt").read_text().endswith("gone.txt\n"),
+                       "with no editor in the terminal the host's own is used")
+            bare = subprocess.run([helper, "gone.txt"], env={**alone, "PATH": "/nonexistent", "EDITOR": str(helper)}, cwd=work,
+                                  capture_output=True, text=True)
+            app.expect(bare.returncode == 127 and "it has no editor of its own" in bare.stderr, "and with none it says so",
+                       bare.stderr)
+            waiting = subprocess.Popen([helper, "message"], env={**host.env, "MICROIDE_TERMINAL_HANDLE": str(handle)}, cwd=work,
+                                       stderr=subprocess.PIPE, text=True)
+            app.wait_until(lambda: _terminal_text(client).count(str(work / "message").encode()) >= 3, 8.0, "a last edit to ask")
+            client.notify("term/detach", {"handle": handle, "end_if_last": False})
+            said = waiting.communicate(timeout=COMMAND_SECONDS)[1]
+            app.expect(waiting.returncode == 1 and "the editor that had it open left the terminal" in said,
+                       "an edit ends when its editor leaves the terminal", said)
+    step(app, "the terminal's editor")
+
+
 def flow_server_notes_link(app: q.App) -> None:
     """A link limited to the notes (`attach --scope background`): it reads and writes
     the host's notes and nothing else -- no project, no terminal, no program, and not
@@ -438,6 +515,7 @@ FLOWS: dict[str, Callable[[q.App], None]] = {
     "server-drops-broken-peers": flow_server_drops_broken_peers,
     "server-phone": flow_server_phone,
     "server-processes": flow_server_processes,
+    "server-terminal-editor": flow_server_terminal_editor,
     "server-notes-link": flow_server_notes_link,
     "server-command-line": flow_server_command_line,
     "server-hangs": flow_server_hangs,
