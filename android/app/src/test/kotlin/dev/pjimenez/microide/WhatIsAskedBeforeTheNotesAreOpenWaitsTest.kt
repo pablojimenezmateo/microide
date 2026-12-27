@@ -1,13 +1,19 @@
 package dev.pjimenez.microide
 
+import androidx.compose.runtime.snapshots.Snapshot
+import dev.pjimenez.microide.ui.AppState
 import dev.pjimenez.microide.ui.Loaded
 import dev.pjimenez.microide.ui.OnceOpen
+import dev.pjimenez.microide.ui.Screen
+import dev.pjimenez.microide.ui.Shared
 import java.io.IOException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WhatIsAskedBeforeTheNotesAreOpenWaitsTest {
@@ -36,5 +42,41 @@ class WhatIsAskedBeforeTheNotesAreOpenWaitsTest {
     fun aQuestionThatFailsSaysWhy() = runBlocking {
         notes.end(Loaded.Ready("notes"))
         assertEquals(Loaded.Failed("gone"), notes.ask<Unit> { throw IOException("gone") })
+    }
+
+    @Test
+    fun aShareThatWasAddedOpensItsNoteOnlyWhereItsPageStillIs() {
+        val shown = AppState()
+        shown.open(Screen.Notes(""))
+        shown.share(Shared("a line", emptyList()))
+        shown.sharedInto("n.md")
+        assertEquals(Screen.Note("n.md"), shown.screen)
+        assertNull(shown.shared)
+
+        val left = AppState()
+        left.share(Shared("a line", emptyList()))
+        left.back()
+        left.sharedInto("n.md")
+        assertEquals("the page that was left stays left", Screen.Hosts, left.screen)
+        assertNull(left.shared)
+    }
+
+    @Test
+    fun aSecondShareIsShownInPlaceOfTheOneThatWaits() {
+        val state = AppState()
+        state.share(Shared("first", emptyList()))
+        val read = ArrayList<Any>()
+        Snapshot.observe(readObserver = { read.add(it) }) { state.shared }
+        val written = ArrayList<Any>()
+        Snapshot.sendApplyNotifications()
+        val watching = Snapshot.registerApplyObserver { changed, _ -> written.addAll(changed) }
+        try {
+            state.share(Shared("second", emptyList()))
+            Snapshot.sendApplyNotifications()
+        } finally {
+            watching.dispose()
+        }
+        assertTrue("the page that shows the share is told of the next one", read.any { it in written })
+        assertEquals("second", state.shared?.text)
     }
 }

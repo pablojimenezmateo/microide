@@ -18,6 +18,7 @@ import dev.pjimenez.microide.bridge.Bridge
 import dev.pjimenez.microide.ui.AppState
 import dev.pjimenez.microide.ui.NoteEditorScreen
 import dev.pjimenez.microide.ui.Screen
+import dev.pjimenez.microide.ui.Shared
 import dev.pjimenez.microide.ui.UnsavedText
 import dev.pjimenez.microide.ui.picturesFolder
 import dev.pjimenez.microide.ui.theme.MicroideTheme
@@ -138,5 +139,19 @@ class NotesPlaceOnTheDeviceTest {
         await("the pages of the old name are left") { state.screen == Screen.Notes("") }
         assertTrue("the note has its new name", File(note.parentFile, "renamed.md").exists())
         assertEquals("the lists read the notes again after both changes", 3, state.notes.revision.second)
+    }
+
+    @Test
+    fun aSharedTextIsAddedOnceAndTheScreenLeftMeanwhileStaysLeft() {
+        openTheNotes()
+        onMain {
+            state.share(Shared("shared", emptyList()))
+            state.addShared(context, "n.md")
+            state.addShared(context, "n.md")
+            state.back()
+        }
+        await("the share is taken") { state.shared == null }
+        assertEquals("first\n\nshared\n", note.readText())
+        assertEquals("the page of the note is not opened over another", Screen.Hosts, state.screen)
     }
 }

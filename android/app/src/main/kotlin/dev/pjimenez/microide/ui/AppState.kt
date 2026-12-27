@@ -1,5 +1,6 @@
 package dev.pjimenez.microide.ui
 
+import android.content.Context
 import android.os.Bundle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -9,6 +10,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.pjimenez.microide.bridge.TerminalNative
 import dev.pjimenez.microide.ui.terminal.RetainedTerminal
+import kotlinx.coroutines.launch
 
 enum class Ending { No, Asked, Refused }
 
@@ -29,7 +31,11 @@ class AppState(private val saved: SavedStateHandle = SavedStateHandle()) : ViewM
         saved.setSavedStateProvider(UNSAVED_NOTES) { notes.editors.unsaved().toBundle() }
     }
 
-    var shared: Shared? = null
+    var shared by mutableStateOf<Shared?>(null)
+        private set
+    var isAddingShared by mutableStateOf(false)
+        private set
+    var sharedProblem by mutableStateOf<String?>(null)
         private set
 
     val awaitsShared: Boolean get() = shared == null && Screen.ShareTo in stack
@@ -45,12 +51,28 @@ class AppState(private val saved: SavedStateHandle = SavedStateHandle()) : ViewM
 
     fun share(incoming: Shared) {
         shared = incoming
+        sharedProblem = null
         moveTo(stack.filter { it != Screen.ShareTo } + Screen.ShareTo)
     }
 
     fun sharedInto(note: String) {
         shared = null
-        replace(Screen.Note(note))
+        moveTo(stack.map { if (it == Screen.ShareTo) Screen.Note(note) else it })
+    }
+
+    fun addShared(context: Context, note: String) {
+        val adding = shared ?: return
+        if (isAddingShared) {
+            return
+        }
+        isAddingShared = true
+        viewModelScope.launch {
+            sharedProblem = notes.change { it.addShared(context, note, adding) }
+            isAddingShared = false
+            if (sharedProblem == null && shared === adding) {
+                sharedInto(note)
+            }
+        }
     }
 
     fun leave(path: String) = moveTo(stack.filterNot { it.isWithinNotes(path) })

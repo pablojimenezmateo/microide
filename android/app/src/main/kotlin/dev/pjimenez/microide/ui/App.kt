@@ -163,7 +163,7 @@ fun App(state: AppState, bridge: Bridge, keys: KeyRing, device: String, unlock: 
                     onNote = { state.open(Screen.Note(it)) },
                 )
                 Screen.NotesSync -> NotesSyncScreen(state.notes, state.notes::relink)
-                Screen.ShareTo -> ShareToScreen(state.notes, state.shared, onDone = { state.sharedInto(it) })
+                Screen.ShareTo -> ShareToScreen(state)
                 Screen.DeletedNotes -> DeletedNotesScreen(state.notes)
                 is Screen.Note -> NoteScreen(state.notes, current.path)
                 is Screen.NoteEditor -> {
