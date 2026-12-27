@@ -11,6 +11,6 @@
 reason = "`microide control-man` prints the control channel's man page and exits in main(), before a window or a control channel exists: a job drives a running window"
 covered_by = "tests/ControlProtocolTests.cpp (ControlProtocol/ManPageMatchesGenerator holds the rendered page against the committed one)"
 
-[exclude."workspace/persistence/PersistedRecordDump.cpp"]
-reason = "`microide dump-state <file>` prints a persisted record and exits in main(): a command-line mode with no window"
-covered_by = "tests/PersistedRecordDumpTests.cpp"
+[exclude."render/DebugTextBackend.cpp"]
+reason = "the text backend the app falls back to when SDL_ttf cannot open the font it ships with: a soak app always has its font, and one without draws 8-pixel debug cells no oracle could read"
+covered_by = "tests/TextRendererTests.cpp (TextRenderer/TheFallbackBackendDrawsItsFixedCellsWithoutAFont)"
