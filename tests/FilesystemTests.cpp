@@ -393,6 +393,23 @@ void TestTrashAcceptsDanglingSymlink() {
          "the dangling symlink should be removed from its original location");
 }
 
+void TestANewTrashFolderIsThePersonsOwn() {
+  TemporaryDirectory temp_dir;
+  const ScopedEnvVar scoped_data("XDG_DATA_HOME", (temp_dir.path() / "data").string());
+  WriteFile(temp_dir.path() / "secret.txt", "secret\n");
+  const mode_t before = ::umask(0);
+  const fs::path secret = temp_dir.path() / "secret.txt";
+  const bool trashed =
+      microide::platform::MovePathToTrashFolder(microide::platform::SystemTrashFolder(), secret, secret).ok;
+  ::umask(before);
+  Expect(trashed, "the file is trashed");
+  for (const char* part : {"", "files", "info"}) {
+    const fs::path folder = temp_dir.path() / "data" / "Trash" / part;
+    Expect((fs::status(folder).permissions() & fs::perms::mask) == fs::perms::owner_all,
+           "a trash folder made for the first deletion is closed to others: " + folder.string());
+  }
+}
+
 void TestTrashOfAnUncopyableFolderAcrossDevicesFailsOnce() {
   namespace fs = std::filesystem;
   TemporaryDirectory temp_dir;
@@ -726,6 +743,8 @@ void RegisterFilesystemTests(std::vector<TestCase>& tests) {
           TestTransientFileStoreKeepsFilesApartAndPrivate);
   AddTest(tests, "Filesystem/CopyPathAcceptsBareFilenameDestination",
           TestCopyPathAcceptsBareFilenameDestination);
+  AddTest(tests, "Trash/ANewTrashFolderIsThePersonsOwn",
+          TestANewTrashFolderIsThePersonsOwn);
   AddTest(tests, "Trash/AcceptsDanglingSymlink", TestTrashAcceptsDanglingSymlink);
   AddTest(tests, "Trash/AnUncopyableFolderAcrossDevicesFailsOnce",
           TestTrashOfAnUncopyableFolderAcrossDevicesFailsOnce);
