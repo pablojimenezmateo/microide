@@ -111,6 +111,7 @@ class ConnectionStateOnTheDeviceTest {
         bridge.createKey(KeyKind.Terminal, KeystoreKeys.create(keystoreName))
         val id = bridge.putHost(Host(name = "nowhere", target = Endpoint("127.0.0.1", 9, "nobody")))
         val state = AppState()
+        compose.awaitOffScreenWork()
         compose.setContent { MicroideTheme { App(state, bridge, KeyRing(bridge), "test phone") { false } } }
 
         compose.onNodeWithText("nowhere").performClick()

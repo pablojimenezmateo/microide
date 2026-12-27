@@ -151,6 +151,9 @@ Unit tests in `android/app/src/test/kotlin/dev/pjimenez/microide/`, run by
 - `ControlsAreTouchTargetsTest`: whatever a `ui` source makes clicked, toggled or
   selected, or takes presses for itself (`pointerInput`, as the key row does),
   declares the `TouchHeight` minimum.
+- `ScreensAskTheBridgeOffTheMainThreadTest`: a screen reads or writes the phone's
+  files (a `bridge` or `keys` call) only inside `offScreen { }` or
+  `loadedOffScreen { }`, never while it composes or handles a tap.
 - `ControlsSayWhatTheyAreTest`: a text field, whatever takes presses through
   `pointerInput`, and a `View` of the app's own set a `contentDescription`.
 - `MarksAreDrawnNotTypedTest`: none of the desktop's mark characters

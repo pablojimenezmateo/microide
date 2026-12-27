@@ -29,9 +29,7 @@ import dev.pjimenez.microide.ui.theme.SectionTitle
 import dev.pjimenez.microide.ui.theme.TextAction
 import dev.pjimenez.microide.ui.theme.Tone
 import dev.pjimenez.microide.ui.theme.Type
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 private sealed interface CheckState {
     data object Idle : CheckState
@@ -48,7 +46,7 @@ private fun hopName(hop: Hop): String = if (hop == Hop.Jump) "the jump host" els
 private const val STAYS_LOCKED = "The terminal key stays locked until you unlock it."
 
 private suspend fun unlockedKey(keys: KeyRing, kind: KeyKind, unlock: suspend () -> Boolean): NamedKey? {
-    val key = withContext(Dispatchers.IO) { keys.keystoreKey(kind) }
+    val key = offScreen { keys.keystoreKey(kind) }
     return if (KeystoreKeys.needsUnlock(key) && !unlock()) null else key
 }
 
@@ -65,9 +63,10 @@ fun HostScreen(
     onNewTerminal: () -> Unit,
 ) {
     var generation by remember { mutableIntStateOf(0) }
-    val loaded = remember(generation) { load { bridge.hosts().firstOrNull { it.id == id } } }
+    val loaded = loadedOffScreen(id, generation) { bridge.hosts().firstOrNull { it.id == id } }
     Page {
         val host = when (loaded) {
+            null -> return@Page
             is Loaded.Failed -> {
                 Line(loaded.message, Tone.Error)
                 return@Page
@@ -136,10 +135,12 @@ private fun HostCheck(bridge: Bridge, keys: KeyRing, id: String, unlock: suspend
         TextAction("Background key", enabled = state !is CheckState.Running) { check(KeyKind.Background) }
     }
     CheckResult(state, onTrust = { refusal, kind ->
-        attempt({ state = CheckState.Failed(it) }) {
-            bridge.pin(id, refusal.hop, refusal.offered)
-            onPinned()
-            check(kind)
+        scope.launch {
+            attempt({ state = CheckState.Failed(it) }) {
+                offScreen { bridge.pin(id, refusal.hop, refusal.offered) }
+                onPinned()
+                check(kind)
+            }
         }
     })
 }
@@ -182,7 +183,8 @@ private fun CheckResult(state: CheckState, onTrust: (HostKeyRefusal, KeyKind) ->
 
 @Composable
 private fun SetUp(bridge: Bridge, keys: KeyRing, host: Host, device: String, onKeys: () -> Unit) {
-    val made = when (val loaded = remember { load { keys.missing().isEmpty() } }) {
+    val made = when (val loaded = loadedOffScreen { keys.missing().isEmpty() }) {
+        null -> return
         is Loaded.Failed -> {
             SectionTitle("Set up")
             Line(loaded.message, Tone.Error)
@@ -196,19 +198,20 @@ private fun SetUp(bridge: Bridge, keys: KeyRing, host: Host, device: String, onK
         TextAction("Keys", onClick = onKeys)
         return
     }
-    val hostBlock = remember { load { bridge.authorizedKeys(device) } }
+    val hostBlock = loadedOffScreen(device) { bridge.authorizedKeys(device) }
     SectionTitle("On ${host.target.label()}")
     AuthorizedKeysBlock(hostBlock)
     val jump = host.jump ?: return
-    val jumpBlock = remember(host.id) { load { bridge.jumpAuthorizedKeys(host.id, device) } }
+    val jumpBlock = loadedOffScreen(host.id, device) { bridge.jumpAuthorizedKeys(host.id, device) }
     SectionTitle("On ${jump.label()}")
     Line("These lines let the phone pass through to ${host.target.address} and nothing else: no shell, no command.", Tone.Muted, small = true)
     AuthorizedKeysBlock(jumpBlock)
 }
 
 @Composable
-private fun AuthorizedKeysBlock(block: Loaded<String>) {
+private fun AuthorizedKeysBlock(block: Loaded<String>?) {
     when (block) {
+        null -> Unit
         is Loaded.Failed -> Line(block.message, Tone.Error)
         is Loaded.Ready -> {
             Line("Add these lines to ~/.ssh/authorized_keys:", small = true)
