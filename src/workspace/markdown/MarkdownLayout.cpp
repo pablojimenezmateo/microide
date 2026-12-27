@@ -390,7 +390,13 @@ class Builder {
         visual = std::max(visual, cells[c].RowCount());
       }
       for (std::size_t v = 0; v < visual; ++v) {
-        MarkdownRow& row = PushRow(MarkdownRowKind::Text, MarkdownFace::Ui, metrics_.ui.line);
+        float tallest = metrics_.ui.line;
+        for (std::uint32_t c = 0; c < columns; ++c) {
+          if (v < cells[c].RowCount()) {
+            tallest = std::max(tallest, cells[c].row_heights[v]);
+          }
+        }
+        MarkdownRow& row = PushRow(MarkdownRowKind::Text, MarkdownFace::Ui, tallest);
         row.table_header = r == 0;
         row.rule_above = r == 0 && v == 0;
         row.rule_below = v + 1 == visual;
