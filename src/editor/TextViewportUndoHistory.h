@@ -29,11 +29,16 @@ class TextViewportUndoHistory {
     WrapRowAffinity wrap_affinity = WrapRowAffinity::kNextRow;
   };
 
+  struct RowPlace {
+    std::size_t line = 0;
+    std::size_t visual_start = 0;
+  };
+
   struct ViewState {
     std::size_t cursor_line = 0;
     std::size_t cursor_column = 0;
     std::size_t preferred_column = 0;
-    std::size_t scroll_line = 0;
+    RowPlace top;
     std::size_t horizontal_scroll = 0;
     std::optional<TextPosition> selection_anchor;
     std::vector<SecondaryCaret> secondary_carets;

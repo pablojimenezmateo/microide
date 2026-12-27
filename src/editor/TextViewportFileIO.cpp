@@ -394,6 +394,7 @@ bool TextViewport::ApplyWrittenSave(const PreparedSave& prepared, WrittenSave wr
     const ViewState pre_normalize_view = CaptureViewState();
     ReplaceLines(0, document_->lines.size(), std::move(*written.normalized), true);
     RestoreViewState(pre_normalize_view);
+    ScrollToPlace(pre_normalize_view.top);
     ClampCaretSetToDocument();
     PruneCoincidentSecondaryCarets();
     ClampScrollState();
