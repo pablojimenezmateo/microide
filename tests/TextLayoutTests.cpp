@@ -319,7 +319,7 @@ void TestWrapOfOneCellPerByteRunsMatchesTheCellByCellWalk() {
     } else {
       TextLayout::WrapRowStart row{.text = 0, .visual = visual_base};
       while (TextLayout::WrapOneRowCellByCell(
-          tail, tab_size, wrap_columns, hanging, row,
+          tail, tab_size, wrap_columns, hanging, editor::NoInsetsInLine{}, row,
           [&](std::size_t start, std::size_t end, std::size_t indent) {
             walked.push_back(Row{start, end, indent});
           })) {

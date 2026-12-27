@@ -867,7 +867,7 @@ bool TextViewport::DeleteCurrentLine() {
     return false;
   }
   if (has_multiple_carets()) {
-    if (RefusesEdit()) {
+    if (!AdmitsEdit()) {
       return false;
     }
     std::vector<std::size_t> lines_to_delete;

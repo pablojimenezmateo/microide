@@ -197,6 +197,11 @@ class TextViewport {
   void SetPlaceholderText(std::string text);
   void SetUntitledBuffer();
   void SetViewportSize(std::size_t visible_lines, std::size_t visible_columns);
+  void SetRowInsets(std::shared_ptr<const RowInsets> insets);
+  const std::shared_ptr<const RowInsets>& row_insets() const { return layout_cache_.row_insets(); }
+  std::span<const RowInset> RowInsetsOfLine(std::size_t line_index) const {
+    return InsetsOfLine(soft_wrap_ ? layout_cache_.RowInsetsInForce(content_revision()) : nullptr, line_index);
+  }
   void RevealCaret();
   bool CaretRowInView() const;
   bool TakeCaretScrolledHere() {
@@ -733,7 +738,8 @@ class TextViewport {
     DeleteWordBackward,
     DeleteWordForward,
   };
-  bool RefusesEdit();
+  bool AdmitsEdit();
+  void RetireRowInsets() { SetRowInsets(nullptr); }
   bool ApplyMultiCaretEdit(MultiCaretEditKind kind, std::string_view insert_text,
                            bool record_undo,
                            const std::vector<std::string>* per_caret_insert = nullptr);
@@ -770,6 +776,12 @@ class TextViewport {
   };
   std::optional<ScrolledView> CaptureScrolledView() const;
   void KeepViewAfterRewrap(const std::optional<ScrolledView>& before);
+  struct RowPlace {
+    std::size_t line = 0;
+    std::size_t visual_start = 0;
+  };
+  std::optional<RowPlace> TopRowPlace() const;
+  std::size_t VisualRowAtPlace(const RowPlace& place) const;
 
   bool TryAutoCloseInsert(char ch);
   bool TrySurroundInsert(char ch);

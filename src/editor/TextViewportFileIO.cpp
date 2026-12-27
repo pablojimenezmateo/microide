@@ -390,6 +390,7 @@ bool TextViewport::ApplyWrittenSave(const PreparedSave& prepared, WrittenSave wr
   const bool history_holds_endings = !converts_endings || (unchanged && SetLineEnding(prepared.line_ending));
   document_->line_ending = prepared.line_ending;
   if (unchanged && written.normalized.has_value()) {
+    RetireRowInsets();
     const ViewState pre_normalize_view = CaptureViewState();
     ReplaceLines(0, document_->lines.size(), std::move(*written.normalized), true);
     RestoreViewState(pre_normalize_view);

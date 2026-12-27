@@ -4,10 +4,13 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "editor/RowInsets.h"
 #include "util/StringUtil.h"
 
 namespace microide::editor {
@@ -181,6 +184,23 @@ class TextLayout {
                          std::forward<EmitFn>(emit));
   }
 
+  template <typename EmitFn>
+  static void WrapLineSegmentsAround(std::string_view line_text,
+                                     std::size_t tab_size,
+                                     std::size_t wrap_columns,
+                                     std::span<const RowInset> insets,
+                                     EmitFn&& emit) {
+    if (insets.empty()) {
+      WrapLineSegments(line_text, tab_size, wrap_columns, std::forward<EmitFn>(emit));
+      return;
+    }
+    const std::size_t hanging_indent = HangingIndentFor(line_text, tab_size, wrap_columns);
+    const LineInsets line_insets(insets);
+    WrapRowStart row;
+    while (WrapOneRowCellByCell(line_text, tab_size, wrap_columns, hanging_indent, line_insets, row, emit)) {
+    }
+  }
+
   static std::size_t HangingIndentFor(std::string_view line_text,
                                       std::size_t tab_size,
                                       std::size_t wrap_columns) {
@@ -235,17 +255,18 @@ class TextLayout {
         emit(row.visual, row.visual + (tail.size() - row.text), row_indent);
         return;
       }
-      if (!WrapOneRowCellByCell(tail, tab_size, wrap_columns, hanging_indent, row, emit)) {
+      if (!WrapOneRowCellByCell(tail, tab_size, wrap_columns, hanging_indent, NoInsetsInLine{}, row, emit)) {
         return;
       }
     }
   }
 
-  template <typename EmitFn>
+  template <typename Insets, typename EmitFn>
   static bool WrapOneRowCellByCell(std::string_view tail,
                                    std::size_t tab_size,
                                    std::size_t wrap_columns,
                                    std::size_t hanging_indent,
+                                   const Insets& insets,
                                    WrapRowStart& row,
                                    EmitFn&& emit) {
     const WrapRowStart start = row;
@@ -254,13 +275,17 @@ class TextLayout {
     WrapRowStart last_break = start;
     std::size_t visual = start.visual;
     std::size_t i = start.text;
+    auto row_insets = insets.RowFrom(start.visual);
+    const auto breaks_after_space = [&] {
+      return last_break.text > start.text && last_break.visual > start.visual;
+    };
     while (i < tail.size()) {
       const char ch = tail[i];
       std::size_t next_i = i;
       const std::size_t next_visual = AdvanceVisualColumnAt(visual, tail, i, tab_size, &next_i);
-      if (next_visual > visual && next_visual - start.visual > row_cells && visual > start.visual) {
-        const bool break_after_space = last_break.text > start.text && last_break.visual > start.visual;
-        row = break_after_space ? last_break : WrapRowStart{.text = i, .visual = visual};
+      if (next_visual > visual && visual > start.visual &&
+          util::SaturatingAdd(next_visual - start.visual, row_insets.CellsThrough(visual)) > row_cells) {
+        row = breaks_after_space() ? last_break : WrapRowStart{.text = i, .visual = visual};
         emit(start.visual, row.visual, row_indent);
         return true;
       }
@@ -273,6 +298,13 @@ class TextLayout {
       } else if (zero_width && last_break.text == sequence_start) {
         last_break.text = i;
       }
+    }
+    const std::size_t inset_cells = row_insets.CellsThrough(std::numeric_limits<std::size_t>::max());
+    if (inset_cells > 0 && util::SaturatingAdd(visual - start.visual, inset_cells) > row_cells &&
+        breaks_after_space() && last_break.visual < visual) {
+      row = last_break;
+      emit(start.visual, row.visual, row_indent);
+      return true;
     }
     emit(start.visual, visual, row_indent);
     return false;

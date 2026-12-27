@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -13,6 +14,7 @@
 #include <vector>
 
 #include "editor/LineSpan.h"
+#include "editor/RowInsets.h"
 #include "editor/TextLayout.h"
 
 namespace microide::editor {
@@ -68,6 +70,13 @@ class TextLayoutCache {
                                   std::uint64_t base_revision,
                                   std::uint64_t content_revision,
                                   std::size_t edit_column = kNoEditColumn) const;
+  void SetRowInsets(std::shared_ptr<const RowInsets> insets) { row_insets_ = std::move(insets); }
+  const std::shared_ptr<const RowInsets>& row_insets() const { return row_insets_; }
+  const RowInsets* RowInsetsInForce(std::uint64_t content_revision) const {
+    return row_insets_ != nullptr && row_insets_->content_revision == content_revision ? row_insets_.get()
+                                                                                       : nullptr;
+  }
+
   std::uint64_t wrapped_rows_content_revision() const {
     return wrapped_row_layouts_trivial_ ? 0 : wrapped_row_layouts_content_revision_;
   }
@@ -246,6 +255,7 @@ class TextLayoutCache {
                              std::size_t line_index,
                              std::size_t tab_size,
                              std::size_t wrap_columns,
+                             std::span<const RowInset> insets,
                              std::vector<WrappedRow>& out);
 
   static constexpr std::size_t kVisibleLineCacheLimit = 256;
@@ -395,6 +405,14 @@ class TextLayoutCache {
                           std::uint64_t layout_shape_revision,
                           std::uint64_t base_revision,
                           std::uint64_t content_revision) const;
+  void AppendLinesWhoseInsetsChanged(const RowInsets* wanted,
+                                     std::size_t old_begin,
+                                     std::size_t old_end,
+                                     std::ptrdiff_t line_delta,
+                                     std::vector<LineSplice>& out) const;
+  std::shared_ptr<const RowInsets> row_insets_;
+  mutable std::shared_ptr<const RowInsets> wrapped_row_layouts_insets_;
+  mutable std::vector<LineSplice> wrapped_row_splice_scratch_;
   mutable std::vector<WrappedRow> wrapped_row_edit_scratch_;
   mutable std::vector<std::size_t> wrapped_row_edit_offsets_scratch_;
   mutable std::vector<std::size_t> wrapped_line_row_offsets_scratch_;
