@@ -1590,6 +1590,37 @@ void TestToggleLineCommentOffKeepsACaretLeftOfTheMarkerInPlace() {
              std::to_string(viewport.cursor_column()));
 }
 
+void TestToggleLineCommentOffPutsACaretInsideTheMarkerWhereTheMarkerWas() {
+  TextViewport viewport;
+  viewport.SetViewportSize(20, 200);
+  viewport.LoadContent("  // x = 1\n", "/tmp/ec-uncomment-caret-in-marker.cpp");
+  viewport.MoveCursorTo(0, 3);
+  Expect(microide::editor::ToggleLineComment(viewport, "//"), "fixture: the toggle uncomments the line");
+  Expect(viewport.lines()[0] == "  x = 1", "fixture: the marker is removed, got: '" + viewport.lines()[0] + "'");
+  Expect(viewport.cursor_line() == 0 && viewport.cursor_column() == 2,
+         "a caret inside the removed marker is where the marker was, got column " +
+             std::to_string(viewport.cursor_column()));
+}
+
+void TestTabKeyOnAMixedCaretSetKeepsASelectionEndAtTheLineStartThere() {
+  TextViewport viewport;
+  viewport.SetViewportSize(20, 200);
+  viewport.SetSoftTabs(true);
+  viewport.SetIndentWidth(4);
+  viewport.LoadContent("aaa\nbbb\nccc\nddd", "/tmp/ec-tab-mixed-line-start.cpp");
+  viewport.MoveCursorTo(0, 1);
+  viewport.MoveCursorTo(2, 0, true);
+  viewport.AddSecondaryCaret(3, 1);
+  Expect(microide::editor::ClassifyTabKey(viewport, false) == microide::editor::TabKeyIntent::kMixed,
+         "fixture: a selection of two lines beside a bare caret is a mixed set");
+  Expect(microide::editor::ApplyMixedTabKey(viewport), "fixture: the mixed apply changes the buffer");
+  Expect(JoinLines(viewport) == "    aaa\n    bbb\nccc\nd   dd",
+         "fixture: the selected lines are indented and the caret inserts its tab, got: " + JoinLines(viewport));
+  Expect(viewport.cursor_line() == 2 && viewport.cursor_column() == 0,
+         "the selection still ends at the start of the line after it, as an indent leaves it, got (" +
+             std::to_string(viewport.cursor_line()) + "," + std::to_string(viewport.cursor_column()) + ")");
+}
+
 void TestTabKeyOnAMixedCaretSetWithHardTabs() {
   TextViewport viewport;
   viewport.SetViewportSize(20, 200);
@@ -1625,6 +1656,10 @@ void RegisterEditorEdgeCaseTests(std::vector<TestCase>& tests) {
           TestToggleLineCommentKeepsACaretLeftOfTheMarkerInPlace);
   AddTest(tests, "EditorEdgeCase/ToggleLineCommentOffKeepsACaretLeftOfTheMarkerInPlace",
           TestToggleLineCommentOffKeepsACaretLeftOfTheMarkerInPlace);
+  AddTest(tests, "EditorEdgeCase/ToggleLineCommentOffPutsACaretInsideTheMarkerWhereTheMarkerWas",
+          TestToggleLineCommentOffPutsACaretInsideTheMarkerWhereTheMarkerWas);
+  AddTest(tests, "EditorEdgeCase/TabKeyOnAMixedCaretSetKeepsASelectionEndAtTheLineStartThere",
+          TestTabKeyOnAMixedCaretSetKeepsASelectionEndAtTheLineStartThere);
   AddTest(tests, "EditorEdgeCase/TabKeyOnAMixedCaretSetWithHardTabs",
           TestTabKeyOnAMixedCaretSetWithHardTabs);
   AddTest(tests, "EditorEdgeCase/CollapsedFoldRemovesEveryWrappedRowOfItsBody",
