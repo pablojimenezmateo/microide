@@ -41,10 +41,6 @@ void RemotePeer::OnContent(ContentHandler handler) {
   content_handler_ = std::move(handler);
 }
 
-void RemotePeer::OnCancel(std::function<void(std::uint64_t)> handler) {
-  cancel_handler_ = std::move(handler);
-}
-
 void RemotePeer::OnClosed(std::function<void(std::string_view)> handler) {
   closed_handler_ = std::move(handler);
 }
@@ -286,9 +282,6 @@ void RemotePeer::HandleFrame(Frame frame) {
           return;
         }
         transport_.RecheckAbandonedWaits();
-        if (cancel_handler_) {
-          cancel_handler_(static_cast<std::uint64_t>(id));
-        }
         return;
       }
       const auto handler = notification_handlers_.find(name);

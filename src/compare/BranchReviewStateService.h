@@ -89,7 +89,6 @@ class BranchReviewStateService {
   void ResolveLineNotes(const BranchReviewStateQueryInput& input, std::vector<BranchReviewLineNotePlacement>* placed,
                         std::vector<BranchReviewNote>* detached) const;
 
-  bool HasNote(const BranchReviewStateQueryInput& input, BranchReviewNoteScope scope) const;
   std::optional<std::string> NoteText(const BranchReviewStateQueryInput& input,
                                       BranchReviewNoteScope scope) const;
   const BranchReviewNote* Note(const BranchReviewStateQueryInput& input, BranchReviewNoteScope scope) const;

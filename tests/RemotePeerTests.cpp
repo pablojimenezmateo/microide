@@ -464,16 +464,11 @@ void TestMalformedBodyIsRejectedAndTheConnectionContinues() {
   ::close(pair.a);
 }
 
-void TestCancelReachesTheHandler() {
+void TestACancelledRequestIsKnownToTheServer() {
   Pair pair;
   remote::RemotePeer server;
   std::atomic<std::uint64_t> held{0};
-  std::atomic<std::uint64_t> cancelled{0};
   server.OnRequest("stream", [&](std::uint64_t id, const util::JsonValue&) { held = id; });
-  server.OnCancel([&](std::uint64_t id) {
-    cancelled = id;
-    server.ReplyError(id, remote::kErrorCancelled, "cancelled");
-  });
   remote::RemotePeer client;
   Expect(server.Start(pair.b, pair.b, {}) && client.Start(pair.a, pair.a, {}), "start");
   Result result;
@@ -482,8 +477,9 @@ void TestCancelReachesTheHandler() {
   Expect(WaitUntil([&]() { return held.load() == id; }), "the handler holds the request");
   Expect(!server.IsCancelled(id), "not cancelled yet");
   Expect(client.Cancel(id), "cancel is sent");
+  Expect(WaitUntil([&]() { return server.IsCancelled(id); }), "the server knows the request is cancelled");
+  Expect(server.ReplyError(id, remote::kErrorCancelled, "cancelled"), "the terminal reply is sent");
   Expect(WaitUntil([&]() { return result.done.load(); }), "the terminal reply arrives");
-  Expect(cancelled.load() == id, "the server's cancel hook saw the id");
   std::lock_guard lock(result.mutex);
   Expect(result.error.has_value() && result.error->code == remote::kErrorCancelled,
          "the caller sees the cancellation");
@@ -683,7 +679,7 @@ void RegisterRemotePeerTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemotePeer/ARequestTheCloseTookIsCompletedOnce", TestARequestTheCloseTookIsCompletedOnce);
   AddTest(tests, "RemotePeer/MalformedBodyIsRejectedAndTheConnectionContinues",
           TestMalformedBodyIsRejectedAndTheConnectionContinues);
-  AddTest(tests, "RemotePeer/CancelReachesTheHandler", TestCancelReachesTheHandler);
+  AddTest(tests, "RemotePeer/CancelReachesTheHandler", TestACancelledRequestIsKnownToTheServer);
   AddTest(tests, "RemotePeer/PendingRequestsAreAnsweredOnClose",
           TestPendingRequestsAreAnsweredOnClose);
   AddTest(tests, "RemotePeer/HeartbeatMeasuresRttAndDetectsADeadPeer",

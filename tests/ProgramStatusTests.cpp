@@ -154,9 +154,9 @@ void TestTableReplacesClearsAndInherits() {
   table.Report(ProgramStatusRecord{.id = "deploy/eu-west", .state = ProgramState::Blocked});
   table.Report(ProgramStatusRecord{.id = "deploy-x", .state = ProgramState::Done});
   Expect(table.records().size() == 4, "four records");
-  Expect(table.records()[3].id == "deploy/us-east" && table.EffectiveApp(3) == "deploy",
+  Expect(table.records()[3].id == "deploy/us-east" && EffectiveProgramApp(table.records(), 3) == "deploy",
          "a child inherits app from its parent");
-  Expect(table.EffectiveApp(1).empty(), "a sibling sharing the prefix does not");
+  Expect(EffectiveProgramApp(table.records(), 1).empty(), "a sibling sharing the prefix does not");
   table.Report(ProgramStatusRecord{.id = "deploy", .state = ProgramState::Working});
   Expect(table.records()[0].msg.empty() && table.records()[0].app.empty(), "a report replaces its record whole");
   const std::uint64_t before = table.generation();
@@ -166,7 +166,7 @@ void TestTableReplacesClearsAndInherits() {
   Expect(!table.Clear("nothing") && table.generation() == before + 1, "clearing nothing changes nothing");
   table.Report(ProgramStatusRecord{.state = ProgramState::Idle, .app = "root"});
   table.Report(ProgramStatusRecord{.id = "a", .state = ProgramState::Error});
-  Expect(table.EffectiveApp(1) == "root", "a top-level record inherits from the root");
+  Expect(EffectiveProgramApp(table.records(), 1) == "root", "a top-level record inherits from the root");
   Expect(table.Clear("") && table.empty(), "clear without id removes every record");
 }
 

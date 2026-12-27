@@ -56,7 +56,6 @@ class RemotePeer {
   void OnRequest(std::string_view method, RequestHandler handler);
   void OnNotification(std::string_view method, NotificationHandler handler);
   void OnContent(ContentHandler handler);
-  void OnCancel(std::function<void(std::uint64_t id)> handler);
   void OnClosed(std::function<void(std::string_view reason)> handler);
   void OnDispatch(std::function<void(std::string_view method)> handler);
   void Admit(const Admission& admission) { admission_ = admission; }
@@ -120,7 +119,6 @@ class RemotePeer {
   std::map<std::string, RequestHandler, std::less<>> request_handlers_;
   std::map<std::string, NotificationHandler, std::less<>> notification_handlers_;
   ContentHandler content_handler_;
-  std::function<void(std::uint64_t)> cancel_handler_;
   std::function<void(std::string_view)> closed_handler_;
   std::function<void(std::string_view)> dispatch_handler_;
   std::optional<Admission> admission_;

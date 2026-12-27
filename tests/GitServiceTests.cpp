@@ -612,8 +612,6 @@ void TestGitRepositoryDirectApi() {
   Expect(repo.IsValid(), "git repository wrapper should detect a valid repository");
   Expect(repo.ToRelative(repo_path / "README.md") == std::filesystem::path("README.md"),
          "git repository wrapper should convert absolute paths to repo-relative paths");
-  Expect(repo.ToAbsolute("README.md") == repo_path / "README.md",
-         "git repository wrapper should convert relative paths back to absolute ones");
 
   const auto history_result = repo.GetFileHistory("README.md");
   const auto& history = history_result.commits;
@@ -623,9 +621,9 @@ void TestGitRepositoryDirectApi() {
   Expect(history[0].subject == "base fixture",
          "git repository wrapper should preserve commit subjects");
 
-  const auto head_content = repo.ReadFileAtRevision("README.md");
+  const auto head_content = repo.ReadBlobAtRevision("README.md");
   Expect(head_content.has_value(), "git repository wrapper should read HEAD file contents");
-  Expect(*head_content == ReadFile(base_dir / "README.md"),
+  Expect(head_content->content == ReadFile(base_dir / "README.md"),
          "git repository wrapper should read the committed file contents");
 
   WriteFile(repo_path / "README.md", ReadFile(base_dir / "README.md") + "\nwrapper change\n");
@@ -662,9 +660,9 @@ void TestGitRepositoryHandlesQuotedAndSpacedPaths() {
   Expect(history[0].subject == "Add weird path",
          "quoted path history should preserve commit metadata");
 
-  const auto head_content = repo.ReadFileAtRevision(*relative);
+  const auto head_content = repo.ReadBlobAtRevision(*relative);
   Expect(head_content.has_value(), "quoted path content should be readable at HEAD");
-  Expect(*head_content == "int value = 1;\n",
+  Expect(head_content->content == "int value = 1;\n",
          "quoted path content should round-trip through git show");
 }
 
@@ -1049,8 +1047,8 @@ void TestGitExplicitRevisionArgsUseEndOfOptions() {
          "an existing file must be detected at an explicit revision");
   Expect(!repo.FileExistsAtRevision("added.txt", recent[1].hash),
          "a file absent from the base commit must not be detected there");
-  const auto content = repo.ReadFileAtRevision("added.txt", head_hash);
-  Expect(content.has_value() && *content == "two\n",
+  const auto content = repo.ReadBlobAtRevision("added.txt", head_hash);
+  Expect(content.has_value() && content->content == "two\n",
          "file content must round-trip through show at an explicit revision");
 }
 

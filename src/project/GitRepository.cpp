@@ -86,11 +86,6 @@ std::optional<std::filesystem::path> GitRepository::ToRelative(
   return gitutil::AbsoluteToRelativePath(root_, absolute_path);
 }
 
-std::filesystem::path GitRepository::ToAbsolute(
-    const std::filesystem::path& relative_path) const {
-  return (root_ / relative_path).lexically_normal();
-}
-
 GitRepository::CommandResult GitRepository::Execute(
     std::initializer_list<std::string_view> arguments,
     bool silence_stderr,
@@ -304,16 +299,6 @@ std::optional<GitRepository::BlobAtRevision> GitRepository::ReadBlobAtRevision(
   const auto result = Execute(
       {"show", "--end-of-options", std::string(revision) + ":" + relative_path.generic_string()});
   return InterpretBlobResult(result);
-}
-
-std::optional<std::string> GitRepository::ReadFileAtRevision(
-    const std::filesystem::path& relative_path,
-    std::string_view revision) const {
-  auto blob = ReadBlobAtRevision(relative_path, revision);
-  if (!blob.has_value()) {
-    return std::nullopt;
-  }
-  return std::move(blob->content);
 }
 
 bool GitRepository::HasHeadCommit() const {

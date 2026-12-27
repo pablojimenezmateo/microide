@@ -141,34 +141,10 @@ void TestPushWakeFailureLeavesActionPending() {
   bool ran = false;
   mailbox.Post([&ran]() { ran = true; });
   Expect(mailbox.PendingCount() == 1, "a failed wake push must not drop the queued action");
-  Expect(mailbox.HasUndeliveredWake(),
-         "a failed wake push while work is pending latches an undelivered-wake bit");
   Expect(!ran, "the action has not run yet (no drain)");
 
   microide::util::SetWakePusherForTesting(nullptr);
   Expect(mailbox.Drain() == 1 && ran, "the still-pending action drains and runs");
-  Expect(!mailbox.HasUndeliveredWake(), "draining clears the undelivered-wake bit");
-}
-
-void TestPostWakeFailureCanRetry() {
-  static const bool initialized = InitSdlEvents();
-  (void)initialized;
-  const Uint32 type = SDL_RegisterEvents(1);
-  Expect(type != 0 && type != static_cast<Uint32>(-1), "registered an SDL event type");
-
-  microide::util::SetWakePusherForTesting([](microide::util::WakeChannel) { return false; });
-  MainThreadMailbox mailbox;
-  mailbox.SetWakeChannel(type);
-  mailbox.Post([]() {});
-  Expect(mailbox.HasUndeliveredWake(), "wake push failed, bit latched");
-  Expect(mailbox.RetryWakeIfPending(), "retry still owes a wake while the queue rejects");
-
-  FlushEvents(type);
-  microide::util::SetWakePusherForTesting(nullptr);
-  Expect(!mailbox.RetryWakeIfPending(), "a successful retry clears the owed wake");
-  Expect(!mailbox.HasUndeliveredWake(), "no wake owed after a successful retry");
-  Expect(CountEvents(type) == 1, "the retry delivered exactly one wake event");
-  mailbox.Drain();
 }
 
 void TestWakeRegistrationDegradedFlagRoundTrips() {
@@ -189,7 +165,6 @@ void RegisterMainThreadMailboxTests(std::vector<TestCase>& tests) {
           TestWakeRegistrationDegradedFlagRoundTrips);
   AddTest(tests, "MainThreadMailbox/PushWakeFailureLeavesActionPending",
           TestPushWakeFailureLeavesActionPending);
-  AddTest(tests, "MainThreadMailbox/PostWakeFailureCanRetry", TestPostWakeFailureCanRetry);
   AddTest(tests, "MainThreadMailbox/DrainRunsActionsInOrder", TestDrainRunsActionsInOrder);
   AddTest(tests, "MainThreadMailbox/PostLatestCoalescesByKey", TestPostLatestCoalescesByKey);
   AddTest(tests, "MainThreadMailbox/ClearDropsWithoutRunning", TestClearDropsWithoutRunning);

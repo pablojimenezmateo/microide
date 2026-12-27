@@ -42,30 +42,7 @@ void MainThreadMailbox::PostLatest(std::string key, Action action, std::source_l
 }
 
 bool MainThreadMailbox::PushWake() const {
-  const WakeChannel wake = wake_channel_.load(std::memory_order_acquire);
-  if (wake == 0) {
-    return false;
-  }
-  if (DeliverWake(wake)) {
-    wake_delivery_failed_.store(false, std::memory_order_release);
-    return true;
-  }
-  if (PendingCount() > 0) {
-    wake_delivery_failed_.store(true, std::memory_order_release);
-  }
-  return false;
-}
-
-bool MainThreadMailbox::RetryWakeIfPending() const {
-  if (PendingCount() == 0) {
-    wake_delivery_failed_.store(false, std::memory_order_release);
-    return false;
-  }
-  if (!wake_delivery_failed_.load(std::memory_order_acquire)) {
-    return false;
-  }
-  PushWake();
-  return wake_delivery_failed_.load(std::memory_order_acquire);
+  return DeliverWake(wake_channel_.load(std::memory_order_acquire));
 }
 
 int MainThreadMailbox::Drain() {
@@ -78,7 +55,6 @@ int MainThreadMailbox::Drain() {
     keyed_index_.clear();
     queued_.store(0, std::memory_order_release);
   }
-  wake_delivery_failed_.store(false, std::memory_order_release);
   if (!PerformanceTrace::Enabled()) {
     for (Posted& posted : actions) {
       if (posted.action) {
@@ -116,7 +92,6 @@ void MainThreadMailbox::Clear() {
   actions_.clear();
   keyed_index_.clear();
   queued_.store(0, std::memory_order_release);
-  wake_delivery_failed_.store(false, std::memory_order_release);
 }
 
 }

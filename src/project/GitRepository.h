@@ -23,7 +23,6 @@ class GitRepository {
   bool IsValid() const;
 
   std::optional<std::filesystem::path> ToRelative(const std::filesystem::path& absolute_path) const;
-  std::filesystem::path ToAbsolute(const std::filesystem::path& relative_path) const;
 
   using CommandResult = internal::CommandResult;
 
@@ -76,8 +75,6 @@ class GitRepository {
 
   std::optional<BlobAtRevision> ReadBlobAtRevision(const std::filesystem::path& relative_path,
                                                    std::string_view revision = "HEAD") const;
-  std::optional<std::string> ReadFileAtRevision(const std::filesystem::path& relative_path,
-                                                std::string_view revision = "HEAD") const;
   bool HasHeadCommit() const;
   bool FileIsTracked(const std::filesystem::path& relative_path) const;
   bool FileIsWorkingTreeClean(const std::filesystem::path& relative_path) const;

@@ -880,11 +880,6 @@ void BranchReviewStateService::PlaceNotes(const BranchReviewStateQueryInput& inp
   }
 }
 
-bool BranchReviewStateService::HasNote(const BranchReviewStateQueryInput& input,
-                                       const BranchReviewNoteScope scope) const {
-  return NoteText(input, scope).has_value();
-}
-
 namespace {
 
 bool NoteInScope(const std::filesystem::path& path, const std::filesystem::path& scope) {
