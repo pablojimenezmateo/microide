@@ -8,6 +8,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.pjimenez.microide.sync.NotesSyncJob
 import dev.pjimenez.microide.sync.PeriodicSync
+import kotlinx.coroutines.job
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -24,9 +26,12 @@ class PeriodicSyncOnTheDeviceTest {
 
     @After
     fun leaveNothingScheduled() {
-        PeriodicSync.apply(context, wanted = false)
+        PeriodicSync.setOn(context, false)
+        awaitWhatIsLeftToDo()
         PeriodicSync.setOn(context, true)
     }
+
+    private fun awaitWhatIsLeftToDo() = runBlocking { PeriodicSync.scope.coroutineContext.job.children.forEach { it.join() } }
 
     @Test
     fun theJobIsHourlyOnAnyNetworkAndSurvivesAReboot() {
@@ -58,6 +63,7 @@ class PeriodicSyncOnTheDeviceTest {
         assertTrue("the setting is on by default", PeriodicSync.isOn(context))
         PeriodicSync.apply(context, wanted = true)
         PeriodicSync.setOn(context, false)
+        awaitWhatIsLeftToDo()
         assertNull(scheduler.getPendingJob(PeriodicSync.JOB_ID))
         assertFalse(PeriodicSync.isOn(context))
     }

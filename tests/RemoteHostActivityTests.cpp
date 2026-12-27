@@ -622,6 +622,14 @@ void TestStatusTableAndFigureWords() {
       "    make -j8                                pid 5000    running             \xe2\x80\xa6 \xc2\xb7 \xe2\x80\xa6\n";
   Expect(table == expected, "the table:\n" + table + "\nexpected:\n" + expected);
 
+  const std::string hostile = remote::FormatServerStatusTable(Parse(R"({
+    "terminals": [{"handle": 1, "root": "/srv/\u001b]0;t\u0007", "cwd": "/srv/x\u009b2J", "command": "a\nb", "pid": 1}],
+    "processes": [{"handle": 2, "root": "/srv/\u001b]0;t\u0007", "argv": ["sh", "-c", "\u001b[2Jecho\r\u007f"], "pid": 2}]
+  })"));
+  Expect(hostile.find_first_of("\x1b\x07\r\x7f") == std::string::npos && hostile.find("\xc2\x9b") == std::string::npos &&
+             hostile.find("a\nb") == std::string::npos,
+         "a name sends the terminal that prints the table no control character:\n" + hostile);
+
   const auto disk = [](std::string_view fields) {
     return Parse("{\"workspaces\": [{\"root\": \"/srv/p\", \"clients\": 1" + std::string(fields) + "}]}")
         .workspaces.front();

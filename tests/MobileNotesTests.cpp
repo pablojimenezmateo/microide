@@ -24,6 +24,7 @@
 #include "platform/Trash.h"
 #include "project/NoteHistory.h"
 #include "project/FileWriteGate.h"
+#include "project/NotesSyncPolicy.h"
 #include "project/remote/NotesHubConnection.h"
 #include "project/remote/NotesHubOverStream.h"
 #include "project/remote/NotesSyncLink.h"
@@ -566,6 +567,31 @@ void TestASaveMergesWhatChangedMeanwhile() {
          "nothing outside the notes is written");
 }
 
+void TestASaveThatLandedIsKnownAfterTheNoteChangedAgain() {
+  Files files;
+  const fs::path note = files.root / "n.md";
+  const auto was_saved = [&](const char* base, const char* text) {
+    return mi_notes_was_saved(files.notes, "n.md", std::string_view(base), std::string_view(text)) != 0;
+  };
+  const auto sync = project::notes::NotesSyncOptions("Test phone", files.root, files.dir.path() / "trash");
+  const auto pull = [&](const std::string& text) {
+    Expect(sync.policy.before_replace("n.md", note).empty(), "a pull keeps the version it replaces");
+    WriteFile(note, text);
+  };
+  WriteFile(note, "first\n");
+  Expect(!was_saved("first\n", "mine\n"), "a save that never landed is not there");
+  WriteFile(note, "mine\n");
+  Expect(was_saved("first\n", "mine\n"), "the note holds the saved text");
+  pull("theirs\n");
+  Expect(was_saved("first\n", "mine\n"), "the version the pull replaced is the saved text");
+  Expect(!was_saved("theirs\n", "mine\n"), "going back to an older text is an edit that is not saved yet");
+  pull("theirs again\n");
+  Expect(!was_saved("theirs\n", "mine\n"), "also when the note changed after the edit began");
+  Expect(!was_saved("first\n", "other\n"), "a text no version holds was never saved");
+  Expect(mi_notes_was_saved(files.notes, "../x.md", std::string_view(""), std::string_view("x")) == 0,
+         "nothing outside the notes is read");
+}
+
 void TestANoteWithBytesThatAreNotTextIsSavedWhereItWasEdited() {
   Files files;
   const fs::path note = files.root / "n.md";
@@ -853,6 +879,8 @@ void RegisterMobileNotesTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MobileNotes/ANoteIsRenderedWithItsImagesAndTasks", TestANoteIsRenderedWithItsImagesAndTasks);
   AddTest(tests, "MobileNotes/ATaskIsTickedOnlyWhereItStillIs", TestATaskIsTickedOnlyWhereItStillIs);
   AddTest(tests, "MobileNotes/ASaveMergesWhatChangedMeanwhile", TestASaveMergesWhatChangedMeanwhile);
+  AddTest(tests, "MobileNotes/ASaveThatLandedIsKnownAfterTheNoteChangedAgain",
+          TestASaveThatLandedIsKnownAfterTheNoteChangedAgain);
   AddTest(tests, "MobileNotes/ANoteWithBytesThatAreNotTextIsSavedWhereItWasEdited",
           TestANoteWithBytesThatAreNotTextIsSavedWhereItWasEdited);
   AddTest(tests, "MobileNotes/AnEditOfShownTextChangesOnlyTheBytesItTouched",

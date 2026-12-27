@@ -37,6 +37,7 @@ MI_EXPORT char* mi_keys_create(MiText keys_dir, MiText kind, MiText keystore_key
                                void* wrap_context);
 MI_EXPORT char* mi_keys_rewrap(MiText keys_dir, MiText kind, MiTransform unwrap, void* unwrap_context,
                                MiText new_keystore_key, MiTransform wrap, void* wrap_context);
+MI_EXPORT char* mi_keys_forget(MiText keys_dir, MiText kind);
 MI_EXPORT char* mi_keys_list(MiText keys_dir);
 MI_EXPORT char* mi_authorized_keys(MiText keys_dir, MiText device_name);
 MI_EXPORT char* mi_jump_authorized_keys(MiText hosts_path, MiText keys_dir, MiText host_id,
@@ -90,6 +91,7 @@ MI_EXPORT char* mi_notes_read(MiNotes* notes, MiText path);
 MI_EXPORT char* mi_notes_attach(MiNotes* notes, MiText note, MiText source, MiText name);
 MI_EXPORT char* mi_notes_append(MiNotes* notes, MiText path, MiText text);
 MI_EXPORT char* mi_notes_save(MiNotes* notes, MiText path, MiText base, MiText text);
+MI_EXPORT int mi_notes_was_saved(MiNotes* notes, MiText path, MiText base, MiText text);
 MI_EXPORT char* mi_notes_toggle_task(MiNotes* notes, MiText path, int line, MiText shown);
 
 MI_EXPORT void mi_free(char* text);
@@ -108,6 +110,7 @@ MI_EXPORT void mi_terminal_set_palette(MiTerminal* terminal, const unsigned int*
 MI_EXPORT void mi_terminal_resize(MiTerminal* terminal, int rows, int columns);
 MI_EXPORT void mi_terminal_repaint(MiTerminal* terminal);
 MI_EXPORT void mi_terminal_scroll(MiTerminal* terminal, int rows_toward_older);
+MI_EXPORT void mi_terminal_follow_output(MiTerminal* terminal);
 MI_EXPORT int mi_terminal_frame(MiTerminal* terminal);
 MI_EXPORT int* mi_terminal_ops(MiTerminal* terminal, size_t* count);
 MI_EXPORT unsigned short* mi_terminal_text(MiTerminal* terminal, size_t* count);

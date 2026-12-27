@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -37,6 +38,7 @@
 #include <vector>
 
 #include "mobile/AuthorizedKeys.h"
+#include "mobile/HostLookup.h"
 #include "mobile/HostsRecord.h"
 #include "mobile/HostsStore.h"
 #include "mobile/LinkTerminalHost.h"
@@ -456,6 +458,24 @@ void TestANewUnlockWindowRewrapsTheSameKey() {
   Expect(std::string(fixture.UnwrappedKey("terminal").view()) == private_key,
          "under the new keystore key it is the same private key");
   Expect(fixture.Check(id)["ready"].AsBool(), "and it still reaches the server");
+}
+
+void TestAForgottenKeyIsNotMadeUntilItIsMadeAgain() {
+  Fixture fixture;
+  const std::string keys = fixture.keys();
+  const std::string before = Call(mi_keys_list(keys.c_str()))["terminal"]["public_key"].AsString();
+  const JsonValue forgotten = Call(mi_keys_forget(keys.c_str(), "terminal"));
+  Expect(forgotten["ok"].AsBool(), "the key is forgotten: " + forgotten["error"].AsString());
+  const JsonValue listed = Call(mi_keys_list(keys.c_str()));
+  Expect(listed["terminal"].IsNull() && !listed["background"].IsNull(), "it alone counts as not made");
+  Expect(!Call(mi_authorized_keys(keys.c_str(), "test phone"))["ok"].AsBool(),
+         "and no host is told to let its public half in");
+  Expect(Call(mi_keys_forget(keys.c_str(), "terminal"))["ok"].AsBool(), "a key that is not there is forgotten already");
+  Expect(!Call(mi_keys_forget(keys.c_str(), "../terminal"))["ok"].AsBool(), "only the two kinds are keys");
+  Expect(Call(mi_keys_create(keys.c_str(), "terminal", "microide.terminal", XorTransform, &fixture.wrapper()))["ok"].AsBool(),
+         "it is made again");
+  const std::string after = Call(mi_keys_list(keys.c_str()))["terminal"]["public_key"].AsString();
+  Expect(!after.empty() && after != before, "as a new key");
 }
 
 void TestAKeyTheHostDoesNotKnowIsRefused() {
@@ -1210,6 +1230,115 @@ void TestADialThatReachesNoAddressSaysWhy() {
          "a dial out of time says so: " + error);
 }
 
+class HeldNames {
+ public:
+  mobile::HostLookup::Resolver Resolver() {
+    return [this](const std::string& address, const std::string& service) {
+      std::unique_lock lock(mutex_);
+      asked_.push_back(address);
+      released_.wait(lock, [this] { return is_released_; });
+      addrinfo* found = nullptr;
+      if (address != "desk" || ::getaddrinfo("127.0.0.1", service.c_str(), nullptr, &found) != 0) {
+        return mobile::HostAddresses{.first = nullptr, .problem = "no such name"};
+      }
+      return mobile::HostAddresses{.first = std::unique_ptr<addrinfo, mobile::AddressesFree>(found), .problem = {}};
+    };
+  }
+
+  [[nodiscard]] std::size_t asked() const {
+    const std::lock_guard lock(mutex_);
+    return asked_.size();
+  }
+
+  void Release() {
+    {
+      const std::lock_guard lock(mutex_);
+      is_released_ = true;
+    }
+    released_.notify_all();
+  }
+
+ private:
+  mutable std::mutex mutex_;
+  std::condition_variable released_;
+  std::vector<std::string> asked_;
+  bool is_released_ = false;
+};
+
+struct Dial {
+  bool reached = false;
+  std::string error;
+};
+
+Dial DialNow(mobile::HostLookup& lookup, const std::string& address, std::uint16_t port,
+             std::chrono::steady_clock::time_point deadline,
+             const std::shared_ptr<project::remote::StreamCancel>& cancel =
+                 std::make_shared<project::remote::StreamCancel>()) {
+  Dial dial;
+  dial.reached = mobile::DialHost(lookup, address, port, cancel, deadline, &dial.error).has_value();
+  return dial;
+}
+
+struct HangingDial {
+  HangingDial(mobile::HostLookup& lookup, std::chrono::steady_clock::time_point deadline)
+      : dial(std::async(std::launch::async,
+                        [this, &lookup, deadline] {
+                          Dial ended = DialNow(lookup, "desk", 1, deadline, cancel);
+                          has_ended = true;
+                          return ended;
+                        })) {}
+
+  Dial Cancelled() {
+    cancel->Cancel();
+    Await([this] { return has_ended.load(); }, "a cancel ends the attempt while its lookup hangs");
+    return dial.get();
+  }
+
+  std::shared_ptr<project::remote::StreamCancel> cancel = std::make_shared<project::remote::StreamCancel>();
+  std::atomic<bool> has_ended = false;
+  std::future<Dial> dial;
+};
+
+void TestAnAttemptLeavesALookupThatHangs() {
+  const auto far = std::chrono::steady_clock::now() + std::chrono::hours(1);
+  HeldNames names;
+  {
+    mobile::HostLookup lookup(names.Resolver());
+    HangingDial left(lookup, far);
+    Await([&] { return names.asked() == 1; }, "the name is looked up");
+    const Dial cancelled = left.Cancelled();
+    Expect(!cancelled.reached && cancelled.error == mobile::kCancelled, "a cancel says so: " + cancelled.error);
+    const Dial late = DialNow(lookup, "desk", 1, std::chrono::steady_clock::now());
+    Expect(!late.reached && late.error == "Timed out looking up desk", "and so does a spent budget: " + late.error);
+    names.Release();
+  }
+  Expect(names.asked() >= 1, "the lookup ends by itself after its attempt is gone");
+}
+
+void TestLookupsThatHangDoNotPileUp() {
+  const auto far = std::chrono::steady_clock::now() + std::chrono::hours(1);
+  const LoopbackListener listener(8);
+  HeldNames names;
+  mobile::HostLookup lookup(names.Resolver(), 2);
+  {
+    HangingDial first(lookup, far);
+    HangingDial second(lookup, far);
+    Await([&] { return names.asked() == 2; }, "two names are looked up at once");
+    Expect(!DialNow(lookup, "desk", listener.port, std::chrono::steady_clock::now()).reached,
+           "a third waits for a place until its budget ends");
+    const Dial numeric = DialNow(lookup, "127.0.0.1", listener.port, far);
+    Expect(numeric.reached, "an address that is a number needs no place: " + numeric.error);
+    (void)first.Cancelled();
+    (void)second.Cancelled();
+  }
+  names.Release();
+  const Dial found = DialNow(lookup, "desk", listener.port, far);
+  Expect(found.reached, "a name is found once a place is free: " + found.error);
+  Expect(names.asked() == 3, "a lookup nobody waits for any more is not begun: " + std::to_string(names.asked()));
+  const Dial unknown = DialNow(lookup, "nowhere", listener.port, far);
+  Expect(unknown.error == "Could not resolve nowhere: no such name", "an unknown name says so: " + unknown.error);
+}
+
 constexpr std::chrono::milliseconds kIntoTheHang{500};
 
 void ExpectALinkEndsAnAttemptTheHostNeverAnswers(Fixture& fixture, const std::string& id, const std::string& hole) {
@@ -1280,9 +1409,11 @@ void TestALinkEndsAnAttemptAHostBehindAJumpNeverAnswers() {
 }
 
 std::atomic<bool> g_host_was_asked{false};
+std::atomic<pthread_t> g_asking_thread{};
 
 int NoteTheHostWasAsked(const char* site, std::string_view) {
   if (std::string_view(site) == "link.asked") {
+    g_asking_thread = ::pthread_self();
     g_host_was_asked = true;
   }
   return 0;
@@ -1351,6 +1482,47 @@ void TestLeavingEndsAQuestionAHostDoesNotAnswer() {
   Fixture fixture;
   ExpectLeavingEndsAQuestionTheHostDoesNotAnswer(fixture, "the terminal list", &mi_link_terminals);
   ExpectLeavingEndsAQuestionTheHostDoesNotAnswer(fixture, "the folder list", &mi_link_folders);
+}
+
+std::atomic<int> g_signals_handled{0};
+
+class HandledSignal {
+ public:
+  HandledSignal() {
+    g_signals_handled = 0;
+    struct sigaction handled {};
+    handled.sa_handler = [](int) { ++g_signals_handled; };
+    ::sigaction(SIGUSR1, &handled, &saved_);
+  }
+  ~HandledSignal() { ::sigaction(SIGUSR1, &saved_, nullptr); }
+  HandledSignal(const HandledSignal&) = delete;
+  HandledSignal& operator=(const HandledSignal&) = delete;
+
+  void Interrupt(pthread_t thread, int times) const {
+    for (int sent = 1; sent <= times; ++sent) {
+      Expect(::pthread_kill(thread, SIGUSR1) == 0, "the thread is signalled");
+      Await([sent] { return g_signals_handled.load() >= sent; }, "the thread handles the signal and still runs");
+    }
+  }
+
+ private:
+  struct sigaction saved_ {};
+};
+
+void TestASignalDoesNotEndAQuestion() {
+  Fixture fixture;
+  PhoneOfAHostThatStopsAnswering phone(fixture);
+  const HostAskedWatch asked;
+  const HandledSignal signal;
+  const Cancel cancel;
+  std::future<JsonValue> asking =
+      std::async(std::launch::async, [&] { return Call(mi_link_terminals(phone.link.get(), cancel.get())); });
+  asked.AwaitAsked("the host is asked for its terminals");
+  signal.Interrupt(g_asking_thread, 20);
+  cancel.Now();
+  const JsonValue answer = asking.get();
+  Expect(answer["error"].AsString() == "cancelled",
+         "the question still waits after a signal: " + util::SerializeJson(answer));
 }
 
 void TestALinkClosedWhileItIsAskedAnswersTheQuestion() {
@@ -1437,6 +1609,7 @@ void RegisterMobileSshTests(std::vector<TestCase>& tests) {
           TestDestroyingAStreamWhoseHostDoesNotReadReturns);
   AddTest(tests, "MobileSsh/TheBackgroundKeyRunsOnlyTheForcedCommand", TestTheBackgroundKeyRunsOnlyTheForcedCommand);
   AddTest(tests, "MobileSsh/AKeyCheckReportsTheScopeTheHostEnforces", TestAKeyCheckReportsTheScopeTheHostEnforces);
+  AddTest(tests, "MobileSsh/AForgottenKeyIsNotMadeUntilItIsMadeAgain", TestAForgottenKeyIsNotMadeUntilItIsMadeAgain);
   AddTest(tests, "MobileSsh/ANewUnlockWindowRewrapsTheSameKey", TestANewUnlockWindowRewrapsTheSameKey);
   AddTest(tests, "MobileSsh/AKeyTheHostDoesNotKnowIsRefused", TestAKeyTheHostDoesNotKnowIsRefused);
   AddTest(tests, "MobileSsh/AHostWithNoServerIsReportedAsSuch", TestAHostWithNoServerIsReportedAsSuch);
@@ -1445,7 +1618,10 @@ void RegisterMobileSshTests(std::vector<TestCase>& tests) {
           TestWhatAServerSaysWhileItsStartIsConfirmedIsNotLost);
   AddTest(tests, "MobileSsh/WhatATargetSaysWhileTheForwardIsConfirmedIsNotLost",
           TestWhatATargetSaysWhileTheForwardIsConfirmedIsNotLost);
+  AddTest(tests, "MobileSsh/AnAttemptLeavesALookupThatHangs", TestAnAttemptLeavesALookupThatHangs);
+  AddTest(tests, "MobileSsh/LookupsThatHangDoNotPileUp", TestLookupsThatHangDoNotPileUp);
   AddTest(tests, "MobileSsh/LeavingEndsAQuestionAHostDoesNotAnswer", TestLeavingEndsAQuestionAHostDoesNotAnswer);
+  AddTest(tests, "MobileSsh/ASignalDoesNotEndAQuestion", TestASignalDoesNotEndAQuestion);
   AddTest(tests, "MobileSsh/ALinkClosedWhileItIsAskedAnswersTheQuestion",
           TestALinkClosedWhileItIsAskedAnswersTheQuestion);
   AddTest(tests, "MobileSsh/LeavingEndsAKeyCheckAHostDoesNotAnswer", TestLeavingEndsAKeyCheckAHostDoesNotAnswer);

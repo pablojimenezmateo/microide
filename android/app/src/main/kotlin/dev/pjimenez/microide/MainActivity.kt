@@ -20,6 +20,7 @@ import dev.pjimenez.microide.ui.AppState
 import dev.pjimenez.microide.ui.sharedFrom
 import dev.pjimenez.microide.ui.theme.MicroideTheme
 import kotlin.coroutines.resume
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 
 class MainActivity : FragmentActivity() {
@@ -37,7 +38,7 @@ class MainActivity : FragmentActivity() {
             return
         }
         state.notes.hide(PeriodicSync.onWifi(this, getSystemService(ConnectivityManager::class.java).activeNetwork))
-        PeriodicSync.reconcile(this, bridge)
+        PeriodicSync.scope.launch { PeriodicSync.reconcile(applicationContext, bridge) }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

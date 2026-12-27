@@ -294,6 +294,17 @@ char* mi_keys_rewrap(MiText keys_dir, MiText kind, MiTransform unwrap, void* unw
   return Done();
 }
 
+char* mi_keys_forget(MiText keys_dir, MiText kind) {
+  if (!IsKeyKind(Text(kind))) {
+    return Refuse("The key kind is terminal or background");
+  }
+  std::error_code error;
+  if (!mobile::RemoveKeyFiles(Text(keys_dir), Text(kind), &error)) {
+    return Refuse("The old key could not be removed: " + microide::util::DescribeWriteError(error));
+  }
+  return Done();
+}
+
 char* mi_keys_list(MiText keys_dir) {
   JsonObject keys;
   for (const std::string_view kind : {"terminal", "background"}) {

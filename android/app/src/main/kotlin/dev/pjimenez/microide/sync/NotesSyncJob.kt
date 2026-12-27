@@ -8,20 +8,30 @@ import dev.pjimenez.microide.bridge.KeyRing
 import dev.pjimenez.microide.bridge.Notes
 import dev.pjimenez.microide.deviceName
 import dev.pjimenez.microide.ui.NotesPlace
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
 
 class NotesSyncJob : JobService() {
+    private val bridge by lazy { Bridge(filesDir, noBackupFilesDir) }
+    private val scope = MainScope()
+    private var starting: Job? = null
     private var own: NotesPlace? = null
     private var borrowed: NotesPlace? = null
 
     override fun onStartJob(params: JobParameters): Boolean {
-        val bridge = Bridge(filesDir, noBackupFilesDir)
-        if (!PeriodicSync.reconcile(this, bridge)) {
-            return false
+        starting = scope.launch {
+            if (PeriodicSync.reconcile(this@NotesSyncJob, bridge) && NotesPlace.open?.isShown != true) {
+                sync(params)
+            } else {
+                jobFinished(params, false)
+            }
         }
+        return true
+    }
+
+    private fun sync(params: JobParameters) {
         val shared = NotesPlace.open
-        if (shared?.isShown == true) {
-            return false
-        }
         val place = shared ?: NotesPlace().also { own = it }
         borrowed = shared
         val keys = KeyRing(bridge)
@@ -34,10 +44,10 @@ class NotesSyncJob : JobService() {
             release()
             jobFinished(params, false)
         }
-        return true
     }
 
     override fun onStopJob(params: JobParameters): Boolean {
+        starting?.cancel()
         borrowed?.stopBackgroundSync()
         release()
         return false

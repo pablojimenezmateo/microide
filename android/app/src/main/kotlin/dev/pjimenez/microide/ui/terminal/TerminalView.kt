@@ -94,9 +94,15 @@ class TerminalView(
     }
 
     private fun showNotYetTyped() {
-        if (painter.show(composing + hardwareKeys.heldAccent)) {
-            invalidate()
+        val notYetTyped = composing + hardwareKeys.heldAccent
+        if (!painter.show(notYetTyped)) {
+            return
         }
+        if (notYetTyped.isNotEmpty()) {
+            TerminalNative.followOutput(handle)
+            pullFrame()
+        }
+        invalidate()
     }
 
     fun paste(value: String) {

@@ -31,6 +31,8 @@ object TerminalNative {
 
     @JvmStatic external fun scroll(handle: Long, rowsTowardOlder: Int)
 
+    @JvmStatic external fun followOutput(handle: Long)
+
     @JvmStatic external fun frame(handle: Long): Boolean
 
     @JvmStatic external fun ops(handle: Long): ByteBuffer
