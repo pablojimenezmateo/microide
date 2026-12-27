@@ -165,6 +165,51 @@ bool CopyDescriptorContents(int from_fd, int to_fd, std::error_code* error) {
   }
 }
 
+namespace {
+
+bool FailWith(std::error_code* error, int code) {
+  if (error != nullptr) {
+    *error = std::error_code(code != 0 ? code : EIO, std::generic_category());
+  }
+  return false;
+}
+
+}
+
+UniqueFd OpenRegularFileForReading(const std::filesystem::path& file, std::error_code* error) {
+  UniqueFd in(::open(file.c_str(), O_RDONLY | O_CLOEXEC));
+  struct stat info {};
+  if (!in.IsValid() || ::fstat(in.Get(), &info) != 0) {
+    FailWith(error, errno);
+    return UniqueFd();
+  }
+  if (!S_ISREG(info.st_mode)) {
+    FailWith(error, S_ISDIR(info.st_mode) ? EISDIR : EINVAL);
+    return UniqueFd();
+  }
+  return in;
+}
+
+bool CopyOpenFileDurably(int from_fd, const std::filesystem::path& staging, std::error_code* error) {
+  UniqueFd out(::open(staging.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, kNewFileMode));
+  if (!out.IsValid()) {
+    return FailWith(error, errno);
+  }
+  if (!CopyDescriptorContents(from_fd, out.Get(), error)) {
+    return false;
+  }
+  if (::fsync(out.Get()) != 0 || ::close(out.Release()) != 0) {
+    return FailWith(error, errno);
+  }
+  return true;
+}
+
+bool CopyRegularFileDurably(const std::filesystem::path& source, const std::filesystem::path& staging,
+                            std::error_code* error) {
+  const UniqueFd in = OpenRegularFileForReading(source, error);
+  return in.IsValid() && CopyOpenFileDurably(in.Get(), staging, error);
+}
+
 bool RenameReplacing(const std::filesystem::path& from, const std::filesystem::path& to,
                      std::error_code* error_out) {
   std::error_code error;

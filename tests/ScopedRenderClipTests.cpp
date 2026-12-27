@@ -176,6 +176,47 @@ void TestAPaneClipReachesNoFurtherThanThePane() {
   }
 }
 
+void TestAPaneClipKeepsEveryDevicePixelInsideThePane() {
+  EnsureDummySdlVideoInitialized();
+  for (const float scale : {1.0f, 1.25f, 1.8f}) {
+    const int logical_w = 400;
+    const int logical_h = 300;
+    const int device_w = static_cast<int>(std::lround(static_cast<float>(logical_w) * scale));
+    const int device_h = static_cast<int>(std::lround(static_cast<float>(logical_h) * scale));
+    SoftwareCanvas canvas(device_w, device_h);
+    SDL_Renderer* renderer = canvas.renderer();
+    Expect(SDL_SetRenderLogicalPresentation(renderer, logical_w, logical_h, SDL_LOGICAL_PRESENTATION_STRETCH),
+           "the canvas takes a logical presentation");
+    for (const SDL_FRect pane : {SDL_FRect{37.889f, 41.556f, 100.0f, 60.0f}, SDL_FRect{37.5f, 41.5f, 100.6f, 60.6f},
+                                 SDL_FRect{37.0f, 41.0f, 100.0f, 60.0f}}) {
+      SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+      SDL_RenderClear(renderer);
+      {
+        const render::ScopedRenderClip scope(renderer, pane);
+        SDL_SetRenderDrawColor(renderer, 255, 0, 0, 255);
+        const SDL_FRect beyond{0.0f, 0.0f, static_cast<float>(logical_w), static_cast<float>(logical_h)};
+        SDL_RenderFillRect(renderer, &beyond);
+      }
+      const int first_x = static_cast<int>(std::ceil(pane.x * scale));
+      const int first_y = static_cast<int>(std::ceil(pane.y * scale));
+      const int end_x = static_cast<int>(std::floor((pane.x + pane.w) * scale));
+      const int end_y = static_cast<int>(std::floor((pane.y + pane.h) * scale));
+      int missing = 0;
+      for (int y = first_y; y < end_y; ++y) {
+        for (int x = first_x; x < end_x; ++x) {
+          if (canvas.PixelAt(x, y).r != 255) {
+            ++missing;
+          }
+        }
+      }
+      Expect(missing == 0, "at " + std::to_string(scale) + " a pane from " + std::to_string(pane.x) + "," +
+                               std::to_string(pane.y) + " of " + std::to_string(pane.w) + "x" +
+                               std::to_string(pane.h) + " clips away " + std::to_string(missing) +
+                               " device pixel(s) that lie wholly inside it");
+    }
+  }
+}
+
 void TestAFractionalPaneClipsAlikeUnderAnyDamage() {
   EnsureDummySdlVideoInitialized();
   for (const float scale : {1.8f, 1.75f, 1.5f, 1.25f}) {
@@ -491,6 +532,8 @@ void RegisterScopedRenderClipTests(std::vector<TestCase>& tests) {
           TestNarrowsInDevicePixelsAtAFractionalScale);
   AddTest(tests, "ScopedRenderClip/PartialAndFullFramesClipASurfaceAlikeAtWideGrids",
           TestPartialAndFullFramesClipASurfaceAlikeAtWideGrids);
+  AddTest(tests, "ScopedRenderClip/APaneClipKeepsEveryDevicePixelInsideThePane",
+          TestAPaneClipKeepsEveryDevicePixelInsideThePane);
   AddTest(tests, "ScopedRenderClip/APaneClipReachesNoFurtherThanThePane",
           TestAPaneClipReachesNoFurtherThanThePane);
   AddTest(tests, "ScopedRenderClip/AdjacentFillsTileASoftwareCanvasAtAFractionalScale",

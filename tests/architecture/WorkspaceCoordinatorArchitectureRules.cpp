@@ -776,7 +776,7 @@ const SourcePattern& ServiceForwardingHookPattern() {
 
 RuleResult CheckGitGathersRunOnTheGatherWorker(const std::filesystem::path& repo_root) {
   RuleResult result;
-  result.label = "a git gather runs on the gather worker, never on a file reader that project close flushes";
+  result.label = "a git gather runs on the gather worker, never on a file reader";
   result.hard_fail = true;
   const std::filesystem::path workspace_dir = repo_root / "src/workspace";
   if (!RequireRuleTarget(result, workspace_dir)) {
@@ -803,9 +803,9 @@ RuleResult CheckGitGathersRunOnTheGatherWorker(const std::filesystem::path& repo
         result.violations.push_back(Violation{
             .path = path,
             .line = LineNumberAt(text, at),
-            .message = "run_off_shell_thread posts its git gather to file_io_.gathers: project close and switch "
-                       "flush the file readers, so a gather there holds the window for every git call it has left "
-                       "(soak 7ff52075dc30)",
+            .message = "run_off_shell_thread posts its git gather to file_io_.gathers, which cancels by project: "
+                       "on the one file reader a gather holds every file open behind it for each git call it has "
+                       "left (soak 7ff52075dc30)",
         });
       }
     }
@@ -815,6 +815,57 @@ RuleResult CheckGitGathersRunOnTheGatherWorker(const std::filesystem::path& repo
         .path = workspace_dir,
         .line = 1,
         .message = "found no `run_off_shell_thread = [` under src/workspace; this rule now scans nothing and cannot fail",
+    });
+  }
+  return result;
+}
+
+RuleResult CheckReadWorkerStepsOwnWhatTheyTouch(const std::filesystem::path& repo_root) {
+  RuleResult result;
+  result.label = "a read's worker step owns what it touches: closing a project does not wait for it";
+  result.hard_fail = true;
+  const std::filesystem::path workspace_dir = repo_root / "src/workspace";
+  if (!RequireRuleTarget(result, workspace_dir)) {
+    return result;
+  }
+  const SourcePattern worker_step(R"(\.on_worker\s*=\s*\[([^\]]*)\])");
+  const SourcePattern borrows(R"((?:^|,)\s*(?:this\b|\*this\b|&)|=\s*&)");
+  std::size_t steps = 0;
+  for (const std::filesystem::path& path : SourceFilesUnder(workspace_dir)) {
+    const std::string text = ReadText(path);
+    const std::vector<bool> is_code = BuildCodeMask(text);
+    for (auto match = SourceMatchIterator(text.begin(), text.end(), worker_step); match != SourceMatchIterator();
+         ++match) {
+      const auto at = static_cast<std::size_t>(match->position());
+      if (at < is_code.size() && !is_code[at]) {
+        continue;
+      }
+      ++steps;
+      if (Search((*match)[1].str(), borrows)) {
+        result.violations.push_back(Violation{
+            .path = path,
+            .line = LineNumberAt(text, at),
+            .message = "an on_worker step captures this, a reference or an address: a project is closed while its "
+                       "reads are still on the reader thread, so the step holds what it uses by value or by "
+                       "shared ownership (soak 049ca74b0cee)",
+        });
+      }
+    }
+  }
+  if (steps == 0) {
+    result.missing_targets.push_back(Violation{
+        .path = workspace_dir,
+        .line = 1,
+        .message = "found no `.on_worker = [` under src/workspace; this rule now scans nothing and cannot fail",
+    });
+  }
+  const std::filesystem::path request = workspace_dir / "git/CompareTabLoad.h";
+  if (Search(ReadRuleTarget(result, request), SourcePattern(R"(ProcessLauncher\s*\*)"))) {
+    result.violations.push_back(Violation{
+        .path = request,
+        .line = 1,
+        .message = "a compare load runs git on the reader thread after its project may have closed: the request "
+                   "holds its launcher as a shared_ptr, never a raw pointer",
     });
   }
   return result;
@@ -991,6 +1042,34 @@ void RunServiceDirectionRuleFixtures() {
   Expect(!CheckGitGathersRunOnTheGatherWorker(root).missing_targets.empty(),
          "a tree with no runner must report a missing target, not pass");
   std::filesystem::remove(runner);
+
+  const auto reader = root / "src/workspace/Reader.cpp";
+  const auto load_request = root / "src/workspace/git/CompareTabLoad.h";
+  WriteFile(load_request, "struct CompareTabLoadRequest {\n  std::shared_ptr<const platform::ProcessLauncher> launcher;\n};\n");
+  WriteFile(reader, "void F() {\n  reads.Begin({.on_worker = [this, path](std::string&) { Use(path); }});\n"
+                    "  reads.Begin({.on_worker = [&](std::string&) { Use(path); }});\n"
+                    "  reads.Begin({.on_worker = [path, launcher = &state.launcher()](std::string&) { Use(path); }});\n"
+                    "  reads.Begin({.on_worker = [path, &state](std::string&) { Use(path); }});\n}\n");
+  Expect(CheckReadWorkerStepsOwnWhatTheyTouch(root).violations.size() == 4,
+         "the worker-step rule must flag this, a default reference capture, an address and a named reference");
+  WriteFile(reader, "void F() {\n  reads.Begin({.on_worker = [loaded, path, launcher = std::move(launcher)](std::string& bytes) "
+                    "{ loaded->Adopt(path, bytes); },\n"
+                    "               .on_complete = [this, &search](Completion done) { Apply(done); }});\n"
+                    "  // .on_worker = [this](std::string&) {}\n}\n");
+  Expect(CheckReadWorkerStepsOwnWhatTheyTouch(root).violations.empty(),
+         "a step that owns its captures passes; on_complete runs on the shell thread and a comment is not a step");
+  WriteFile(load_request, "struct CompareTabLoadRequest {\n  const platform::ProcessLauncher* launcher = nullptr;\n};\n");
+  Expect(CheckReadWorkerStepsOwnWhatTheyTouch(root).violations.size() == 1,
+         "the worker-step rule must flag a compare load request that borrows its launcher");
+  std::filesystem::remove(load_request);
+  Expect(!CheckReadWorkerStepsOwnWhatTheyTouch(root).missing_targets.empty(),
+         "a tree without the compare load request must report a missing target, not pass");
+  WriteFile(load_request, "struct CompareTabLoadRequest {};\n");
+  WriteFile(reader, "void F() {}\n");
+  Expect(!CheckReadWorkerStepsOwnWhatTheyTouch(root).missing_targets.empty(),
+         "a tree with no worker step must report a missing target, not pass");
+  std::filesystem::remove(reader);
+  std::filesystem::remove(load_request);
 
   WriteFile(factory,
             "Coord& WorkspaceShell::MakeCoord() {\n"

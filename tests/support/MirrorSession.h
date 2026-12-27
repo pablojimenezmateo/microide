@@ -2,11 +2,14 @@
 
 #include "TestSupport.h"
 
+#include "platform/Trash.h"
+
 #include "project/remote/MirrorStore.h"
 #include "project/remote/MirrorSyncEngine.h"
 #include "project/remote/RemoteConnection.h"
 #include "project/remote/RemoteServerClient.h"
 #include "project/remote/RemoteWorkspace.h"
+#include "support/HoldClock.h"
 #include "support/TestPaths.h"
 
 #include <chrono>
@@ -35,6 +38,7 @@ struct MirrorSession {
   std::function<void()> on_changed;
   std::function<void(std::size_t landed)> on_materialized;
   std::vector<std::string> server_prefix;
+  HoldClock hold_clock;
 
   MirrorSession() { std::filesystem::create_directories(host); }
 
@@ -58,6 +62,10 @@ struct MirrorSession {
 
   void Connect(remote::MirrorSyncEngine::Options options = {}) {
     engine.reset();
+    options.hold_clock = hold_clock.Reader();
+    if (options.policy.trash.empty()) {
+      options.policy.trash = platform::SystemTrashFolder();
+    }
     client = StartServer();
     std::string error;
     connection = std::make_shared<remote::RemoteConnection>(client);

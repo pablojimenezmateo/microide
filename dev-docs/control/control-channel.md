@@ -179,7 +179,7 @@ Query verbs: `debug-state`, `breakpoints`, `function-breakpoints`,
 `exception-filters`, `tabs`, `projects`, `status`, `launch-configs`, `adapters`,
 `editor`, `commands`, `terminals`, `terminal-output`, `notifications`,
 `keybindings`, `settings`, `ui`, `buffer`, `documents`, `output`, `action-counts`, `hit-test`,
-`surface`, `persistence`, `compare`, `idle`, `crash-points`, `invariants`, `code-coverage`, `memory`. `ControlQueryVerbs()` is the one list: the dispatcher refuses a verb
+`surface`, `persistence`, `compare`, `idle`, `crash-points`, `invariants`, `code-coverage`, `memory`, `note-clock`. `ControlQueryVerbs()` is the one list: the dispatcher refuses a verb
 missing from it, and a test asks every listed verb.
 
 **What the structure must hold (`invariants`).** `{ok, violations: [{rule, detail}],
@@ -450,6 +450,20 @@ completion the main thread has not run yet -- opens and the reloads of external
 rewrites. The monkey's clean-buffer rule waits for zero before it calls a clean
 buffer that differs from its file stale: a reload queued behind a big file's
 read lands seconds after the rewrite.
+
+**The clock note reminders read (`note-clock`).** `{now, aheadSeconds, reminders:
+[{note, due, unseen}]}`: the time the reminder service reads (unix seconds), how
+far it has been moved ahead of the wall clock, and every reminder with its next
+time (`0`: none) and whether it has rung unseen. With `{"advance": <seconds>}`
+(0 to ten years; the clock never moves back) it is moved ahead first and what is
+due by then is asked to ring, exactly as when the alarm fires: a test or the QA
+monkey sees a reminder's time come without waiting for it. A ring is claimed in
+the note's file off the shell thread (several windows on one notes folder ring
+once), so the answer to the move still lists the reminder as pending; a later
+`note-clock` shows it rung. The alarm itself stays on the
+wall clock (`NoteClock::WallTimeOf`), so a reminder due 30 s after the moved
+time still rings 30 s later. Nothing else reads this clock, and a restart
+starts it at the wall clock again.
 
 **Everything reachable (`surface`).** The inventory the QA monkey's coverage is
 measured against (`dev-docs/project/safety-plan.md` W1.7), read from the app's own

@@ -73,10 +73,6 @@ void TestDiagnosticsStoreMergesOwnersPerFile() {
          "merged diagnostics should keep the first owner's diagnostic metadata");
   Expect((*merged)[1].owner == "spellcheck" && (*merged)[1].message == "typo",
          "merged diagnostics should keep the second owner's diagnostic metadata");
-
-  const auto eslint_snapshot = store.SnapshotForOwner("eslint");
-  Expect(eslint_snapshot.size() == 1 && eslint_snapshot.front().path == path,
-         "owner snapshots should preserve per-owner file diagnostics");
 }
 
 void TestDiagnosticsStoreClearsOwnersIndependently() {

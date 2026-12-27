@@ -72,7 +72,7 @@ HunkScratch& HunkScratchForThread() {
 void AppendDeleteOps(std::span<const std::string_view> lines,
                      std::size_t begin,
                      std::size_t end,
-                     std::vector<DiffOp>& ops) {
+                     DiffOps& ops) {
   for (std::size_t i = begin; i < end; ++i) {
     ops.push_back(DiffOp{DiffOpKind::Delete, lines[i]});
   }
@@ -81,7 +81,7 @@ void AppendDeleteOps(std::span<const std::string_view> lines,
 void AppendInsertOps(std::span<const std::string_view> lines,
                      std::size_t begin,
                      std::size_t end,
-                     std::vector<DiffOp>& ops) {
+                     DiffOps& ops) {
   for (std::size_t i = begin; i < end; ++i) {
     ops.push_back(DiffOp{DiffOpKind::Insert, lines[i]});
   }
@@ -123,22 +123,22 @@ struct AnchorInfo {
 };
 
 struct DiffScratch {
-  std::vector<std::uint32_t> left_ids;
-  std::vector<std::uint32_t> right_ids;
-  std::vector<std::uint32_t> class_occurrences;
-  std::vector<std::size_t> left_match_weight;
-  std::vector<std::size_t> dp;
+  util::LargeVector<std::uint32_t> left_ids;
+  util::LargeVector<std::uint32_t> right_ids;
+  util::LargeVector<std::uint32_t> class_occurrences;
+  util::LargeVector<std::size_t> left_match_weight;
+  util::LargeVector<std::size_t> dp;
   util::FlatDedupSet<std::string_view> line_ids{0};
   util::FlatDedupSet<std::string_view, IgnoreWhitespaceLineHash, IgnoreWhitespaceLineEq>
       whitespace_insensitive_line_ids{0};
-  std::vector<AnchorInfo> info_by_id;
-  std::vector<std::pair<std::size_t, std::size_t>> candidates;
-  std::vector<std::size_t> pile_tops;
-  std::vector<std::size_t> pile_candidate_indices;
-  std::vector<std::size_t> predecessor;
-  std::vector<std::vector<std::pair<std::size_t, std::size_t>>> anchors_by_depth;
-  std::vector<std::int32_t> furthest;
-  std::vector<std::int32_t> furthest_trace;
+  util::LargeVector<AnchorInfo> info_by_id;
+  util::LargeVector<std::pair<std::size_t, std::size_t>> candidates;
+  util::LargeVector<std::size_t> pile_tops;
+  util::LargeVector<std::size_t> pile_candidate_indices;
+  util::LargeVector<std::size_t> predecessor;
+  std::vector<util::LargeVector<std::pair<std::size_t, std::size_t>>> anchors_by_depth;
+  util::LargeVector<std::int32_t> furthest;
+  util::LargeVector<std::int32_t> furthest_trace;
 };
 
 struct LexCheckpoint {
@@ -158,15 +158,15 @@ struct SideLexCheckpoints {
 };
 
 struct CompareBuildScratch {
-  std::vector<std::string_view> left_lines;
+  util::LargeVector<std::string_view> left_lines;
   CompareTextBuffer left_lines_source;
   SideLexCheckpoints left_lex;
-  std::vector<std::string_view> right_lines;
+  util::LargeVector<std::string_view> right_lines;
   CompareTextBuffer right_lines_source;
   SideLexCheckpoints right_lex;
   std::vector<OffsetLexCheckpoint> right_tail_offsets;
   std::vector<LexCheckpoint> right_tail;
-  std::vector<DiffOp> ops;
+  DiffOps ops;
   DiffScratch diff;
   HunkRefinementCache hunk_refinements;
 };
@@ -183,7 +183,7 @@ void AppendEqualPairs(std::span<const std::string_view> left_lines,
                       std::size_t left_end,
                       std::span<const std::string_view> right_lines,
                       std::size_t right_begin,
-                      std::vector<DiffOp>& ops) {
+                      DiffOps& ops) {
   for (std::size_t offset = 0; left_begin + offset < left_end; ++offset) {
     ops.push_back(DiffOp{DiffOpKind::Equal, left_lines[left_begin + offset],
                          right_lines[right_begin + offset]});
@@ -194,16 +194,16 @@ void AppendExactLineOps(std::span<const std::string_view> left_lines,
                         std::span<const std::string_view> right_lines,
                         const CompareBuildOptions& options,
                         DiffScratch& scratch,
-                        std::vector<DiffOp>& ops) {
+                        DiffOps& ops) {
   const std::size_t left_count = left_lines.size();
   const std::size_t right_count = right_lines.size();
   if (left_count == 0 && right_count == 0) {
     return;
   }
 
-  std::vector<std::uint32_t>& left_ids = scratch.left_ids;
-  std::vector<std::uint32_t>& right_ids = scratch.right_ids;
-  std::vector<std::uint32_t>& class_occurrences = scratch.class_occurrences;
+  auto& left_ids = scratch.left_ids;
+  auto& right_ids = scratch.right_ids;
+  auto& class_occurrences = scratch.class_occurrences;
   left_ids.assign(left_count, 0);
   right_ids.assign(right_count, 0);
   class_occurrences.clear();
@@ -228,7 +228,7 @@ void AppendExactLineOps(std::span<const std::string_view> left_lines,
     assign_ids(scratch.line_ids);
   }
 
-  std::vector<std::size_t>& left_match_weight = scratch.left_match_weight;
+  auto& left_match_weight = scratch.left_match_weight;
   left_match_weight.assign(left_count, 1);
   for (std::size_t i = 0; i < left_count; ++i) {
     left_match_weight[i] = LineMatchWeight(left_lines[i], SignificantBytes(left_lines[i]),
@@ -236,7 +236,7 @@ void AppendExactLineOps(std::span<const std::string_view> left_lines,
   }
 
   const std::size_t stride = right_count + 1;
-  std::vector<std::size_t>& dp = scratch.dp;
+  auto& dp = scratch.dp;
   dp.assign((left_count + 1) * stride, 0);
   auto at = [&](std::size_t i, std::size_t j) -> std::size_t& { return dp[i * stride + j]; };
 
@@ -289,13 +289,13 @@ void BuildUniqueLineAnchors(std::span<const std::string_view> left_lines,
                             std::size_t right_begin,
                             std::size_t right_end,
                             DiffScratch& scratch,
-                            std::vector<std::pair<std::size_t, std::size_t>>& anchors) {
+                            util::LargeVector<std::pair<std::size_t, std::size_t>>& anchors) {
   anchors.clear();
 
   const std::size_t line_count = (left_end - left_begin) + (right_end - right_begin);
   util::FlatDedupSet<std::string_view>& line_ids = scratch.line_ids;
   line_ids.Reset(line_count);
-  std::vector<AnchorInfo>& info_by_id = scratch.info_by_id;
+  auto& info_by_id = scratch.info_by_id;
   info_by_id.clear();
   info_by_id.reserve(line_count);
   const auto info_for = [&](std::string_view line) -> AnchorInfo& {
@@ -316,7 +316,7 @@ void BuildUniqueLineAnchors(std::span<const std::string_view> left_lines,
     info.right_index = i;
   }
 
-  std::vector<std::pair<std::size_t, std::size_t>>& candidates = scratch.candidates;
+  auto& candidates = scratch.candidates;
   candidates.clear();
   candidates.reserve(std::min(left_end - left_begin, right_end - right_begin));
   for (std::size_t id = 0; id < info_by_id.size(); ++id) {
@@ -334,9 +334,9 @@ void BuildUniqueLineAnchors(std::span<const std::string_view> left_lines,
   }
 
   const std::size_t kNoIndex = std::numeric_limits<std::size_t>::max();
-  std::vector<std::size_t>& pile_tops = scratch.pile_tops;
-  std::vector<std::size_t>& pile_candidate_indices = scratch.pile_candidate_indices;
-  std::vector<std::size_t>& predecessor = scratch.predecessor;
+  auto& pile_tops = scratch.pile_tops;
+  auto& pile_candidate_indices = scratch.pile_candidate_indices;
+  auto& predecessor = scratch.predecessor;
   pile_tops.clear();
   pile_candidate_indices.clear();
   predecessor.assign(candidates.size(), kNoIndex);
@@ -378,14 +378,14 @@ bool AppendShortestEditScriptOps(std::span<const std::string_view> left_lines,
                                  std::size_t right_end,
                                  const CompareBuildOptions& options,
                                  DiffScratch& scratch,
-                                 std::vector<DiffOp>& ops) {
+                                 DiffOps& ops) {
   const auto n = static_cast<std::int64_t>(left_end - left_begin);
   const auto m = static_cast<std::int64_t>(right_end - right_begin);
   const auto max_edits =
       static_cast<std::int64_t>(std::min(kMaxShortestScriptEdits, static_cast<std::size_t>(n + m)));
   const std::int64_t offset = max_edits + 1;
-  std::vector<std::int32_t>& furthest = scratch.furthest;
-  std::vector<std::int32_t>& trace = scratch.furthest_trace;
+  auto& furthest = scratch.furthest;
+  auto& trace = scratch.furthest_trace;
   furthest.assign(static_cast<std::size_t>(2 * offset + 1), 0);
   trace.clear();
   const auto x_at = [&](std::int64_t k) -> std::int32_t& { return furthest[static_cast<std::size_t>(k + offset)]; };
@@ -447,7 +447,7 @@ bool AppendShortestEditScriptOps(std::span<const std::string_view> left_lines,
   return true;
 }
 
-std::vector<std::pair<std::size_t, std::size_t>>& AnchorsAtDepth(DiffScratch& scratch,
+util::LargeVector<std::pair<std::size_t, std::size_t>>& AnchorsAtDepth(DiffScratch& scratch,
                                                                  std::size_t depth) {
   if (scratch.anchors_by_depth.size() <= kMaxAnchoredFallbackDepth) {
     scratch.anchors_by_depth.resize(kMaxAnchoredFallbackDepth + 1);
@@ -463,7 +463,7 @@ void AppendAnchoredFallbackOps(std::span<const std::string_view> left_lines,
                                std::size_t right_end,
                                const CompareBuildOptions& options,
                                DiffScratch& scratch,
-                               std::vector<DiffOp>& ops,
+                               DiffOps& ops,
                                std::size_t depth) {
   while (left_begin < left_end && right_begin < right_end &&
          LinesEqualForDiff(left_lines[left_begin], right_lines[right_begin], options)) {
@@ -520,7 +520,7 @@ void AppendAnchoredFallbackOps(std::span<const std::string_view> left_lines,
     return;
   }
 
-  std::vector<std::pair<std::size_t, std::size_t>>& anchors = AnchorsAtDepth(scratch, depth);
+  util::LargeVector<std::pair<std::size_t, std::size_t>>& anchors = AnchorsAtDepth(scratch, depth);
   BuildUniqueLineAnchors(left_lines, left_begin, left_suffix, right_lines, right_begin,
                          right_suffix, scratch, anchors);
   if (anchors.empty()) {
@@ -645,17 +645,17 @@ CompareTextBuffer MakeCompareText(std::string text) {
   return std::make_shared<const std::string>(std::move(text));
 }
 
-std::vector<DiffOp> BuildLineDiffOps(std::span<const std::string_view> left_lines,
+DiffOps BuildLineDiffOps(std::span<const std::string_view> left_lines,
                                      std::span<const std::string_view> right_lines,
                                      LineDiffBuildStats* stats) {
   return BuildLineDiffOps(left_lines, right_lines, CompareBuildOptions{}, stats);
 }
 
-std::vector<DiffOp> BuildLineDiffOps(std::span<const std::string_view> left_lines,
+DiffOps BuildLineDiffOps(std::span<const std::string_view> left_lines,
                                      std::span<const std::string_view> right_lines,
                                      const CompareBuildOptions& options,
                                      LineDiffBuildStats* stats) {
-  std::vector<DiffOp> ops;
+  DiffOps ops;
   detail::DiffScratch scratch;
   BuildLineDiffOpsInto(left_lines, right_lines, options, scratch, ops, stats);
   return ops;
@@ -665,7 +665,7 @@ void BuildLineDiffOpsInto(std::span<const std::string_view> left_lines,
                           std::span<const std::string_view> right_lines,
                           const CompareBuildOptions& options,
                           detail::DiffScratch& scratch,
-                          std::vector<DiffOp>& ops,
+                          DiffOps& ops,
                           LineDiffBuildStats* stats) {
   const auto [prefix, left_suffix, right_suffix] = FindEqualEnds(left_lines, right_lines, options);
 
@@ -810,7 +810,7 @@ std::size_t EndOfBytesNoBacktickStringLooksPast(std::string_view before, std::st
 
 void CarryRightCheckpointsAcrossAnEdit(detail::CompareBuildScratch& scratch, const std::string& after) {
   const std::string& before = *scratch.right_lex.source;
-  const std::vector<std::string_view>& before_lines = scratch.right_lines;
+  const util::LargeVector<std::string_view>& before_lines = scratch.right_lines;
   const std::size_t prefix = util::CommonPrefixBytes(before, after);
   const std::size_t suffix =
       util::CommonSuffixBytes(std::string_view(before).substr(prefix), std::string_view(after).substr(prefix));
@@ -839,7 +839,7 @@ void CarryRightCheckpointsAcrossAnEdit(detail::CompareBuildScratch& scratch, con
 }
 
 void PlaceRightTailOnLines(detail::CompareBuildScratch& scratch, const std::string& after) {
-  const std::vector<std::string_view>& lines = scratch.right_lines;
+  const util::LargeVector<std::string_view>& lines = scratch.right_lines;
   scratch.right_tail.clear();
   for (const detail::OffsetLexCheckpoint& carried : scratch.right_tail_offsets) {
     const auto line = std::lower_bound(lines.begin(), lines.end(), carried.offset,
@@ -924,8 +924,8 @@ static CompareBuildProfile BuildCompareModelProfiledInto(CompareModel& model,
   }
   scratch.right_lines_source = model.right_source;
   PlaceRightTailOnLines(scratch, right);
-  const std::vector<std::string_view>& left_lines = scratch.left_lines;
-  const std::vector<std::string_view>& right_lines = scratch.right_lines;
+  const util::LargeVector<std::string_view>& left_lines = scratch.left_lines;
+  const util::LargeVector<std::string_view>& right_lines = scratch.right_lines;
   profile.split_lines_ns = DurationNs(split_start, Clock::now());
 
   const Clock::time_point line_alignment_start = Clock::now();
@@ -939,7 +939,7 @@ static CompareBuildProfile BuildCompareModelProfiledInto(CompareModel& model,
   LineDiffBuildStats line_diff_stats;
   BuildLineDiffOpsInto(left_middle, right_middle, options, scratch.diff, scratch.ops,
                        &line_diff_stats);
-  const std::vector<DiffOp>& ops = scratch.ops;
+  const DiffOps& ops = scratch.ops;
   profile.exact_line_alignment_calls += line_diff_stats.exact_alignment_calls;
   profile.anchored_line_alignment_calls += line_diff_stats.anchored_alignment_calls;
   profile.line_alignment_ns = DurationNs(line_alignment_start, Clock::now());
@@ -952,7 +952,7 @@ static CompareBuildProfile BuildCompareModelProfiledInto(CompareModel& model,
   };
   SideScan left_scan;
   SideScan right_scan;
-  const auto state_at = [&syntax](const std::vector<std::string_view>& lines, SideScan& scan,
+  const auto state_at = [&syntax](const util::LargeVector<std::string_view>& lines, SideScan& scan,
                                   std::size_t line) {
     if (line > scan.line) {
       scan.state = ScanDiffLexState(std::span<const std::string_view>(lines).subspan(scan.line),
@@ -968,7 +968,7 @@ static CompareBuildProfile BuildCompareModelProfiledInto(CompareModel& model,
     left_lex.at_strides.clear();
   }
   struct CheckpointedSide {
-    const std::vector<std::string_view>& lines;
+    const util::LargeVector<std::string_view>& lines;
     SideScan& scan;
     std::vector<detail::LexCheckpoint>& checkpoints;
     const std::vector<detail::LexCheckpoint>& tail;

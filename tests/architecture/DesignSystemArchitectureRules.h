@@ -14,6 +14,12 @@ std::size_t CountChromeSizeLiterals(const std::filesystem::path& repo_root, std:
 RuleResult CheckChromeSizeConstantsRatchetDownAtCap(const std::filesystem::path& repo_root, std::size_t cap);
 RuleResult CheckChromeSizeConstantsRatchetDown(const std::filesystem::path& repo_root);
 
+inline constexpr std::size_t kMaxInlineOffGridSpacings = 103;
+
+std::size_t CountInlineOffGridSpacings(const std::filesystem::path& repo_root, std::vector<Violation>* where);
+RuleResult CheckInlineSpacingRatchetsDownAtCap(const std::filesystem::path& repo_root, std::size_t cap);
+RuleResult CheckInlineSpacingRatchetsDown(const std::filesystem::path& repo_root);
+
 inline constexpr std::size_t kMaxChromeColorLiterals = 7;
 
 std::size_t CountChromeColorLiterals(const std::filesystem::path& repo_root, std::vector<Violation>* where);

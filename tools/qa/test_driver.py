@@ -534,6 +534,18 @@ class RecordingTests(unittest.TestCase):
         self.assertEqual([call.args for call in kill.call_args_list],
                          [(102, q.signal.SIGKILL), (100, q.signal.SIGTERM)])
 
+    def test_a_command_sent_for_a_recorded_row_is_not_recorded_again(self):
+        # An oracle's restart is one row of the run (its external row), which a
+        # replay redoes: a `quit` recorded beside it was replayed after it and
+        # ended the app the replay had just started ("microide exited").
+        recorded, sent = [], []
+        app = SimpleNamespace(_record=recorded.append,
+                              _control=lambda argv: sent.append(argv) or SimpleNamespace(stdout='{"ok":true}', stderr=""))
+        self.assertEqual(q.App.send(app, "quit", record=False), {"ok": True})
+        self.assertEqual((recorded, sent), ([], [["control-send", "quit"]]))
+        q.App.send(app, "focus", "editor")
+        self.assertEqual(recorded, [{"send": ["focus", "editor"]}])
+
     def test_a_coverage_builds_counters_are_written_before_the_kill(self):
         # A source-coverage build writes its counters at exit, and a SIGKILL has
         # none: the first measured run kept the control clients' counters alone.

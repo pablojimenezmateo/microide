@@ -19,6 +19,10 @@ Opening `[user@]host[:port]:/path` SHALL open a local mirror of the host directo
 - **WHEN** a process on the host rewrites a file git tracks though the host's `.gitignore` matches it (a force-added fixture or config)
 - **THEN** the mirror's copy holds the new bytes as it would for any other tracked file: git's ignore rules do not apply to a file git tracks, so the host server's file watch reports its events, at no cost while it does not change
 
+#### Scenario: A host process writes a tracked file under a directory the watch skips
+- **WHEN** a process on the host rewrites a file git tracks under a directory the file watch leaves out (`build/`, `out/`, `node_modules/`, a directory `.gitignore` excludes), however many such files the project tracks
+- **THEN** the mirror's copy holds the new bytes as it would for any other tracked file: the host server watches a skipped directory while it holds tracked files and reports only their events, with no periodic scan and no limit on their number
+
 ### Requirement: A save lands locally and is pushed under compare-and-swap
 A save in a remote project SHALL write the mirror first and return, then push the bytes to the host with the mirror's recorded base hash as the precondition. The push SHALL never overwrite a host version the mirror had not seen. While the project is disconnected (deliberately or by a dead link) a save SHALL still succeed locally, be journaled, and be replayed in order on the next Ready.
 
@@ -65,11 +69,15 @@ When a journaled or in-flight push finds the host's version differs from the bas
 - **THEN** `<file> changed on <host> and here` is posted with Keep Mine, Take Host's and Merge, and the host file is unchanged until one is chosen
 
 ### Requirement: A mass delete is held unless the host moved HEAD
-A watch delta or manifest that would delete more than `remote.mass_delete_threshold` of the mirror SHALL be held, the tree untouched, with a prompt naming the count that offers Apply and Disconnect. A branch switch on the host (`watch/moved`) SHALL apply its deletes without the prompt.
+A watch delta or manifest that would delete more than `remote.mass_delete_threshold` of the mirror SHALL be held, the tree untouched, with a prompt naming the count that offers Apply and Disconnect. A branch switch on the host (`watch/moved`) SHALL apply its deletes without the prompt. The count SHALL be taken over the removals this machine applied for the host in the last 10 seconds together with the new ones, because one removal on the host reaches the watch in several deltas, each under the threshold alone: a delta that takes that total over the threshold SHALL hold its own removals and put the ones of those 10 seconds back, held with it. The 10 seconds are this machine's, measured from when it applied a removal; the host does not say which of its deltas belong to one change, and a repository move is the only change it names. So when the rest of one removal reaches this machine more than 10 seconds after a part under the threshold was applied, that part SHALL stay removed and only the rest is held.
 
 #### Scenario: Checkout of an old branch
 - **WHEN** the host checks out a commit that removes a third of the tree
 - **THEN** the mirror follows within seconds with no prompt
+
+#### Scenario: A removal that arrives in parts
+- **WHEN** the host removes 140 of 150 files with no HEAD move and the watch reports 15 of them, then 125
+- **THEN** the 15 are put back and all 140 are held when the second delta is applied within 10 seconds of the first, and when it is applied later than that the 15 stay removed and 125 are held
 
 #### Scenario: A host directory vanishes
 - **WHEN** the host's tree loses most of its files with no HEAD move (an unmounted disk)

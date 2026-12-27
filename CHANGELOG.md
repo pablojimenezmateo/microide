@@ -8,6 +8,15 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ## [Unreleased]
 
+### Added
+
+- **Undo right after deleting a note or a folder.** The notification of a
+  delete in Notes offers Undo, which moves the note back from the trash with
+  its attachments and its reminder, or the folder with everything in it. With
+  notes sync on, a delete that already reached the other machines comes back
+  there too as the same note. The offer lasts as long as the notification, or
+  until the next delete; older deletions are in the desktop trash.
+
 ### Changed
 
 - **One `+` button in Notes for notes and folders.** It opens a menu with New
@@ -32,6 +41,24 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **A tracked file under a skipped directory follows the host however many
+  there are.** The host server polled the members of directories its watch
+  skips (a tracked `build/` or `node_modules/`), 4,096 paths at most, and said
+  nothing about the rest: an edit to a file past the cut reached the client
+  only at the next full listing. The watch now follows those members by events
+  and the poll is gone, so there is no cut and no timer.
+- **Overwriting a file by a move or a create replaces it in one step on every
+  filesystem.** Where neither hard links nor an atomic exchange exist (some
+  network and FUSE mounts), the old file was moved aside first, and a crash
+  between the two steps left the name missing. The old file is now copied
+  aside and the new one renamed over it.
+- **Two windows on one notes folder ring a reminder once.** Both showed the
+  toast and the desktop notification. The window that rings is now the one that
+  marked the reminder as rung on disk; the other shows the attention dot.
+- **A very large note syncs again.** Since sync began keeping the text it
+  replaces, a note over 512 MiB was never updated from the hub and was reported
+  as "cannot read it": the version was read as editor text, which has that
+  limit. The version is now a copy of the note's bytes, of any size or encoding.
 - **Note History keeps the text a sync replaces again.** Once a sync had replaced
   a reminder or a picture, or had to merge a note, a file of the sync took the
   name of the folder the versions are kept in, and no earlier version of any note

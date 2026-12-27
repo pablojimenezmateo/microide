@@ -1,6 +1,7 @@
 #include "TestSupport.h"
 #include "TestSupportSdl.h"
 
+#include "support/RetainedRedraw.h"
 #include "support/SoftwareCanvas.h"
 
 #include "render/SurfacePrimitives.h"
@@ -556,6 +557,55 @@ void TestToastActionsArePlainTextActions() {
   }
 }
 
+void TestAToastWhoseCutTailChangesDamagesNothing() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  EnsureDummySdlVideoInitialized();
+  constexpr int kWidth = 480;
+  constexpr int kHeight = 240;
+  SoftwareCanvas canvas(kWidth, kHeight);
+  const render::Theme theme = render::MakeDefaultTheme();
+  render::TextRenderer text;
+  text.EnsureInitialized(canvas.renderer(), 1.0f, 1.0f);
+  NotificationService service;
+  const workspace::WorkspaceContext context;
+  const auto frame = std::make_unique<workspace::PreparedFrameState>();
+  std::vector<SDL_FRect> damaged;
+  const std::string host_root = "qa-local:/home/someone/projects/" + std::string(200, 'w') + "/taskflow";
+  const auto show = [&](const std::string& message) {
+    Expect(service.Show(NotificationService::Request{.tone = NotificationService::Tone::Info,
+                                                     .key = "remote.project",
+                                                     .message = message,
+                                                     .sticky = true},
+                        0),
+           "the sync toast posts");
+    damaged.clear();
+    workspace::PrepareNotificationToastsFrame(
+        *frame, canvas.renderer(),
+        workspace::RenderViewModelBuilder(context).BuildNotifications(
+            service, SDL_FRect{0.0f, 0.0f, static_cast<float>(kWidth), static_cast<float>(kHeight)},
+            SDL_FRect{0.0f, static_cast<float>(kHeight) - 20.0f, static_cast<float>(kWidth), 20.0f}, text),
+        theme, text, [&damaged](const SDL_FRect& rect) { damaged.push_back(rect); });
+    render::FillRect(canvas.renderer(), SDL_FRect{0.0f, 0.0f, kWidth, kHeight}, SDL_Color{0, 0, 0, 255});
+    workspace::PaintNotificationToasts(canvas.renderer(), *frame, theme, text);
+    SDL_FlushRenderer(canvas.renderer());
+  };
+  show("Syncing " + host_root + "\xe2\x80\xa6 (1890 files to fetch)");
+  Expect(frame->notification_toasts.entries.size() == 1 && damaged.empty(),
+         "the first prepared frame shows the toast and is the baseline");
+  SDL_Surface* first = SDL_DuplicateSurface(canvas.surface());
+  show("Syncing " + host_root + "\xe2\x80\xa6 (1826 files to fetch)");
+  Expect(CountPixelDifferences(first, canvas.surface()) == 0,
+         "the count sits past the cut of a path this long: the two toasts paint the same pixels");
+  Expect(damaged.empty(), "a toast whose drawn text did not change damages nothing: " +
+                              std::to_string(damaged.size()) + " rect(s)");
+  show("Synced " + host_root);
+  Expect(CountPixelDifferences(first, canvas.surface()) != 0 && damaged.size() == 1,
+         "a toast whose drawn text changed is damaged");
+  SDL_DestroySurface(first);
+}
+
 void TestTheToastStackStaysInsideTheWindow() {
   EnsureDummySdlVideoInitialized();
   constexpr float kWidth = 712.0f;
@@ -657,6 +707,8 @@ void RegisterNotificationServiceTests(std::vector<TestCase>& tests) {
           TestNotificationToastWidthScalesWithWindow);
   AddTest(tests, "NotificationService/ToastActionsArePlainTextActions", TestToastActionsArePlainTextActions);
   AddTest(tests, "NotificationService/TheToastStackStaysInsideTheWindow", TestTheToastStackStaysInsideTheWindow);
+  AddTest(tests, "NotificationService/AToastWhoseCutTailChangesDamagesNothing",
+          TestAToastWhoseCutTailChangesDamagesNothing);
 }
 
 }

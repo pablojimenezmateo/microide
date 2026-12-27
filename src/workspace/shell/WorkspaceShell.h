@@ -177,6 +177,8 @@ struct BreadcrumbLabelCache {
   BreadcrumbText text;
 };
 
+enum class FloatingSurfaces { Popups, EverythingOpaque };
+
 class WorkspaceShell {
 #include "workspace/shell/WorkspaceShellMembers.inc"
 };

@@ -36,7 +36,7 @@ struct TaggedChange {
 std::vector<SideChange> BuildSideChanges(std::span<const std::string_view> base_lines,
                                          std::span<const std::string_view> variant_lines) {
   util::PerformanceTrace::Scope perf_scope("merge::BuildSideChanges");
-  const std::vector<DiffOp> ops = BuildLineDiffOps(base_lines, variant_lines);
+  const DiffOps ops = BuildLineDiffOps(base_lines, variant_lines);
   std::vector<SideChange> changes;
   int base_line = 0;
   for (std::size_t op_index = 0; op_index < ops.size(); ++op_index) {

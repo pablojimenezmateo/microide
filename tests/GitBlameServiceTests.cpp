@@ -312,6 +312,46 @@ void TestGitBlameServiceInvalidateDropsStaleCache() {
          "invalidated blame snapshot should reflect the new commit metadata");
 }
 
+void TestGitBlameServiceRevisionMovesWithWhatItPublishes() {
+  TemporaryDirectory temp_dir;
+  const auto repo_path = temp_dir.path() / "repo";
+  const auto file_path = repo_path / "main.cpp";
+  WriteFile(file_path, "int main() {\n  return 1;\n}\n");
+  InitializeGitRepo(repo_path);
+  CommitAll(repo_path, "Initial blame", "initial blame");
+
+  GitBlameService service;
+  const GitBlameRequest request{
+      .root = repo_path,
+      .absolute_path = file_path,
+      .visible_start_line = 0,
+      .visible_line_count = 3,
+      .total_line_count = 3,
+      .dirty = false,
+  };
+  const std::uint64_t empty = service.PublishedRevision();
+  const auto loaded = WaitForSnapshot(service, request);
+  Expect(loaded.eligible && loaded.lines.size() == 3, "the blame should load");
+  const std::uint64_t published = service.PublishedRevision();
+  Expect(published != empty, "an applied result should move the revision");
+
+  service.Request(request);
+  (void)service.Snapshot(request);
+  Expect(!service.ApplyReadyResults(), "an answered request should publish nothing");
+  Expect(service.PublishedRevision() == published, "reading what is published should not move the revision");
+
+  service.InvalidatePath(repo_path, repo_path / "other.cpp");
+  Expect(service.PublishedRevision() == published,
+         "invalidating a file that publishes nothing should not move the revision");
+  service.InvalidatePath(repo_path, file_path);
+  const std::uint64_t invalidated = service.PublishedRevision();
+  Expect(invalidated != published, "invalidating a published file should move the revision");
+
+  service.Clear();
+  Expect(service.PublishedRevision() != invalidated, "a clear should move the revision");
+  service.Stop();
+}
+
 void TestGitBlameServiceInvalidateTracksOnlyRequestedFiles() {
   TemporaryDirectory temp_dir;
   const auto repo_path = temp_dir.path() / "repo";
@@ -644,6 +684,7 @@ void RegisterGitBlameServiceTests(std::vector<TestCase>& tests) {
           TestGitBlameServiceUsesWorkingTreeContentsForSavedTrackedChanges);
   AddTest(tests, "GitBlame/HandlesQuotedAndSpacedPaths",
           TestGitBlameServiceHandlesQuotedAndSpacedPaths);
+  AddTest(tests, "GitBlame/RevisionMovesWithWhatItPublishes", TestGitBlameServiceRevisionMovesWithWhatItPublishes);
   AddTest(tests, "GitBlame/InvalidateTracksOnlyRequestedFiles",
           TestGitBlameServiceInvalidateTracksOnlyRequestedFiles);
   AddTest(tests, "GitBlame/InvalidateDropsStaleCache",

@@ -76,10 +76,13 @@ class EditorBlameOverlayService {
           compare_blame_anchor) const;
 
   void SetVisibleOverlay(std::optional<editor::EditorBlameOverlay> overlay);
-  void SetVisibleOverlay(std::optional<editor::EditorBlameOverlay> overlay,
-                         const editor::TextViewport& source);
+  void ShowFrameOverlay();
+  void ShowFrameOverlay(const editor::TextViewport& source);
+  void ShowNoOverlay(const editor::TextViewport& source);
   void ForgetVisibleOverlayIfStale(const editor::TextViewport* active);
-  const std::optional<editor::EditorBlameOverlay>& VisibleOverlay() const { return visible_overlay_; }
+  const std::optional<editor::EditorBlameOverlay>& VisibleOverlay() const {
+    return shows_frame_overlay_ ? frame_overlay_ : owned_overlay_;
+  }
   void ClearVisibleOverlay();
 
   const editor::EditorBlameLine* VisibleLine(std::size_t line_index) const;
@@ -88,8 +91,45 @@ class EditorBlameOverlayService {
  private:
   const platform::ProcessLauncher* ProjectLauncher() const;
 
+  struct EditorOverlayKey {
+    const editor::TextViewport* viewport = nullptr;
+    std::uint64_t published_revision = 0;
+    std::size_t font_generation = 0;
+    float char_width = 0.0f;
+    float right_limit = 0.0f;
+    float text_x = 0.0f;
+    float first_line_y = 0.0f;
+    float line_height = 0.0f;
+    std::size_t visible_rows = 0;
+    std::size_t visible_start_line = 0;
+    std::size_t scroll_line = 0;
+    std::size_t total_line_count = 0;
+    std::size_t caret_start = 0;
+    std::size_t caret_end = 0;
+    std::uint64_t anchors = 0;
+    bool operator==(const EditorOverlayKey&) const = default;
+  };
+  struct EditorPlacement {
+    editor::EditorViewMetrics metrics;
+    bool file_changed = false;
+    EditorOverlayKey key;
+  };
+  std::optional<EditorPlacement> PlaceEditorRequest(const std::filesystem::path& project_root,
+                                                    render::TextRenderer& text_renderer,
+                                                    project::GitBlameService& git_blame_service,
+                                                    editor::TextViewport& viewport,
+                                                    const SDL_FRect& rect,
+                                                    float minimum_pane_width,
+                                                    std::size_t sticky_scroll_rows,
+                                                    bool show_line_numbers) const;
+  std::optional<editor::EditorBlameOverlay> OverlayAtPlacement(const EditorPlacement& placement,
+                                                               render::TextRenderer& text_renderer,
+                                                               const project::GitBlameService& git_blame_service,
+                                                               const editor::TextViewport& viewport) const;
+
   std::function<const platform::ProcessLauncher*()> project_launcher_;
-  std::optional<editor::EditorBlameOverlay> visible_overlay_;
+  std::optional<editor::EditorBlameOverlay> owned_overlay_;
+  bool shows_frame_overlay_ = false;
   struct OverlaySource {
     const editor::TextViewport* viewport = nullptr;
     std::size_t caret_line = 0;
@@ -105,6 +145,7 @@ class EditorBlameOverlayService {
   mutable const editor::TextViewport* frame_overlay_viewport_ = nullptr;
   mutable SDL_FRect frame_overlay_rect_{};
   mutable std::optional<editor::EditorBlameOverlay> frame_overlay_;
+  mutable EditorOverlayKey frame_overlay_key_;
   mutable project::GitBlameRequest compare_request_;
 };
 

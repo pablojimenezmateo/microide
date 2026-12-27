@@ -1,6 +1,7 @@
 #include "TestSupport.h"
 #include "RemoteServerTestSupport.h"
 #include "support/FaultRelay.h"
+#include "support/HoldClock.h"
 #include "util/CrashPoint.h"
 
 #include "platform/Subprocess.h"
@@ -238,6 +239,7 @@ std::string Large(char tag) {
 remote::MirrorSyncEngine::Options EngineOptions() {
   remote::MirrorSyncEngine::Options options;
   options.large_file_bytes = 64 * 1024;
+  options.hold_clock = HoldClock{}.Reader();
   return options;
 }
 

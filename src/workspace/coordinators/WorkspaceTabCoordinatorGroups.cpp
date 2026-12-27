@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "workspace/WorkspaceLayout.h"
+#include "workspace/services/ClosedTabHeapRelease.h"
 #include "util/InvokeIfSet.h"
 #include "workspace/state/ToolTab.h"
 
@@ -343,8 +344,9 @@ void TabCoordinator::CloseGroupTab(std::size_t group_index, std::size_t index) {
   RememberClosedEditor(group.open_tabs[index]);
   const bool closing_active = index == group.active_tab_index;
   const std::uint64_t closed_id = group.open_tabs[index].stable_id;
+  const std::uint64_t closed_bytes = TabContentBytes(group.open_tabs[index]);
   group.open_tabs.erase(group.open_tabs.begin() + static_cast<std::ptrdiff_t>(index));
-  util::InvokeIfSet(operations_.tab_closed, closed_id);
+  util::InvokeIfSet(operations_.tab_closed, closed_id, closed_bytes);
   if (group.active_tab_index > index) {
     --group.active_tab_index;
   } else if (!group.open_tabs.empty() && group.active_tab_index >= group.open_tabs.size()) {

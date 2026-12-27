@@ -83,7 +83,7 @@ void PieceTree::RebuildFromOriginal() {
 
 std::uint32_t PieceTree::CountNewlines(BufferId buffer, std::uint32_t from,
                                        std::uint32_t to) const {
-  const std::vector<std::uint32_t>& nls = NewlinesOf(buffer);
+  const auto& nls = NewlinesOf(buffer);
   const auto lo = std::lower_bound(nls.begin(), nls.end(), from);
   const auto hi = std::lower_bound(nls.begin(), nls.end(), to);
   return static_cast<std::uint32_t>(hi - lo);
@@ -271,7 +271,7 @@ std::uint32_t PieceTree::LineStartByte(std::size_t line) const {
   if (walk_valid_ && line == walk_line_ + 1) {
     const Node& node = nodes_[walk_node_];
     if (walk_target_ + 1 < node.self_newlines) {
-      const std::vector<std::uint32_t>& newlines = NewlinesOf(node.buffer);
+      const auto& newlines = NewlinesOf(node.buffer);
       const std::uint32_t offset = newlines[walk_nl_pos_ + 1];
       ++walk_target_;
       ++walk_nl_pos_;
@@ -293,7 +293,7 @@ std::uint32_t PieceTree::LineStartByte(std::size_t line) const {
     target -= left_nl;
     acc += TreeLength(node.left);
     if (target < node.self_newlines) {
-      const std::vector<std::uint32_t>& newlines = NewlinesOf(node.buffer);
+      const auto& newlines = NewlinesOf(node.buffer);
       const auto first = std::lower_bound(newlines.begin(), newlines.end(), node.start);
       const std::size_t nl_pos = static_cast<std::size_t>(first - newlines.begin()) + target;
       const std::uint32_t offset = newlines[nl_pos];

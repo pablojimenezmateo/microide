@@ -5,7 +5,11 @@
 #include "util/CrashPoint.h"
 #include "util/CrashPointControl.h"
 
+#include <cerrno>
+#include <chrono>
 #include <filesystem>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace microide::tests {
@@ -353,8 +357,13 @@ void TestATreeBatchIsAllOrNothing() {
   Expect(CountEntries(root) == 4, "with no staging debris left behind");
 }
 
+int RefuseLinksAndExchange(const char* site, std::string_view) {
+  const std::string_view name(site);
+  return name == "tree-op.linking-aside" ? EPERM : name == "tree-op.exchanging" ? EINVAL : 0;
+}
+
 template <typename Body>
-void WithLinksAllowedAndRefused(Body body) {
+void WithEachWayToKeepAnOverwrittenFile(Body body) {
   body("");
   util::CrashPointControl::Install();
   std::string arm_error;
@@ -363,6 +372,8 @@ void WithLinksAllowedAndRefused(Body body) {
   body(" (hard links refused)");
   Expect(util::CrashPointControl::Read().armed_matches > 0, "the refused mode refused a hard link");
   util::CrashPointControl::Disarm();
+  util::SetCrashPointHook(&RefuseLinksAndExchange);
+  body(" (hard links and the exchange refused)");
   util::SetCrashPointHook(nullptr);
 }
 
@@ -383,7 +394,7 @@ void ExpectAnOverwritingRenameLeavesNoStagingEntry(const std::string& mode) {
 }
 
 void TestAnOverwritingRenameLeavesNoStagingEntry() {
-  WithLinksAllowedAndRefused(ExpectAnOverwritingRenameLeavesNoStagingEntry);
+  WithEachWayToKeepAnOverwrittenFile(ExpectAnOverwritingRenameLeavesNoStagingEntry);
 }
 
 void ExpectAFailedBatchUndoesItsOverwrites(const std::string& mode) {
@@ -396,6 +407,8 @@ void ExpectAFailedBatchUndoesItsOverwrites(const std::string& mode) {
   WriteFile(root / "to" / "inner.txt", "TO");
   WriteFile(root / "to" / "only.txt", "ONLY");
   WriteFile(root / "occupied.txt", "OCCUPIED");
+  const std::filesystem::file_time_type written = std::filesystem::last_write_time(root / "b.txt") - std::chrono::hours(1);
+  std::filesystem::last_write_time(root / "b.txt", written);
   const std::vector<TreeOp> ops = {
       {.kind = TreeOp::Kind::Rename, .path = root / "a.txt", .new_path = root / "b.txt", .overwrite = true},
       {.kind = TreeOp::Kind::Rename, .path = root / "from", .new_path = root / "to", .overwrite = true},
@@ -405,6 +418,7 @@ void ExpectAFailedBatchUndoesItsOverwrites(const std::string& mode) {
   const auto result = microide::project::LocalFileWriteGate().ApplyTreeOps(ops);
   Expect(!result.ok && result.failed_index == 3, "the batch fails at its last op" + mode);
   Expect(ReadFile(root / "a.txt") == "A" && ReadFile(root / "b.txt") == "B", "the overwritten file is back" + mode);
+  Expect(std::filesystem::last_write_time(root / "b.txt") == written, "as it was last written" + mode);
   Expect(ReadFile(root / "from" / "inner.txt") == "FROM" && ReadFile(root / "to" / "inner.txt") == "TO" &&
              ReadFile(root / "to" / "only.txt") == "ONLY",
          "the overwritten folder is back" + mode);
@@ -412,7 +426,7 @@ void ExpectAFailedBatchUndoesItsOverwrites(const std::string& mode) {
   Expect(CountEntries(root) == 6, "with no staging debris left behind" + mode);
 }
 
-void TestAFailedBatchUndoesItsOverwrites() { WithLinksAllowedAndRefused(ExpectAFailedBatchUndoesItsOverwrites); }
+void TestAFailedBatchUndoesItsOverwrites() { WithEachWayToKeepAnOverwrittenFile(ExpectAFailedBatchUndoesItsOverwrites); }
 
 void TestANonRecursiveDeleteRefusesANonEmptyDirectory() {
   TemporaryDirectory temp_dir;

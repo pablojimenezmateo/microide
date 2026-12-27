@@ -74,10 +74,4 @@ inline void SettleTabIoBeforeLeavingAProject(SaveFormatterService& saves, projec
   io.writes.Flush();
 }
 
-inline void SettleTabIoBeforeTeardown(SaveFormatterService& saves, project::FileIoServices& io,
-                                      const std::filesystem::path& closing_root) {
-  SettleTabIoBeforeLeavingAProject(saves, io, closing_root);
-  io.reads.FlushPendingReads();
-}
-
 }

@@ -575,7 +575,7 @@ std::optional<WorkspaceTree::Manifest> WorkspaceTree::BuildManifestLocked(
   std::unordered_map<std::string, CacheEntry> next_cache;
   next_cache.reserve(paths->size());
   std::optional<std::vector<ManifestRow>> rows =
-      RowsFor(std::move(*paths), root_fd.Get(), cancelled, error, next_cache);
+      RowsFor(*paths, root_fd.Get(), cancelled, error, next_cache);
   if (!rows.has_value()) {
     return std::nullopt;
   }
@@ -587,14 +587,13 @@ std::optional<WorkspaceTree::Manifest> WorkspaceTree::BuildManifestLocked(
   last_rows_ = manifest.rows;
   last_git_ = manifest.git;
   PublishCountsLocked();
-  CollectUnwatchedMembersLocked();
+  CollectFilteredMembersLocked(*paths);
   return manifest;
 }
 
-void WorkspaceTree::CollectUnwatchedMembersLocked() {
-  unwatched_members_.clear();
+void WorkspaceTree::CollectFilteredMembersLocked(const std::vector<std::string>& members) {
+  filtered_members_ = {};
   if (options_.membership == Membership::NotesHub) {
-    ignored_members_.clear();
     return;
   }
   project::ProjectTraversalFilter filter(root_);
@@ -612,19 +611,29 @@ void WorkspaceTree::CollectUnwatchedMembersLocked() {
     pruned.emplace(directory, result);
     return result;
   };
-  ignored_members_.clear();
-  for (const ManifestRow& row : *last_rows_) {
-    if (row.kind == ManifestEntryKind::Submodule) {
+  auto row = last_rows_->begin();
+  for (const std::string& member : members) {
+    while (row != last_rows_->end() && row->path < member) {
+      ++row;
+    }
+    const bool listed = row != last_rows_->end() && row->path == member;
+    if (listed && row->kind == ManifestEntryKind::Submodule) {
       continue;
     }
-    const std::size_t slash = row.path.rfind('/');
-    if (slash != std::string::npos && is_pruned(row.path.substr(0, slash))) {
-      unwatched_members_.push_back(row.path);
-    } else if (row.kind == ManifestEntryKind::File &&
-               !filter.Includes(root_ / row.path, platform::PathType::RegularFile)) {
-      ignored_members_.push_back(row.path);
+    const std::size_t slash = member.rfind('/');
+    if (slash != std::string::npos && is_pruned(member.substr(0, slash))) {
+      filtered_members_.in_skipped_directories.push_back(member);
+    } else if ((!listed || row->kind == ManifestEntryKind::File) &&
+               !filter.Includes(root_ / member, platform::PathType::RegularFile)) {
+      filtered_members_.ignored.push_back(member);
     }
   }
+  for (const auto& [directory, skipped] : pruned) {
+    if (skipped) {
+      filtered_members_.skipped_directories.push_back(directory);
+    }
+  }
+  std::sort(filtered_members_.skipped_directories.begin(), filtered_members_.skipped_directories.end());
 }
 
 std::string WorkspaceTree::OverLimitMessage() const {
@@ -803,7 +812,7 @@ std::optional<WorkspaceTree::Manifest> WorkspaceTree::UpdateManifestLocked(
   last_rows_ = manifest.rows;
   PublishCountsLocked();
   if (members.has_value()) {
-    CollectUnwatchedMembersLocked();
+    CollectFilteredMembersLocked(*members);
   }
   return manifest;
 }

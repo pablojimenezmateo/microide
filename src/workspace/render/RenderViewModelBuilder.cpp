@@ -1,4 +1,5 @@
 #include "workspace/render/RenderViewModelBuilder.h"
+#include "workspace/TextFieldMetrics.h"
 
 #include "workspace/PickerLayout.h"
 #include "workspace/PickerMatchSpans.h"
@@ -759,7 +760,7 @@ void BuildFindWidgetInto(OverlayFindWidgetViewModel& fw_vm, std::string& blob,
                              float field_width) {
     if (focused) {
       if (std::string shown =
-              ComputeSingleLineViewMetrics(tr, field, "", std::max(1.0f, field_width - 12.0f))
+              ComputeSingleLineViewMetrics(tr, field, "", TextFieldTextWidth(field_width))
                   .displayed_text;
           !shown.empty()) {
         return OverlayLabelRef::Owned(blob, shown);

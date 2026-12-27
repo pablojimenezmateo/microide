@@ -13,13 +13,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,29 +32,33 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.dp
 import dev.pjimenez.microide.bridge.BlockKind
 import dev.pjimenez.microide.bridge.BlockMarker
 import dev.pjimenez.microide.bridge.NoteBlock
 import dev.pjimenez.microide.bridge.NoteRun
 import dev.pjimenez.microide.ui.theme.GapL
 import dev.pjimenez.microide.ui.theme.GapM
+import dev.pjimenez.microide.ui.theme.GapS
+import dev.pjimenez.microide.ui.theme.Hairline
 import dev.pjimenez.microide.ui.theme.Line
 import dev.pjimenez.microide.ui.theme.LocalPalette
+import dev.pjimenez.microide.ui.theme.MarkSize
 import dev.pjimenez.microide.ui.theme.Palette
 import dev.pjimenez.microide.ui.theme.Tone
+import dev.pjimenez.microide.ui.theme.TouchHeight
+import dev.pjimenez.microide.ui.theme.Type
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -117,18 +121,23 @@ fun NoteBlocks(blocks: List<NoteBlock>, onToggle: (NoteBlock) -> Unit) {
 private fun Marker(block: NoteBlock, onToggle: (NoteBlock) -> Unit, content: @Composable () -> Unit) {
     val palette = LocalPalette.current
     when (block.marker) {
-        BlockMarker.None -> Column(Modifier.padding(start = if (block.indent > 0) GapL else 0.dp)) { content() }
+        BlockMarker.None -> Column(if (block.indent > 0) Modifier.padding(start = GapL) else Modifier) { content() }
         BlockMarker.Bullet, BlockMarker.Ordered -> Row(horizontalArrangement = Arrangement.spacedBy(GapM)) {
             Text(if (block.marker == BlockMarker.Bullet) "•" else "${block.ordinal}.", color = palette.textMuted)
             content()
         }
         BlockMarker.TaskOpen, BlockMarker.TaskDone -> {
             val isDone = block.marker == BlockMarker.TaskDone
+            val line = with(LocalDensity.current) { Type.Body.lineHeight.toDp() }
             Row(
-                Modifier.fillMaxWidth().toggleable(isDone, role = Role.Checkbox) { onToggle(block) }.padding(vertical = GapM),
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = TouchHeight)
+                    .toggleable(isDone, role = Role.Checkbox) { onToggle(block) }
+                    .padding(vertical = (TouchHeight - line) / 2),
                 horizontalArrangement = Arrangement.spacedBy(GapM),
             ) {
-                Box(Modifier.padding(top = 3.dp).size(18.dp).border(1.dp, palette.textMuted).padding(4.dp)) {
+                Box(Modifier.padding(top = (line - MarkSize) / 2).size(MarkSize).border(Hairline, palette.textMuted).padding(GapS)) {
                     if (isDone) {
                         Box(Modifier.fillMaxSize().background(palette.accent))
                     }
@@ -142,31 +151,29 @@ private fun Marker(block: NoteBlock, onToggle: (NoteBlock) -> Unit, content: @Co
 @Composable
 private fun Block(block: NoteBlock) {
     val palette = LocalPalette.current
-    val body = MaterialTheme.typography.bodyLarge
     when (block.kind) {
         BlockKind.Paragraph -> Text(
             block.lines.annotated(palette),
             color = if (block.quote > 0) palette.textSecondary else palette.textPrimary,
-            style = body,
+            style = Type.Body,
         )
         BlockKind.Heading -> Text(
             block.lines.annotated(palette),
             color = palette.textPrimary,
             style = when (block.level) {
-                1 -> MaterialTheme.typography.headlineSmall
-                2 -> MaterialTheme.typography.titleLarge
-                else -> MaterialTheme.typography.titleMedium
+                1 -> Type.Heading1
+                2 -> Type.Heading2
+                else -> Type.Body
             },
         )
         BlockKind.Code, BlockKind.FrontMatter -> Text(
             block.lines.annotated(palette),
             Modifier.fillMaxWidth().background(palette.surfaceRaised).horizontalScroll(rememberScrollState()).padding(GapM),
             color = palette.textPrimary,
-            fontFamily = FontFamily.Monospace,
             softWrap = false,
-            style = MaterialTheme.typography.bodyMedium,
+            style = Type.Caption,
         )
-        BlockKind.Rule -> Box(Modifier.fillMaxWidth().height(1.dp).background(palette.border))
+        BlockKind.Rule -> Box(Modifier.fillMaxWidth().height(Hairline).background(palette.border))
         BlockKind.Table -> Table(block)
         BlockKind.Image -> Picture(block)
     }
@@ -175,7 +182,7 @@ private fun Block(block: NoteBlock) {
 @Composable
 private fun Table(block: NoteBlock) {
     val palette = LocalPalette.current
-    Column(Modifier.border(1.dp, palette.border)) {
+    Column(Modifier.border(Hairline, palette.border)) {
         block.lines.chunked(block.aligns.size.coerceAtLeast(1)).forEachIndexed { at, cells ->
             Row(Modifier.fillMaxWidth()) {
                 cells.forEachIndexed { column, cell ->
@@ -215,13 +222,13 @@ fun List<List<NoteRun>>.annotated(palette: Palette): AnnotatedString = buildAnno
             append('\n')
         }
         line.forEach { run ->
-            val style = SpanStyle(
+            val plain = SpanStyle(
                 fontWeight = if (run.strong) FontWeight.Bold else null,
                 fontStyle = if (run.emphasis) FontStyle.Italic else null,
-                fontFamily = if (run.code) FontFamily.Monospace else null,
                 textDecoration = if (run.strike) TextDecoration.LineThrough else null,
             )
-            withStyle(if (run.link.isEmpty()) style else style.copy(color = palette.accent)) {
+            val filled = if (run.code) plain.copy(background = palette.surfaceRaised) else plain
+            withStyle(if (run.link.isEmpty()) filled else filled.copy(color = palette.accent)) {
                 if (opensOutside(run.link)) {
                     withLink(LinkAnnotation.Url(run.link)) { append(run.text) }
                 } else {

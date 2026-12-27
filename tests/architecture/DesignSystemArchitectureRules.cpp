@@ -20,6 +20,11 @@ const SourcePattern& SizeLiteralPattern() {
   return pattern;
 }
 
+const SourcePattern& InlineOffGridSpacingPattern() {
+  static const SourcePattern pattern(R"([-+*]\s*(?:8|12|14|16|18)\.0f\b)");
+  return pattern;
+}
+
 const SourcePattern& ColorLiteralPattern() {
   static const SourcePattern pattern(
       R"(\b(?:SDL_Color|(?:util::)?Rgba8)\b(?:\s+[A-Za-z_][A-Za-z0-9_]*)?\s*(?:=\s*)?\{\s*(?:\.r\s*=\s*)?(?:0[xX][0-9a-fA-F]+|[0-9]+)\s*,)");
@@ -76,6 +81,8 @@ constexpr LiteralRatchet kColorRatchet{
     .noun = "literal colours in src/workspace",
     .advice = "read a render::Theme role, or a tone through workspace/render/TonePaint.h",
 };
+
+constexpr std::string_view kGapTokenDeclaration = "inline constexpr float kGapM";
 
 constexpr std::string_view kTextActionHome = "src/workspace/render/WorkspaceShellRenderPrimitives.h";
 constexpr std::string_view kTextActionDefinition = "inline void DrawTextAction(";
@@ -142,6 +149,44 @@ RuleResult CheckChromeSizeConstantsRatchetDownAtCap(const std::filesystem::path&
 
 RuleResult CheckChromeSizeConstantsRatchetDown(const std::filesystem::path& repo_root) {
   return CheckChromeSizeConstantsRatchetDownAtCap(repo_root, kMaxChromeSizeLiterals);
+}
+
+std::size_t CountInlineOffGridSpacings(const std::filesystem::path& repo_root, std::vector<Violation>* where) {
+  std::size_t count = 0;
+  for (const std::filesystem::path& path : SourceFilesUnder(repo_root / "src/workspace", kChromeSourceExtensions)) {
+    count += CodeMaskedMatchCount(ReadText(path), InlineOffGridSpacingPattern(), where, path);
+  }
+  return count;
+}
+
+RuleResult CheckInlineSpacingRatchetsDownAtCap(const std::filesystem::path& repo_root, std::size_t cap) {
+  RuleResult result;
+  result.label = "workspace layout and render units write no more off-grid spacing inline than the cap";
+  result.hard_fail = true;
+  const std::filesystem::path home = repo_root / kSizeRatchet.home;
+  if (ReadRuleTarget(result, home).find(kGapTokenDeclaration) == std::string::npos) {
+    if (result.missing_targets.empty()) {
+      result.missing_targets.push_back(Violation{
+          .path = home,
+          .line = 1,
+          .message = "the token header no longer declares kGapM, the grid this rule sends a spacing to; re-anchor "
+                     "the rule",
+      });
+    }
+    return result;
+  }
+  std::vector<Violation> sites;
+  CountInlineOffGridSpacings(repo_root, &sites);
+  RequireCountAtCap(result, repo_root / "src/workspace", std::move(sites),
+                    {.cap = cap,
+                     .noun = "inline spacings of 8, 12, 14, 16 or 18 in src/workspace",
+                     .advice = "a gap is ui::kGapXs, kGapS, kGapM or kGapL (2 / 4 / 6 / 10) or a sum of them; an "
+                               "inset on both sides is twice its token"});
+  return result;
+}
+
+RuleResult CheckInlineSpacingRatchetsDown(const std::filesystem::path& repo_root) {
+  return CheckInlineSpacingRatchetsDownAtCap(repo_root, kMaxInlineOffGridSpacings);
 }
 
 RuleResult CheckNoBorderedButtons(const std::filesystem::path& repo_root) {
@@ -545,6 +590,43 @@ void RunSizeRuleFixtures() {
          "a token header the pattern matches nothing in must report a missing target, not pass");
 }
 
+void RunInlineSpacingRuleFixtures() {
+  TemporaryDirectory fixture;
+  const std::filesystem::path& root = fixture.path();
+  std::filesystem::create_directories(root / "src/workspace/render");
+  const std::filesystem::path unit = root / "src/workspace/render/Probe.cpp";
+  WriteFile(unit, "float Right(float x, float w) { return x + w - 8.0f; }\n");
+  Expect(!CheckInlineSpacingRatchetsDownAtCap(root, 0).missing_targets.empty(),
+         "a tree without the token header must report a missing target, not pass");
+
+  WriteFile(root / kTokenHeader, "inline constexpr float kGapM = 6.0f;\n");
+  Expect(CheckInlineSpacingRatchetsDownAtCap(root, 0).violations.size() == 1,
+         "an off-grid spacing in an expression above the cap fails");
+  Expect(CheckInlineSpacingRatchetsDownAtCap(root, 1).violations.empty(), "a count at the cap passes");
+  Expect(CheckInlineSpacingRatchetsDownAtCap(root, 2).violations.size() == 1,
+         "a count below the cap fails until the cap is lowered");
+
+  WriteFile(unit,
+            "float A(float x) { return x + ui::kGapM; }\n"
+            "float B(float w) { return w - 2.0f * ui::kGapS; }\n"
+            "float C(float x) { return x + 6.0f + 10.0f - 4.0f * 2.0f; }\n"
+            "float D(float x) { return std::max(16.0f, x); }\n"
+            "float E(float x) { return x * 0.8f + 118.0f; }\n"
+            "const char* kDoc = \"x + 12.0f\";\n");
+  Expect(CountInlineOffGridSpacings(root, nullptr) == 0,
+         "tokens, on-grid numbers, a bound that is no operand, other numbers and a string are not off-grid spacings");
+
+  WriteFile(unit,
+            "float A(float x) { return x + 12.0f; }\n"
+            "float B(float w) { return w - 2.0f * 14.0f; }\n"
+            "float C(float x) { return x -16.0f + y +  18.0f; }\n");
+  Expect(CountInlineOffGridSpacings(root, nullptr) == 4, "each of 12, 14, 16 and 18 as an operand counts");
+
+  WriteFile(root / kTokenHeader, "namespace ui {}\n");
+  Expect(!CheckInlineSpacingRatchetsDownAtCap(root, 100).missing_targets.empty(),
+         "a token header that declares no gap token must report a missing target, not pass");
+}
+
 void RunColorRuleFixtures() {
   TemporaryDirectory fixture;
   const std::filesystem::path& root = fixture.path();
@@ -799,6 +881,7 @@ void RunHeaderToolbarRuleFixtures() {
 const std::vector<NamedRule>& DesignSystemArchitectureRuleList() {
   static const std::vector<NamedRule> rules = {
       {"CheckChromeSizeConstantsRatchetDown", CheckChromeSizeConstantsRatchetDown},
+      {"CheckInlineSpacingRatchetsDown", CheckInlineSpacingRatchetsDown},
       {"CheckChromeColorLiteralsRatchetDown", CheckChromeColorLiteralsRatchetDown},
       {"CheckNoBorderedButtons", CheckNoBorderedButtons},
       {"CheckEmptyRowsGoThroughEmptyStateRow", CheckEmptyRowsGoThroughEmptyStateRow},
@@ -836,6 +919,7 @@ void RunBannerStripRuleFixtures() {
 void RunDesignSystemRuleFixtures() {
   RunBannerStripRuleFixtures();
   RunSizeRuleFixtures();
+  RunInlineSpacingRuleFixtures();
   RunColorRuleFixtures();
   RunBorderedButtonRuleFixtures();
   RunLegacyEmptyRowRuleFixtures();

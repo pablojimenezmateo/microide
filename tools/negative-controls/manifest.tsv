@@ -23,6 +23,7 @@ compare-row-right-text-unkeyed.patch	microide_tests	build/microide/microide_test
 editor-row-diagnostics-unkeyed.patch	microide_tests	build/microide/microide_tests WorkspaceShell/HoverOnASquiggleShowsTheSymbolToo
 outline-draw-unrecorded.patch	microide_tests	build/microide/microide_tests ArchitectureInvariants/Workspace/CheckDrawPrimitivesConsultTheDrawRecorder
 size-literal-in-render-unit.patch	microide_tests	build/microide/microide_tests ArchitectureInvariants/DesignSystem/CheckChromeSizeConstantsRatchetDown
+inline-spacing-in-render-unit.patch	microide_tests	build/microide/microide_tests ArchitectureInvariants/DesignSystem/CheckInlineSpacingRatchetsDown
 color-literal-in-render-unit.patch	microide_tests	build/microide/microide_tests ArchitectureInvariants/DesignSystem/CheckChromeColorLiteralsRatchetDown
 bordered-button-in-render-unit.patch	microide_tests	build/microide/microide_tests ArchitectureInvariants/DesignSystem/CheckNoBorderedButtons
 typed-mark-in-presentation.patch	microide_tests	build/microide/microide_tests ArchitectureInvariants/DesignSystem/CheckMarksAreDrawnNotTyped

@@ -32,6 +32,8 @@ namespace {
 using microide::editor::SyntaxTokenKind;
 using microide::editor::TextPosition;
 using microide::editor::TextViewport;
+using microide::editor::DocumentLineSplice;
+using microide::editor::DocumentSpliceLog;
 using microide::editor::FoldingModel;
 using microide::editor::SelectionRange;
 
@@ -2257,6 +2259,123 @@ void TestTextViewportSoftWrapExposesVisualRowsAndWrappedCaret() {
          "last wrapped row should expose the tail slice");
   Expect(row1.caret_visible && row1.caret_column == 2,
          "wrapped row layout should place the caret on the correct wrapped row");
+}
+
+void TestDocumentSpliceLogCoversAnyRunOfEdits() {
+  std::uint64_t random = 0x9E3779B97F4A7C15ull;
+  const auto next = [&random](std::size_t bound) {
+    random ^= random << 13;
+    random ^= random >> 7;
+    random ^= random << 17;
+    return static_cast<std::size_t>(random % bound);
+  };
+  for (int round = 0; round < 400; ++round) {
+    std::vector<int> lines;
+    for (int i = 0; i < 24; ++i) {
+      lines.push_back(i);
+    }
+    const std::vector<int> original = lines;
+    DocumentSpliceLog log;
+    const std::uint64_t base = 100 + static_cast<std::uint64_t>(round);
+    const std::size_t edits = 1 + next(6);
+    int fresh = 1000;
+    for (std::size_t edit = 0; edit < edits; ++edit) {
+      const std::size_t start = next(lines.size() + 1);
+      const std::size_t removed = next(std::min<std::size_t>(4, lines.size() - start) + 1);
+      const std::size_t inserted = next(4);
+      lines.erase(lines.begin() + static_cast<std::ptrdiff_t>(start),
+                  lines.begin() + static_cast<std::ptrdiff_t>(start + removed));
+      for (std::size_t i = 0; i < inserted; ++i) {
+        lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(start + i), fresh++);
+      }
+      log.Note(base + 1 + edit, DocumentLineSplice{.start_line = start, .removed_count = removed, .inserted_count = inserted});
+    }
+    const std::optional<DocumentLineSplice> covering = log.Covering(base, base + edits);
+    Expect(covering.has_value(), "a run of recorded splices has a covering splice");
+    Expect(covering->start_line + covering->removed_count <= original.size() &&
+               covering->start_line + covering->inserted_count <= lines.size() &&
+               original.size() - covering->removed_count + covering->inserted_count == lines.size(),
+           "the covering splice fits both line counts");
+    std::vector<int> rebuilt(original.begin(), original.begin() + static_cast<std::ptrdiff_t>(covering->start_line));
+    rebuilt.insert(rebuilt.end(), lines.begin() + static_cast<std::ptrdiff_t>(covering->start_line),
+                   lines.begin() + static_cast<std::ptrdiff_t>(covering->start_line + covering->inserted_count));
+    rebuilt.insert(rebuilt.end(),
+                   original.begin() + static_cast<std::ptrdiff_t>(covering->start_line + covering->removed_count),
+                   original.end());
+    Expect(rebuilt == lines, "the lines outside the covering splice are the original ones, round " +
+                                 std::to_string(round));
+  }
+  DocumentSpliceLog log;
+  log.Note(5, DocumentLineSplice{.start_line = 1, .removed_count = 1, .inserted_count = 1});
+  log.Note(6, std::nullopt);
+  log.Note(7, DocumentLineSplice{.start_line = 2, .removed_count = 1, .inserted_count = 1});
+  Expect(log.Covering(6, 7).has_value() && !log.Covering(5, 7).has_value() && !log.Covering(4, 7).has_value(),
+         "an edit of unknown extent ends what the log can cover");
+  Expect(!log.Covering(7, 7).has_value() && !log.Covering(6, 8).has_value() && !log.Covering(2, 7).has_value(),
+         "no covering splice for no edit, an edit not recorded yet, or one before the log began");
+  for (std::uint64_t revision = 8; revision < 8 + 2 * DocumentSpliceLog::kCapacity; ++revision) {
+    log.Note(revision, DocumentLineSplice{.start_line = 0, .removed_count = 1, .inserted_count = 1});
+  }
+  const std::uint64_t last = 7 + 2 * DocumentSpliceLog::kCapacity;
+  Expect(log.Covering(last - DocumentSpliceLog::kCapacity, last).has_value() &&
+             !log.Covering(last - DocumentSpliceLog::kCapacity - 1, last).has_value(),
+         "the log covers as many edits as it holds and no more");
+}
+
+void TestAViewOfASharedDocumentFollowsAnEditWithoutRebuildingItsLayout() {
+  std::string content;
+  constexpr std::size_t kLines = 4000;
+  for (std::size_t i = 0; i < kLines; ++i) {
+    content += "lorem ipsum dolor sit amet, consectetur adipiscing elit " + std::to_string(i) + "\n";
+  }
+  for (const bool soft_wrap : {true, false}) {
+    TextViewport editing;
+    editing.LoadContent(content, "/tmp/shared-document-layout.txt");
+    editing.SetViewportSize(20, 30);
+    editing.SetSoftWrap(soft_wrap);
+    TextViewport other = editing;
+    other.SetViewportSize(12, 17);
+    Expect(other.SharesDocumentWith(editing), "the second view shows the same document");
+    (void)other.visual_line_count();
+    (void)other.max_visual_columns();
+    const auto work = [] {
+      return util::ReadPerformanceCounter(util::PerfCounterId::EditorEnsureWrappedRowLayoutsLineVisits) +
+             util::ReadPerformanceCounter(util::PerfCounterId::EditorLineWidthFullMeasures);
+    };
+    const auto expect_followed = [&](const std::string& what, std::size_t most_lines) {
+      const std::uint64_t before = work();
+      (void)other.visual_line_count();
+      (void)other.max_visual_columns();
+      const std::uint64_t visited = work() - before;
+      Expect(visited <= most_lines, std::string(soft_wrap ? "wrapped: " : "unwrapped: ") + what +
+                                        " makes the other view lay out the lines that changed, not the file: " +
+                                        std::to_string(visited) + " lines");
+      Expect(other.VerifyDerivedCachesForTesting().empty(),
+             what + " leaves the other view's layout what a fresh build gives: " +
+                 other.VerifyDerivedCachesForTesting());
+    };
+    editing.MoveCursorTo(kLines / 2, 5);
+    editing.InsertText("x");
+    expect_followed("a typed character", 1);
+    editing.InsertNewline();
+    expect_followed("a new line", 2);
+    editing.InsertText("one\ntwo\nthree");
+    editing.Backspace();
+    editing.InsertText("y");
+    expect_followed("three edits between two frames", 8);
+    Expect(editing.Undo(), "the edit is undone");
+    expect_followed("an undo", 8);
+    (void)editing.visual_line_count();
+    (void)editing.max_visual_columns();
+    other.MoveCursorTo(10, 0);
+    other.InsertText("typed in the other view ");
+    const std::uint64_t before = work();
+    (void)editing.visual_line_count();
+    (void)editing.max_visual_columns();
+    Expect(work() - before <= 1, "an edit in the other view is followed by the first the same way");
+    Expect(editing.VerifyDerivedCachesForTesting().empty(),
+           "the first view's layout is what a fresh build gives: " + editing.VerifyDerivedCachesForTesting());
+  }
 }
 
 void TestTextViewportSoftWrapMoveCursorVerticalUsesWrappedRows() {
@@ -7285,6 +7404,9 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverEveryEditKind",
           TestTextViewportLineVerbsKeepTheCaretEndOfASelection);
   AddTest(tests, "TextViewport/FormattingKeepsTheCaretEndOfASelection",
           TestTextViewportFormattingKeepsTheCaretEndOfASelection);
+  AddTest(tests, "TextViewport/DocumentSpliceLogCoversAnyRunOfEdits", TestDocumentSpliceLogCoversAnyRunOfEdits);
+  AddTest(tests, "TextViewport/AViewOfASharedDocumentFollowsAnEditWithoutRebuildingItsLayout",
+          TestAViewOfASharedDocumentFollowsAnEditWithoutRebuildingItsLayout);
   AddTest(tests, "TextViewport/LineVerbsTreatACollapsedFoldAsOneLine",
           TestTextViewportLineVerbsTreatACollapsedFoldAsOneLine);
   AddTest(tests, "TextViewport/AnAppliedEditHoldsWholeCharacters", TestTextViewportAnAppliedEditHoldsWholeCharacters);

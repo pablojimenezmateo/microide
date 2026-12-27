@@ -1,4 +1,5 @@
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
+#include "workspace/TextFieldMetrics.h"
 
 #include <algorithm>
 #include <cmath>
@@ -46,8 +47,8 @@ void LayOutMessageField(PreparedFrameState::GitPanelPaint& head, const GitPanelI
   GitPanelFieldPaint& field = head.subject;
   field.frame = frame;
   field.focused = focused;
-  field.text_x = field.frame.x + 6.0f;
-  field.text_width = std::max(1.0f, field.frame.w - 12.0f);
+  field.text_x = field.frame.x + kTextFieldTextInset;
+  field.text_width = TextFieldTextWidth(field.frame.w);
   const float text_y = field.frame.y + std::floor((field.frame.h - line_height) * 0.5f);
   if (inputs.subject == nullptr || (inputs.subject->text().empty() && !focused)) {
     field.placeholder = kMessagePlaceholder;
@@ -101,8 +102,8 @@ void LayOutCommitDraft(PreparedFrameState::GitPanelPaint& head, const GitPanelIn
     GitPanelFieldPaint& field = head.body;
     field.frame = panel.body_field;
     field.focused = body_focused;
-    field.text_x = field.frame.x + 6.0f;
-    field.text_width = std::max(1.0f, field.frame.w - 12.0f);
+    field.text_x = field.frame.x + kTextFieldTextInset;
+    field.text_width = TextFieldTextWidth(field.frame.w);
     const float top_y = field.frame.y + 3.0f;
     const editor::TextViewport& body = workflow.body;
     const editor::TextBuffer& body_lines = body.lines();

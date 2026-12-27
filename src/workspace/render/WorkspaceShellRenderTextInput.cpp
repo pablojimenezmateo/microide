@@ -1,4 +1,5 @@
 #include "workspace/render/HoverCardPaint.h"
+#include "workspace/TextFieldMetrics.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
 
@@ -188,11 +189,10 @@ std::optional<WorkspaceShell::TextInputVisual> WorkspaceShell::BuildActiveTextIn
       if (text_rect.w <= 0.0f) {
         return std::nullopt;
       }
-      const float text_x = text_rect.x + 6.0f;
+      const float text_x = text_rect.x + kTextFieldTextInset;
       const float text_y = text_rect.y + 3.0f;
       const std::string_view prefix = "";
-      const float available_width =
-          std::max(1.0f, text_rect.w - 12.0f);
+      const float available_width = TextFieldTextWidth(text_rect.w);
       auto vm = ComputeSingleLineViewMetrics(
           *text_input_vm.project_search_edit_buffer,
           prefix, available_width);

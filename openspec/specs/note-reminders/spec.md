@@ -54,11 +54,15 @@ A note row SHALL lay out the name first: the name SHALL keep its full width, or 
 - **THEN** the row draws the start of the name and no time
 
 ### Requirement: A due reminder rings once, in and out of the app
-When a reminder is due while the app runs, microide SHALL post exactly one desktop notification whose summary is `Reminder: <note name>` and whose body is the note's first non-blank line without its heading markers, and one sticky toast with `Snooze 15 min` and `Open Note`. The note's row SHALL show an accent attention dot in place of the clock, and the Notes rail item SHALL show the number of reminders not yet seen. The alarm SHALL follow the wall clock, so a reminder due while the machine was suspended rings once on resume. A reminder found due when the app starts, or fired more than 60 s late, SHALL ring once worded `Reminder: <name>, was due <date>`. A one-shot reminder SHALL be spent when it rings; a repeating one SHALL move to its next occurrence after now, skipping the ones it missed.
+When a reminder is due while the app runs, microide SHALL post exactly one desktop notification whose summary is `Reminder: <note name>` and whose body is the note's first non-blank line without its heading markers, and one sticky toast with `Snooze 15 min` and `Open Note`. The note's row SHALL show an accent attention dot in place of the clock, and the Notes rail item SHALL show the number of reminders not yet seen. The alarm SHALL follow the wall clock, so a reminder due while the machine was suspended rings once on resume. A reminder found due when the app starts, or fired more than 60 s late, SHALL ring once worded `Reminder: <name>, was due <date>`. A one-shot reminder SHALL be spent when it rings; a repeating one SHALL move to its next occurrence after now, skipping the ones it missed. Several microide windows on one notes folder SHALL ring a due reminder once between them: a window rings only after it has replaced the due reminder's file with the rung one, a compare-and-swap made under a lock on `<notes>/.sync/reminders.lock` that is held for that swap alone, and a window that finds the file already changed SHALL take what the file holds and stay silent. No window SHALL hold that lock, watch the folder or poll while nothing is due.
 
 #### Scenario: Due while the app runs
 - **WHEN** a reminder on `plan`, whose first line is `# Ship the release`, becomes due
 - **THEN** one desktop notification `Reminder: plan` / `Ship the release` is posted, a sticky toast offers `Snooze 15 min` and `Open Note`, the row shows the attention dot and the Notes rail item shows `1`
+
+#### Scenario: Two windows on one notes folder
+- **WHEN** two microide windows run over the same notes folder and a reminder on `plan` becomes due
+- **THEN** one of them posts the desktop notification and the toast, and the other shows the row's attention dot and the rail count without ringing
 
 #### Scenario: Due while the app was closed
 - **WHEN** a reminder became due while microide was not running and microide starts

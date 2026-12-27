@@ -33,8 +33,10 @@ void FileWriteService::WaitForWrites() {
 }
 
 void FileWriteService::Flush() {
-  WaitForWrites();
-  (void)mailbox_.Drain();
+  do {
+    WaitForWrites();
+    (void)mailbox_.Drain();
+  } while (HasWorkInFlight());
 }
 
 }

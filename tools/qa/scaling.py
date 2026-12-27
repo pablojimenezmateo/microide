@@ -65,11 +65,22 @@ def _open(app: q.App, path: Path) -> bool:
     return _ok(app.send_line(f"open {q.quote_arg(str(path))}", record=False))
 
 
+# Closing a tab has no command of its own (its ActionSpec has no command name):
+# `close-tab` was answered "Unknown command" for as long as the probes ran, so no
+# probe ever closed what it opened and the find widget of `search-matches` stayed
+# up over the tab strip -- the tabs `tabs-open` then opened under it were filed
+# as overdamage (soak 8ebbb35380a7, fd08a3e7e50d).
+CLOSE_TAB = "key ctrl+w"
+DISMISS = "key escape"
+
+
 def _close(app: q.App) -> None:
-    # Saved first: a dirty tab's close asks, and nothing would answer.
+    # Saved first: a dirty tab's close asks, and nothing would answer. Whatever
+    # the probe left over the editor (the find widget) goes before the tab.
     with contextlib.suppress(Exception):
         app.send_line("save", record=False)
-        app.send_line("close-tab", record=False)
+        app.send_line(DISMISS, record=False)
+        app.send_line(CLOSE_TAB, record=False)
 
 
 def _lines_file(root: Path, n: int, tag: str, line: Callable[[int], str]) -> Path:
@@ -114,7 +125,7 @@ def _tabs_setup(app: q.App, root: Path, n: int) -> bool:
 def _tabs_teardown(app: q.App) -> None:
     for _ in range(int(_state.get("tabs", 0))):
         with contextlib.suppress(Exception):
-            app.send_line("close-tab", record=False)
+            app.send_line(CLOSE_TAB, record=False)
 
 
 def _compare_setup(app: q.App, root: Path, n: int) -> bool:

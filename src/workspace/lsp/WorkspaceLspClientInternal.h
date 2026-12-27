@@ -344,7 +344,7 @@ struct LspClient::Impl : StdioJsonRpcClientTransport<LspClient::Impl> {
   }
 
   void DoInitializeBlocking();
-  void PostActionsAwaitingInitialize();
+  void BecomeInitialized();
   void ApplyServerCapabilities(const util::JsonValue& server_caps);
 
   void DoShutdown();

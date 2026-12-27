@@ -1013,16 +1013,18 @@ class App:
         return total
 
     def restart(self, project: Path | None = None, quit_timeout: float = 15.0,
-                between: Callable[[], None] | None = None) -> None:
+                between: Callable[[], None] | None = None, record: bool = True) -> None:
         """Quits the app the way a person does (the `quit` command, so session state
         is written as on a real exit) and starts it again on the same display, XDG
         tree and project -- the session-restore path. An unsaved buffer makes quit
         ask first; a scenario that wants that prompt drives it before calling this.
         `between` runs once the old process is gone and before the new one starts
-        (what happens while the app is closed: a host server restarted, a wait)."""
+        (what happens while the app is closed: a host server restarted, a wait).
+        `record` False leaves the quit out of the recorded actions: the restart
+        is then part of a row that redoes it (an oracle's external row)."""
         self._bank_action_counts()
         if self.alive():
-            self.send("quit")
+            self.send("quit", record=record)
             deadline = time.monotonic() + quit_timeout
             while self.alive() and time.monotonic() < deadline:
                 time.sleep(0.1)
@@ -1469,9 +1471,12 @@ class App:
         result = self._control(["control-list"], timeout=3.0)
         return result.returncode == 0 and bool(result.stdout.strip())
 
-    def send(self, *words: str) -> dict[str, Any]:
-        """Runs a control command; returns the reply. Records it for replay."""
-        self._record({"send": list(words)})
+    def send(self, *words: str, record: bool = True) -> dict[str, Any]:
+        """Runs a control command; returns the reply. Records it for replay
+        unless `record` is False (a step of something recorded as one row,
+        which a replay makes again by itself)."""
+        if record:
+            self._record({"send": list(words)})
         result = self._control(["control-send", *words])
         return _last_json(result.stdout) or {"ok": False, "raw": result.stdout + result.stderr}
 
@@ -3944,6 +3949,31 @@ def is_starved(seconds: float, queued: float) -> bool:
     """The time was the machine's, not the app's: the thread was runnable and
     waiting for a CPU for at least half of it."""
     return seconds > 0 and queued >= 0.5 * seconds
+
+
+_WAIT_SAMPLE = re.compile(r"^\s*(\d+) x wchan=(\S+) syscall=(\S+)", re.MULTILINE)
+
+
+def waited_for_pages(waits: str) -> bool:
+    """The main thread's wait was for its own pages: at least half of the samples
+    taken while the answer was late (App.slowest_waits) found it asleep in the
+    kernel with no system call (`syscall=-1`) -- a page fault. The app maps no
+    file of its own (no mmap in src/), so the page is the binary's code or
+    swapped memory, and the wait is the machine's disk: 8.26 s at the first
+    line of a constructor, every sample in folio_wait_bit_common, under 56 %
+    full I/O pressure (soak 049ca74b0cee, the sanitizer binary). A wait inside a
+    system call -- a read, a lock, a child -- is the app's and is not this.
+
+    >>> waited_for_pages("   8 x wchan=folio_wait_bit_common syscall=-1 0x7ffc\\n   1 x wchan=0 syscall=running")
+    True
+    >>> waited_for_pages("   7 x wchan=futex_do_wait syscall=202 0x7ffe\\n   2 x wchan=folio_wait_bit_common syscall=-1 0x7")
+    False
+    >>> waited_for_pages("   3 x wchan=0 syscall=-1 0x7ffc"), waited_for_pages("")
+    (False, False)
+    """
+    samples = [(int(count), wchan, call) for count, wchan, call in _WAIT_SAMPLE.findall(waits)]
+    faults = sum(count for count, wchan, call in samples if call == "-1" and wchan not in ("0", "-"))
+    return faults > 0 and 2 * faults >= sum(count for count, _, _ in samples)
 
 
 def make_fixture(dest: Path) -> Path:

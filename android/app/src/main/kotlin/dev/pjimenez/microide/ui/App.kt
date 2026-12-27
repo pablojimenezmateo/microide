@@ -22,6 +22,7 @@ import dev.pjimenez.microide.ui.terminal.TerminalHeaderActions
 import dev.pjimenez.microide.ui.terminal.recordingAvailable
 import dev.pjimenez.microide.ui.theme.Header
 import dev.pjimenez.microide.ui.theme.LocalPalette
+import dev.pjimenez.microide.ui.theme.Question
 import dev.pjimenez.microide.ui.theme.TextAction
 
 sealed interface Screen {
@@ -132,7 +133,13 @@ fun App(state: AppState, bridge: Bridge, keys: KeyRing, device: String, unlock: 
         Column(Modifier.weight(1f).navigationBarsPadding().imePadding()) {
             val name = screen.terminalName()
             if (name != null && state.ending != Ending.No) {
-                EndQuestion(name, refused = state.ending == Ending.Refused, onEnd = { state.endTerminal() }, onKeep = { state.keepTerminal() })
+                Question(
+                    endQuestion(name),
+                    "End",
+                    problem = if (state.ending == Ending.Refused) CANNOT_END else null,
+                    onConfirm = { state.endTerminal() },
+                    onKeep = { state.keepTerminal() },
+                )
             }
             EditorNotices(state.notes.editors, (screen as? Screen.NoteEditor)?.path) { state.open(Screen.NoteEditor(it)) }
             when (val current = screen) {
