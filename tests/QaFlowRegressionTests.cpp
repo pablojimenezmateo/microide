@@ -13370,6 +13370,37 @@ void TestARenamePromptMovedBesideItsSymbolTakesItsBackdropAway() {
                       "(soak 0cb1e8a1e57c, 28eebbb61051)");
 }
 
+void TestARenamePromptStandsOnTheWrappedRowOfItsSymbol() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  std::string words;
+  while (words.size() < 600) {
+    words += "alpha ";
+  }
+  FlowFixture fixture("a.txt", words + "\n");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "set-setting editor.wrap word"), "word wrap is on");
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the wrapped file");
+  editor::TextViewport& viewport = TestAccess::ActiveEditor(fixture.shell);
+  const std::size_t second_row_start = viewport.WrappedVisualRowLayout(1).visual_start;
+  Expect(second_row_start > 0, "the line wraps");
+  const editor::SelectionRange symbol{editor::TextPosition{0, second_row_start - 6},
+                                      editor::TextPosition{0, second_row_start - 1}};
+  const auto prompt_with_caret_at = [&](std::size_t column) {
+    viewport.MoveCursorTo(0, column);
+    TestAccess::OpenPromptSurfaceForTest(fixture.shell, workspace::PromptSurfaceState::Action::RenameSymbol,
+                                         workspace::PromptSurfaceState::Kind::TextInput, fixture.file, {}, "alpha");
+    TestAccess::PlacePromptBesideSymbol(fixture.shell, symbol);
+    return TestAccess::PromptGeometry(fixture.shell).input;
+  };
+  const SDL_FRect beside = prompt_with_caret_at(symbol.start.column);
+  const SDL_FRect from_below = prompt_with_caret_at(second_row_start + 2);
+  Expect(std::fabs(beside.x - from_below.x) < 1.0f && std::fabs(beside.y - from_below.y) < 1.0f,
+         "the prompt stands on its symbol's row when the caret is on the row below: " + std::to_string(from_below.x) +
+             "," + std::to_string(from_below.y) + " instead of " + std::to_string(beside.x) + "," +
+             std::to_string(beside.y));
+}
+
 void TestTheStepToolbarFloatsOverNoToolTab() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -14368,6 +14399,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestLeavingAFindToggleOverTheSidebarRepaintsIt);
   AddTest(tests, "QaFlowRegression/ARenamePromptMovedBesideItsSymbolTakesItsBackdropAway",
           TestARenamePromptMovedBesideItsSymbolTakesItsBackdropAway);
+  AddTest(tests, "QaFlowRegression/ARenamePromptStandsOnTheWrappedRowOfItsSymbol",
+          TestARenamePromptStandsOnTheWrappedRowOfItsSymbol);
   AddTest(tests, "QaFlowRegression/TheStepToolbarFloatsOverNoToolTab", TestTheStepToolbarFloatsOverNoToolTab);
   AddTest(tests, "QaFlowRegression/TheFloatingSidebarCoversTheStepToolbar", TestTheFloatingSidebarCoversTheStepToolbar);
   AddTest(tests, "QaFlowRegression/TheFloatingSidebarCoversTheSettingsTabsControls",
