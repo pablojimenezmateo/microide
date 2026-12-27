@@ -48,9 +48,9 @@ void WorkspaceShell::ShowOverlay(OverlayMode mode) {
       std::optional<SDL_FRect> anchor = ActiveEditorCaretRect(*layout);
       const editor::TextViewport* viewport = ActiveEditableViewport();
       if (anchor.has_value() && viewport != nullptr && mode == OverlayMode::Completion) {
-        anchor = CaretRectAt(*anchor, *viewport,
+        anchor = CaretRectAt(*anchor, context_.current_project_state, *viewport,
                              context_.current_project_state.overlay.workflow.completion.replacement_range.start,
-                             editor_text_renderer_.CharWidth());
+                             editor_text_renderer_);
       }
       context_.current_project_state.overlay.caret_anchor = anchor;
     } else {
