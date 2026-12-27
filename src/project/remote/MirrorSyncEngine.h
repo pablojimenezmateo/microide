@@ -21,6 +21,7 @@
 
 #include "project/PendingPaths.h"
 #include "project/remote/FileVersionHistory.h"
+#include "project/remote/HeldTransfers.h"
 #include "project/remote/HostChangeList.h"
 #include "project/remote/HostRemovals.h"
 #include "project/remote/HostUnreadablePaths.h"
@@ -213,7 +214,7 @@ class MirrorSyncEngine {
   void PutEntry(std::string_view path, MirrorStore::Entry entry);
   void EraseEntry(std::string_view path);
   void PublishTallyLocked();
-  void PublishHeldPushesLocked();
+  void PublishEditsHeldUntilTheHostReadsLocked();
   void PublishHeldDeletes();
   void SetError(std::string error);
   void SetSyncing(bool syncing);
@@ -246,9 +247,6 @@ class MirrorSyncEngine {
   void PushAll(std::vector<std::string> paths);
   void PushBatch(const std::vector<std::string>& paths);
   [[nodiscard]] std::optional<MirrorPush> ReadPush(const std::string& path);
-  [[nodiscard]] bool TransferWaits(std::uint64_t bytes) const;
-  [[nodiscard]] bool PushWaits(const std::string& path);
-  void PlanPull(Plan& plan, MirrorPullSchedule::Item item) const;
   void RecordUnanswered(const std::vector<MirrorPush>& batch);
   void DeleteNow(const std::vector<std::string>& paths, bool undoable);
   void RestoreNow(std::vector<RecentlyDeleted::Item> restores);
@@ -313,7 +311,7 @@ class MirrorSyncEngine {
   MirrorPullSchedule pulls_;
   HostRemovals removed_on_host_;
   HostUnreadablePaths host_unreadable_;
-  std::set<std::string, std::less<>> pushes_held_;
+  HeldTransfers held_transfers_{options_.transfer_waits};
   PathFailures trash_failures_{"cannot move ", " to the trash: "};
   PathFailures unkept_versions_{"", ": "};
   bool rescan_owed_ = false;
