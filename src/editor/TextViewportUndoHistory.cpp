@@ -108,6 +108,7 @@ void TextViewportUndoHistory::RecordEntry(Entry entry, CoalesceHint hint) {
   }
 
   active_run_kind_ = CoalesceKind::None;
+  TrackLineMovesInOpenGroups(entry);
   entry.site_line_moves = {};
   std::vector<DisjointPart> parts = std::exchange(entry.extra_parts, {});
   while (!parts.empty()) {
@@ -121,6 +122,40 @@ void TextViewportUndoHistory::RecordEntry(Entry entry, CoalesceHint hint) {
     parts.pop_back();
   }
   RecordInOpenGroups(std::move(entry));
+}
+
+void TextViewportUndoHistory::TrackLineMovesInOpenGroups(const Entry& entry) {
+  for (UndoGroupFrame& frame : group_stack_) {
+    if (!frame.tracks_line_moves) {
+      if (entry.site_line_moves.empty()) {
+        continue;
+      }
+      frame.line_moves = LineMovesOfDisjoint(frame.disjoint_entries);
+      frame.tracks_line_moves = true;
+    }
+    frame.line_moves.AppendLater(
+        ReversibleLineMoves{.forward = LineMovesOf(entry, true), .backward = LineMovesOf(entry, false)});
+  }
+}
+
+ReversibleLineMoves TextViewportUndoHistory::LineMovesOfDisjoint(const std::vector<Entry>& entries) {
+  ReversibleLineMoves moves;
+  std::vector<std::size_t> before_starts;
+  before_starts.reserve(entries.size());
+  std::ptrdiff_t shift = 0;
+  for (const Entry& entry : entries) {
+    before_starts.push_back(static_cast<std::size_t>(
+        std::max<std::ptrdiff_t>(0, static_cast<std::ptrdiff_t>(entry.start_line) - shift)));
+    shift += static_cast<std::ptrdiff_t>(entry.after_lines.size()) -
+             static_cast<std::ptrdiff_t>(entry.before_lines.size());
+  }
+  for (std::size_t i = entries.size(); i-- > 0;) {
+    if (!entries[i].is_inline) {
+      AppendPartLineMove(moves.forward, before_starts[i], entries[i].before_lines, entries[i].after_lines);
+      AppendPartLineMove(moves.backward, entries[i].start_line, entries[i].after_lines, entries[i].before_lines);
+    }
+  }
+  return moves;
 }
 
 void TextViewportUndoHistory::RecordInOpenGroups(Entry entry) {
@@ -388,6 +423,9 @@ TextViewportUndoHistory::FinishActiveGroup(ViewState after_state) {
   }
   agg.before_state = frame.state;
   agg.after_state = std::move(after_state);
+  if (frame.tracks_line_moves) {
+    agg.site_line_moves = std::move(frame.line_moves);
+  }
 
   if (agg.before_lines.empty() && agg.after_lines.empty() && agg.extra_parts.empty()) {
     return std::nullopt;
@@ -594,21 +632,26 @@ std::vector<AppliedLineMove> TextViewportUndoHistory::BuildAppliedLineMoves(cons
     return moves;
   }
   entry.ForEachPartInApplyOrder(forward, [&moves](std::size_t start, const LineBlob& removed, const LineBlob& inserted) {
-    if (removed.size() == inserted.size()) {
-      return;
-    }
-    if (removed.empty()) {
-      moves.push_back({.first_line = start,
-                       .last_line = start,
-                       .new_last_line = start + inserted.size(),
-                       .pushes_first_line_down = true});
-    } else if (inserted.empty()) {
-      moves.push_back({.first_line = start, .last_line = start + removed.size(), .new_last_line = start});
-    } else {
-      moves.push_back(LineMoveOf(AppliedEditForLines(start, removed, inserted)));
-    }
+    AppendPartLineMove(moves, start, removed, inserted);
   });
   return moves;
+}
+
+void TextViewportUndoHistory::AppendPartLineMove(std::vector<AppliedLineMove>& moves, std::size_t start,
+                                                 const LineBlob& removed, const LineBlob& inserted) {
+  if (removed.size() == inserted.size()) {
+    return;
+  }
+  if (removed.empty()) {
+    moves.push_back({.first_line = start,
+                     .last_line = start,
+                     .new_last_line = start + inserted.size(),
+                     .pushes_first_line_down = true});
+  } else if (inserted.empty()) {
+    moves.push_back({.first_line = start, .last_line = start + removed.size(), .new_last_line = start});
+  } else {
+    moves.push_back(LineMoveOf(AppliedEditForLines(start, removed, inserted)));
+  }
 }
 
 AppliedEdit TextViewportUndoHistory::AppliedEditForLines(std::size_t start_line, const LineBlob& before_lines,
