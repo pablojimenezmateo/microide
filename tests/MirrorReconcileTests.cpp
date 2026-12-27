@@ -220,7 +220,7 @@ void TestAFileGoneAndTheSameBytesAddedIsARename() {
                                            row("other.md", "three\n"), row("stays.md", "two\n")};
   using project::remote::HostRename;
   using project::remote::RemovedByBase;
-  const RemovedByBase gone = project::remote::RemovedFromHost(mirror.store, listed, nullptr);
+  const RemovedByBase gone = project::remote::RemovedInListing(mirror.store, listed, {});
   Expect(gone.size() == 2 && gone.at(util::HashContent("one\n")) == std::vector<std::string>{"old.md"} &&
              gone.at(util::HashContent("twin\n")).size() == 2,
          "what a full listing no longer names is gone, by the bytes this side last agreed on");
@@ -229,7 +229,7 @@ void TestAFileGoneAndTheSameBytesAddedIsARename() {
          "one file gone and one added with its bytes is a rename; two candidates are not");
 
   const std::vector<std::string> deleted = {"old.md", "never-held.md"};
-  const RemovedByBase from_delta = project::remote::RemovedFromHost(mirror.store, {}, &deleted);
+  const RemovedByBase from_delta = project::remote::RemovedInDelta(mirror.store, deleted);
   Expect(from_delta.size() == 1 && from_delta.contains(util::HashContent("one\n")),
          "a delta names what is gone itself");
   mirror.store.Put("new.md", mirror.Agreed("new.md", "one\n"));

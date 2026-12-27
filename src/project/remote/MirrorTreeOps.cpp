@@ -84,9 +84,7 @@ bool MirrorTreeOps::TreeOpNow(const LocalTreeOp& op) {
   if (const MirrorStore::Entry* entry = store_.Find(op.path); entry != nullptr && entry->base.has_value()) {
     expect = Precondition::Of(*entry->base);
   }
-  const bool rename = op.kind == LocalTreeOp::Kind::Rename;
-  const auto result = workspace_.ApplyTreeOpSync(rename ? TreeOp::Rename : TreeOp::Delete, op.path,
-                                                 rename ? op.new_path : std::string(), expect);
+  const auto result = workspace_.ApplyTreeOpSync(TreeOp::Rename, op.path, op.new_path, expect);
   if (result.unreachable) {
     return false;
   }
@@ -102,9 +100,7 @@ bool MirrorTreeOps::TreeOpNow(const LocalTreeOp& op) {
     for (const std::string& path : affected) {
       MirrorStore::Entry moved = engine_.entry_at(path);
       engine_.erase_entry(path);
-      if (rename) {
-        engine_.put_entry(op.new_path + path.substr(op.path.size()), std::move(moved));
-      }
+      engine_.put_entry(op.new_path + path.substr(op.path.size()), std::move(moved));
     }
     return true;
   }
@@ -112,15 +108,13 @@ bool MirrorTreeOps::TreeOpNow(const LocalTreeOp& op) {
     engine_.set_error(result.error);
     return true;
   }
-  if (rename) {
-    for (const std::string& path : affected) {
-      MirrorStore::Entry moved = engine_.entry_at(path);
-      moved.has_remote = false;
-      moved.push_pending = false;
-      moved.conflict = true;
-      moved.renamed_from = path;
-      engine_.put_entry(op.new_path + path.substr(op.path.size()), std::move(moved));
-    }
+  for (const std::string& path : affected) {
+    MirrorStore::Entry moved = engine_.entry_at(path);
+    moved.has_remote = false;
+    moved.push_pending = false;
+    moved.conflict = true;
+    moved.renamed_from = path;
+    engine_.put_entry(op.new_path + path.substr(op.path.size()), std::move(moved));
   }
   return true;
 }

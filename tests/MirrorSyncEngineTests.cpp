@@ -746,6 +746,26 @@ void TestMirrorAPushedFileDeletedWhileTheLinkWasDownGoesWithTheReconnect() {
          "the host held it and no longer lists it, so it goes here too, whatever number the push was answered with");
 }
 
+void TestMirrorAFileTheHostIgnoresIsNoRenameOfItsCopy() {
+  MirrorSession session;
+  WriteFile(session.host / ".gitignore", "*.log\n");
+  RequireGitCommandSuccess(session.host, {"init", "-q"}, "the host is a repository");
+  remote::MirrorSyncEngine::Options options;
+  options.policy.follow_host_renames = true;
+  session.Connect(options);
+  session.Sync();
+  WriteFile(session.Tree("mine.log"), "the same text\n");
+  session.engine->NotifyLocalWrite("mine.log");
+  session.engine->Flush();
+  Expect(ReadFile(session.host / "mine.log") == "the same text\n", "the host has it");
+
+  WriteFile(session.host / "copy.txt", "the same text\n");
+  session.Sync();
+  Expect(ReadFile(session.Tree("mine.log")) == "the same text\n",
+         "a file the host still has, though it lists it nowhere, was not renamed to a copy of it");
+  Expect(ReadFile(session.Tree("copy.txt")) == "the same text\n", "and the copy is a file of its own");
+}
+
 void TestMirrorAFileMadeHereThatTheHostIgnoresStaysHere() {
   MirrorSession session;
   WriteFile(session.host / ".gitignore", "*.log\n");
@@ -3571,6 +3591,8 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
           TestMirrorAFileMadeAgainWhileTheLinkWasDownComesWithTheReconnect);
   AddTest(tests, "MirrorSyncEngine/APushedFileDeletedWhileTheLinkWasDownGoesWithTheReconnect",
           TestMirrorAPushedFileDeletedWhileTheLinkWasDownGoesWithTheReconnect);
+  AddTest(tests, "MirrorSyncEngine/AFileTheHostIgnoresIsNoRenameOfItsCopy",
+          TestMirrorAFileTheHostIgnoresIsNoRenameOfItsCopy);
   AddTest(tests, "MirrorSyncEngine/AFileMadeHereThatTheHostIgnoresStaysHere",
           TestMirrorAFileMadeHereThatTheHostIgnoresStaysHere);
   AddTest(tests, "MirrorSyncEngine/ReconnectToANewServerFlushesTheJournal",
