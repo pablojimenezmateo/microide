@@ -340,7 +340,10 @@ while True:
             respond(msg, {"variables": []})
     elif command == "setVariable":
         args = msg.get("arguments", {})
-        respond(msg, {"value": args.get("value", ""), "type": "int", "variablesReference": 0})
+        if args.get("value") == "refused":
+            respond(msg, success=False, message="not an int")
+        else:
+            respond(msg, {"value": args.get("value", ""), "type": "int", "variablesReference": 0})
     elif command == "evaluate" and last_words:
         event("output", {"category": "stdout", "output": "last words\n"})
         event("terminated")

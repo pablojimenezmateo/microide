@@ -946,6 +946,8 @@ void WorkspaceShell::Bootstrapper::WireDebug() const {
               [shell]() {
                 shell->MakeDebugPaneService().OpenOnStop();
               },
+          .notify_error =
+              [shell](const std::string& message) { shell->Notify(NotificationService::Tone::Error, message); },
       });
 }
 

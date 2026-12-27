@@ -418,9 +418,15 @@ void DebugSession::SetVariable(int variables_reference, const std::string& name,
         if (!callback) {
           return;
         }
-        callback(response.success,
-                 response.success ? dap_protocol::ParseSetVariableResult(response.body)
-                                  : dap_protocol::DapSetVariableResult{});
+        if (response.success) {
+          callback(true, dap_protocol::ParseSetVariableResult(response.body));
+          return;
+        }
+        dap_protocol::DapSetVariableResult refused;
+        if (response.answered) {
+          refused.refusal = response.message;
+        }
+        callback(false, std::move(refused));
       });
 }
 

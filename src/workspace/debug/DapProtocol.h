@@ -128,6 +128,7 @@ struct DapEvaluateResult {
 };
 
 struct DapSetVariableResult {
+  std::optional<std::string> refusal = std::nullopt;
   std::string value;
   std::string type;
   int variables_reference = 0;

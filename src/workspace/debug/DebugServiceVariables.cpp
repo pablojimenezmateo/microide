@@ -239,7 +239,12 @@ void DebugService::CommitTreeEdit(EditableTree tree) {
     const std::uint64_t generation = EditableGeneration(tree).current();
     session->SetVariable(
         target->container_reference, target->name, value,
-        [this, tree, node_id, generation](bool ok, dap_protocol::DapSetVariableResult result) {
+        [this, tree, node_id, generation, name = target->name](bool ok, dap_protocol::DapSetVariableResult result) {
+          if (result.refusal.has_value()) {
+            util::InvokeIfSet(operations_.notify_error, result.refusal->empty()
+                                                            ? "Cannot set " + name
+                                                            : "Cannot set " + name + ": " + *result.refusal);
+          }
           if (!EditableGeneration(tree).is_current(generation)) {
             return;
           }
