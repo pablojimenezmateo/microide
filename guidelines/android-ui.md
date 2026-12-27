@@ -128,6 +128,11 @@ decided:
 - A note's Delete acts without a question: the Undo that follows covers it.
 - The key row's armed and locked modifiers are told apart by two fills of its own,
   not by `TextToggle`'s one neutral fill.
+- The key row's Shift, together with the soft keyboard, makes capitals of `a` to
+  `z` and changes nothing else. The keyboard hands over finished text and Android
+  does not say on which layout it was typed, so what Shift would make of `1` or
+  `ö` cannot be known, and the app does not guess. The keyboard's own Shift gives
+  those characters, and so does a hardware keyboard, whose layout is known.
 - The key row's keys are narrower than a touch target (a one-letter key is about
   24 dp wide): widening each to `TouchHeight` would leave about seven keys on a
   phone's width, the rest behind the row's scroll. A link inside a note's text has
