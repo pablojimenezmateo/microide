@@ -100,9 +100,10 @@ RuleResult CheckMirrorEngineHoldsItsMutexOverNoBlockingWork(const std::filesyste
         .message = "MirrorSyncEngine.cpp no longer locks mutex_ or no longer writes the table through "
                    "store_.Put / store_.Erase / store_.Adopt; the rule scans nothing"});
   }
-  static constexpr std::array<std::string_view, 4> kUnitsHandedTheWriter = {
+  static constexpr std::array<std::string_view, 5> kUnitsHandedTheWriter = {
       "src/project/remote/MirrorPusher.cpp", "src/project/remote/MirrorDeleter.cpp",
-      "src/project/remote/MirrorConflictSettler.cpp", "src/project/remote/MirrorPuller.cpp"};
+      "src/project/remote/MirrorConflictSettler.cpp", "src/project/remote/MirrorPuller.cpp",
+      "src/project/remote/MirrorTreeOps.cpp"};
   for (const std::string_view unit : kUnitsHandedTheWriter) {
     const std::filesystem::path unit_path = repo_root / unit;
     if (!RequireRuleTarget(result, unit_path)) {
@@ -332,7 +333,9 @@ RuleResult CheckWorkerRunUnitsReadNoEnvironment(const std::filesystem::path& rep
   RuleResult result;
   result.label = "the units that run on workers are handed their folders and flags and read no environment";
   result.hard_fail = true;
-  static constexpr std::array<std::string_view, 24> kWorkerRunUnits = {
+  static constexpr std::array<std::string_view, 26> kWorkerRunUnits = {
+      "src/project/remote/MirrorTreeOps.cpp",
+      "src/project/remote/HostCopies.cpp",
       "src/project/remote/MirrorPuller.cpp",
       "src/project/remote/RemoteHostSession.cpp",
       "src/project/LocalTreeOps.cpp",

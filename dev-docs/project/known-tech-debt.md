@@ -22,6 +22,8 @@ TD-462 (won't-do) and TD-463 (resolved) moved on 2026-12-09 to
 `guidelines/tech-debt/archive/2026-12-09-resolved-debt-ledger.md`.
 TD-459, 474, 475 and 479 (resolved) moved on 2026-12-22 to
 `guidelines/tech-debt/archive/2026-12-22-resolved-debt-ledger.md`.
+TD-481 (resolved) moved on 2026-12-27 to
+`guidelines/tech-debt/archive/2026-12-27-resolved-debt-ledger.md`.
 
 ### TD-2026-12-11-464 — 103 spacings written as a bare number in an expression are off the token grid.
 
@@ -81,108 +83,6 @@ API 29, below the app's minimum of 33): it returns a descriptor the opener can p
 together with the budget and a socket registered with the cancel, and
 `android_res_cancel` drops the query. Its cost is a second, Android-only resolver
 path that the desktop tests cannot reach.
-
-### TD-2026-12-20-481 — `MirrorSyncEngine.cpp` is 1569 code lines and does three jobs.
-
-Notes sync grew the engine from 2131 to 2773 lines. It decides what to do with each
-listed row, executes the pulls, pushes, deletes and tree ops on the host, and owns
-conflicts, held deletes and the host-change history. `CheckSplitPendingFilesRatchetDown`
-caps it, so it cannot grow further. Lower the cap whenever the file shrinks.
-
-Done (2026-12-23): which paths are on their way, the batches and who waits for whom
-are `MirrorPullSchedule`, which calls no host and has tests of its own. The removal
-record is `HostRemovals`, and the copies set aside after a delete are `RecentlyDeleted`.
-
-Done (2026-12-27): what a listed row and a path the host no longer lists mean for one
-entry is `MirrorReconcile` (`ReconcileListedRow`, `ReconcileUnlisted`). It reads the
-entry the table holds and the file here, and returns the entry to write or erase, the
-change on the host to record and what it adds to the `MirrorPlan`. It calls no host and
-no engine, and `MirrorReconcileTests` test it with a store alone. The engine applies
-each result at once (`WriteReconciled`), so it is still the table's one writer and a
-later row of the same pass sees an earlier row's write.
-
-Done (2026-12-27, second step): the rest of what a pass decides. Which host change is a
-rename is `HostRenamesAmong` over `RemovedFromHost`: the renames are steps the unit
-returns and the engine carries (`CarryToHostRename`: the file move, the table writes)
-before the rows are decided. Steps were chosen over an overlay of the unit's own writes
-because they need no state at all: a carried rename is in the table when the rows read
-it, and an overlay would be a second table to keep equal to the first. What a full
-listing answers and no longer names is `AgainstListing`, what a delta removes is
-`UnlistedByDelta`, and a row the host cannot read is `ReconcileUnreadableRow`. The
-mass-delete rule is `HeldDeletes`: the held paths, when they were held and when the
-repository moved, with the time passed in; it reads `RecentlyDeleted` and the plan.
-
-Settled (2026-12-27): the engine drives the pass, row by row, and that is the design, not
-a remainder. One function from a snapshot to a list of every write was measured for a
-first listing of 50,000 files (a counting harness over `ReconcileListedRow` and
-`MirrorStore::Put`, the two built the same way). The listing's rows hold 8.4 MB. Today's
-loop peaks 30.5 MB over its start, all of it the table and the pulls it plans. The list
-peaks at 49.3 MB with its size reserved and 54.6 MB without, so it costs 18.8 to 24.0 MB
-more at the peak, two to three times the listing itself, and 20 to 50 % more bytes
-allocated (the count of allocations is the same). A row reads only its own path, so the
-loop loses nothing by writing each result at once. Do not buffer the writes.
-
-Done (2026-12-27, third step): sending is `MirrorPusher` (read what waits, write the
-batch to the host, record the answer through `SettlePush`). It reaches the table only
-through the engine's writer (`MirrorPusher::Engine`: `put_entry`, `save`, `push_later`
-…), so the engine is still the one writer and its mutex invariant is unchanged.
-
-Done (2026-12-27, fourth step): the deletes are `MirrorDeleter` (`DeleteTreeOnHost`: a
-tree removed here, sent to the host file by file and then its folders; `DeleteHere`: what
-the host removed, set aside or moved to the trash; `Restore`: a held delete's files put
-back). It is handed the ledgers it records in (`RecentlyDeleted`, `HeldDeletes`,
-`HostRemovals`, the trash failures) and the engine's writer (`put_entry`, `erase_entry`),
-and both rules name it: it writes no table entry itself and reads no environment.
-
-Done (2026-12-27, fifth step): settling one conflict is `MirrorConflictSettler` (`Settle`:
-read the three sides, ask the policy, then take the host's, keep this machine's, write
-the merge or keep both with a named copy). `ConflictSides` and `Settlement` are its
-types. It is handed the engine's writer and what the engine still owns of a settlement:
-the resolution (`take_host`, `keep_local`, `take_host_keeping_the_copy`), the kept
-version and the rename carrying. The engine keeps the loop over the conflicts
-(`SettleConflicts`), which reads them under its mutex.
-
-Done (2026-12-27, sixth step): the pulls are `MirrorPuller`. It owns what only a pull
-needs: the `MirrorPullSchedule` (the launched batches, who waits for whom), the incoming
-folder's file names, the token that lets a transfer's answer find it after the engine is
-gone (`Detach`, called by the engine's destructor before its queue stops), and the two
-counters of the status (`pulled_as_delta`, `pulled_from_store`, now atomics the engine's
-`status()` reads, so applying a pull takes the engine's mutex only through the writer).
-Its entries are `Run` (a pass's pulls: fill from the object store, start the schedule,
-launch), `PullNow` (the interactive pull of `Prioritize`) and `StreamPriorityPull`;
-`LaunchPulls`, `PullsArrived`, `ReleasePulls` and `ApplyFetched` are private to it. It is
-handed the engine's queue (answers are posted to it, so a pull is still applied in line
-with every other table write), the transfer (`RemoteWorkspace`), the store to read and
-the object store, and the engine's side as `MirrorPuller::Engine`: the writer
-(`put_entry`), the kept version (`keep_replaced`), the unreadable record, what a path
-the host no longer has means (`host_no_longer_has`), the pass's epoch, the count of
-transfers under way that `Flush` waits for (`begin_transfer`, `end_transfer`), and the
-two moments the engine acts on (`pulls_released`: the rescan it owes; `run_drained`: the
-save it deferred). The engine keeps `Prioritize` and `Execute`, which decide what to
-pull, and asks the puller `idle()` / `nothing_underway()` where it read the schedule.
-Both rules name the unit: it writes no table entry itself and reads no environment.
-
-What is left, at 1569 lines where the size rules hold other units to 800 or 900, is
-three things, and two of them are worth a cut each:
-
-- The user's resolution of a conflict (`ResolveConflict`, `ResolveNow`, `FetchCurrent`,
-  `FetchMergeSides`, `FetchHostFile`, `FetchHostCopy`, `WriteCopy`, `ConflictDetails`,
-  about 270 lines). `MirrorConflictSettler` already calls back into it for three of its
-  fourteen operations (`take_host`, `keep_local`, `take_host_keeping_the_copy`), so
-  moving it beside `Settle` removes callbacks instead of adding them.
-- The tree operations (`NotifyLocalTreeOps`, `DrainTreeOps`, `TreeOpNow`,
-  `CoveredByPendingTreeOp`, about 150 lines): a queue of its own with one consumer.
-- The rest, about 1150 lines, is one job and is expected to stay: the pass (`SyncNow`,
-  `ApplyWatchDelta`, the reconcile glue, the rename carrying, adopting untracked
-  files), the table's one writer with its persistence (`PutEntry`, `Save` …) and the
-  status, and a constructor of some 230 lines that is nothing but the wiring of the six
-  units. Each further unit would be handed more than a dozen operations to move fewer
-  than a hundred lines, which is where the pulls already are (fourteen operations for
-  310 lines). When the two cuts above are done, close this entry and write the settled
-  size into the cap's rule instead of holding the engine to the family limit.
-
-The engine keeps the queue, the pass and the table's one writer
-(`CheckMirrorEngineHoldsItsMutexOverNoBlockingWork` stays on the engine).
 
 ### TD-2026-12-27-485 — what the soak still does not reach on purpose.
 

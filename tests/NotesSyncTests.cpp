@@ -24,7 +24,7 @@ namespace microide::tests {
 namespace {
 
 namespace notes = project::notes;
-using LocalTreeOp = remote::MirrorSyncEngine::LocalTreeOp;
+using LocalTreeOp = remote::LocalTreeOp;
 
 std::vector<std::filesystem::path> ConflictCopies(const std::filesystem::path& folder, std::string_view machine) {
   std::vector<std::filesystem::path> copies;

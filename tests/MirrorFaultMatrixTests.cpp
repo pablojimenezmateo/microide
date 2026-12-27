@@ -55,7 +55,7 @@ int RunMirrorFaultClient(int argc, char** argv);
 namespace {
 
 namespace remote = project::remote;
-using Resolution = remote::MirrorSyncEngine::Resolution;
+using Resolution = remote::Resolution;
 using TreeOp = project::FileWriteGate::TreeOp;
 using Files = std::map<std::string, std::string>;
 
@@ -429,7 +429,7 @@ void ApplyOperation(Scenario scenario, Client& client, const Layout& layout) {
       Expect(gate.WriteText(client.Tree("n.txt"), "local\n", project::WriteExpectation::Anything()).ok, "the new file lands");
       break;
     case Scenario::PushFolder: {
-      using LocalTreeOp = remote::MirrorSyncEngine::LocalTreeOp;
+      using LocalTreeOp = remote::LocalTreeOp;
       std::vector<LocalTreeOp> created;
       for (const std::string name : {"1", "2", "3"}) {
         const std::string path = "new/" + name + ".txt";

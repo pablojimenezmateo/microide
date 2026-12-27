@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "project/remote/MirrorPush.h"
+#include "project/remote/MirrorTrace.h"
 #include "project/remote/RemoteManifest.h"
 #include "project/remote/TreeFiles.h"
 #include "util/InvokeIfSet.h"
@@ -19,10 +20,13 @@ constexpr int kMaxConflictCopyNames = 100;
 }
 
 MirrorConflictSettler::MirrorConflictSettler(RemoteWorkspace& workspace, MirrorStore& store, MirrorObjects& objects,
-                                             Policy policy, Engine engine)
+                                             HostCopies& copies, HostRemovals& removed_on_host, Policy policy,
+                                             Engine engine)
     : workspace_(workspace),
       store_(store),
       objects_(objects),
+      copies_(copies),
+      removed_on_host_(removed_on_host),
       policy_(std::move(policy)),
       engine_(std::move(engine)) {}
 
@@ -75,10 +79,10 @@ void MirrorConflictSettler::Settle(const std::string& path) {
       case Kind::Park:
         return;
       case Kind::TakeHost:
-        engine_.take_host(path, local_as_read);
+        Resolve(path, Resolution::TakeRemote, std::nullopt, local_as_read);
         break;
       case Kind::KeepLocal:
-        engine_.keep_local(path, object.hash);
+        Resolve(path, Resolution::KeepLocal, object.hash);
         break;
       case Kind::Merged:
         if (!sides.local.has_value()) {
@@ -86,7 +90,7 @@ void MirrorConflictSettler::Settle(const std::string& path) {
         }
         if (engine_.keep_replaced(path, local_as_read)) {
           if (WriteMerged(path, util::HashContent(*sides.local), settlement.merged)) {
-            engine_.keep_local(path, object.hash);
+            Resolve(path, Resolution::KeepLocal, object.hash);
             break;
           }
           return;
@@ -100,7 +104,7 @@ void MirrorConflictSettler::Settle(const std::string& path) {
         if (!copy.has_value()) {
           return;
         }
-        engine_.take_host_keeping_the_copy(path, local_as_read);
+        Resolve(path, Resolution::TakeRemote, std::nullopt, local_as_read, Replaced::IsKeptAsACopy);
         if (engine_.kept_twice) {
           engine_.kept_twice(path, *copy);
         }
@@ -162,6 +166,158 @@ std::optional<std::string> MirrorConflictSettler::KeepLocalCopy(const std::strin
   }
   engine_.set_error("no free name for a conflict copy of " + path);
   return std::nullopt;
+}
+
+std::optional<MergeSides> MirrorConflictSettler::FetchMergeSides(const std::string& path, std::string* error) {
+  std::optional<util::ContentHash> base;
+  if (const MirrorStore::Entry* entry = store_.Find(path); entry != nullptr && entry->conflict) {
+    base = entry->base;
+  }
+  if (!base.has_value()) {
+    *error = path + " has no version both sides started from";
+    return std::nullopt;
+  }
+  const std::optional<std::string> base_bytes = objects_.Get(*base);
+  if (!base_bytes.has_value()) {
+    *error = "the version both sides started from is not kept for " + path + " (too large); use Compare";
+    return std::nullopt;
+  }
+  const std::optional<RemoteWorkspace::FetchedObject> host = copies_.Current(path, error);
+  if (!host.has_value()) {
+    return std::nullopt;
+  }
+  std::optional<std::filesystem::path> base_copy = copies_.Write(".base", path, *base_bytes, error);
+  std::optional<std::filesystem::path> host_copy =
+      base_copy.has_value() ? copies_.Write("", path, host->content, error) : std::nullopt;
+  if (!host_copy.has_value()) {
+    return std::nullopt;
+  }
+  return MergeSides{.base = std::move(*base_copy), .host = std::move(*host_copy), .host_hash = *host->hash};
+}
+
+void MirrorConflictSettler::Resolve(const std::string& path, Resolution resolution,
+                                    const std::optional<util::ContentHash>& expect_host,
+                                    const Precondition& expect_local, Replaced replaced) {
+  using Status = RemoteWorkspace::WriteResult::Status;
+  std::lock_guard path_lock(store_.PathLock(path));
+  const MirrorStore::Entry* held = store_.Find(path);
+  if (held == nullptr) {
+    return;
+  }
+  const bool blocked = held->push_pending && !held->blocked.empty();
+  if (!(held->conflict || (blocked && resolution == Resolution::KeepLocal))) {
+    return;
+  }
+  MirrorStore::Entry entry = *held;
+  if (resolution == Resolution::KeepLocal) {
+    std::string content;
+    const FileOpResult read = ReadTreeFile(store_.tree(), path, kMaxPushBytes,
+                                           [&](std::string_view chunk) { content.append(chunk); });
+    if (read.status == FileOpResult::Status::Error) {
+      engine_.set_error(read.error);
+      return;
+    }
+    const bool local_exists = read.ok();
+    const bool replacing = !entry.conflict && !entry.blocked.empty();
+    RemoteWorkspace::WriteResult result;
+    if (local_exists) {
+      const std::optional<std::uint32_t> mode =
+          entry.has_remote && entry.remote.mode != 0 ? std::optional(entry.remote.mode) : std::nullopt;
+      result = workspace_.WriteFileSync(path, content,
+                                        expect_host.has_value() ? Precondition::Of(*expect_host)
+                                        : replacing             ? Precondition::Replacing()
+                                                                : Precondition::Anything(),
+                                        mode);
+    } else {
+      result = workspace_.ApplyTreeOpSync(
+          RemoteWorkspace::TreeOp::Delete, path, {},
+          expect_host.has_value() ? Precondition::Of(*expect_host) : Precondition::Anything());
+    }
+    TraceMirror(local_exists ? "keep-local" : "keep-local-delete", path, &entry, WriteOutcome(result));
+    if (result.status != Status::Ok) {
+      if (result.blocked && !entry.blocked.empty()) {
+        entry.blocked = result.error;
+        engine_.put_entry(path, std::move(entry));
+        return;
+      }
+      engine_.set_error(expect_host.has_value() && result.status == Status::Conflict
+                   ? path + " changed on the host again while it was merged; merge it again"
+               : result.error.empty() ? "the host refused the overwrite of " + path
+                                      : result.error);
+      return;
+    }
+    if (!local_exists) {
+      removed_on_host_.Note(path, result.manifest_id);
+      engine_.erase_entry(path);
+      return;
+    }
+    if (!result.hash.has_value()) {
+      engine_.set_error("the host's answer to the overwrite of " + path + " carried no content hash");
+      return;
+    }
+    objects_.Put(*result.hash, content);
+    entry.blocked.clear();
+    entry.conflict = false;
+    entry.renamed_from.clear();
+    entry.push_pending = false;
+    entry.base = result.hash;
+    entry.pushed_manifest = result.manifest_id;
+    if (entry.has_remote) {
+      entry.remote.hash = *result.hash;
+      entry.remote.size = content.size();
+    } else {
+      entry.local_only = true;
+    }
+    entry.local_known = false;
+    (void)store_.CheckLocal(path, entry);
+    engine_.put_entry(path, std::move(entry));
+    return;
+  }
+  std::string error;
+  std::optional<std::vector<RemoteWorkspace::FetchedObject>> objects =
+      workspace_.FetchObjectsSync({path}, Lane::Interactive, &error);
+  if (!objects.has_value() || objects->size() != 1) {
+    engine_.set_error(error.empty() ? "the host did not send " + path : error);
+    return;
+  }
+  RemoteWorkspace::FetchedObject& object = objects->front();
+  if (!object.missing && !object.hash.has_value()) {
+    engine_.set_error(object.error);
+    return;
+  }
+  const std::uint32_t mode = entry.has_remote && entry.remote.mode != 0 ? entry.remote.mode : 0644;
+  if (!object.missing && !engine_.keep_replaced(path, expect_local) && replaced == Replaced::KeepsAVersion) {
+    return;
+  }
+  const FileOpResult written =
+      object.missing ? DeleteTreeEntry(store_.tree(), path, expect_local)
+                     : WriteTreeFile(store_.tree(), path, object.content, expect_local, mode,
+                                     std::nullopt, Durability::Synced, store_.staging());
+  if (written.ok() && !object.missing) {
+    objects_.Put(*object.hash, object.content);
+  }
+  TraceMirror(object.missing ? "take-remote-gone" : "take-remote", path, &entry,
+              written.ok() ? std::string_view{} : std::string_view{written.error});
+  if (!written.ok()) {
+    engine_.set_error(written.error);
+    return;
+  }
+  if (object.missing) {
+    engine_.erase_entry(path);
+  } else {
+    entry.conflict = false;
+    entry.renamed_from.clear();
+    entry.push_pending = false;
+    entry.local_only = false;
+    entry.has_remote = true;
+    entry.base = *object.hash;
+    entry.remote.hash = *object.hash;
+    entry.remote.size = object.content.size();
+    store_.RecordLocal(path, entry);
+    store_.NotePulled(path, *object.hash);
+    engine_.put_entry(path, std::move(entry));
+  }
+  util::InvokeIfSet(engine_.materialized, std::vector<std::string>{path});
 }
 
 }

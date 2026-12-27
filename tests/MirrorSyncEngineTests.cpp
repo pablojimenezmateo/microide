@@ -637,7 +637,7 @@ void TestMirrorIgnoresAWatchRowOlderThanItsKeepLocal() {
   session.engine->Flush();
   Expect(session.engine->Conflicts() == std::vector<std::string>{"a.txt"}, "both sides moved");
   session.engine->FetchHostCopy("a.txt", [](std::optional<std::filesystem::path>, std::string) {});
-  session.engine->ResolveConflict("a.txt", remote::MirrorSyncEngine::Resolution::KeepLocal);
+  session.engine->ResolveConflict("a.txt", remote::Resolution::KeepLocal);
   session.engine->Flush();
   Expect(ReadFile(session.host / "a.txt") == "mine\n", "Keep Local writes the host");
   const std::uint64_t acknowledged = session.store->Find("a.txt")->pushed_manifest;
@@ -791,10 +791,10 @@ struct FolderPushedToAStoppedHost {
     }
     host.emplace(PidIn(pid_file));
     const std::size_t before = session.client->peer().pending_request_count();
-    std::vector<remote::MirrorSyncEngine::LocalTreeOp> created;
+    std::vector<remote::LocalTreeOp> created;
     for (std::size_t index = 0; index < kFiles; ++index) {
       WriteFile(session.Tree(Path(index)), Text(index));
-      created.push_back({.kind = remote::MirrorSyncEngine::LocalTreeOp::Kind::CreateFile, .path = Path(index), .new_path = {}});
+      created.push_back({.kind = remote::LocalTreeOp::Kind::CreateFile, .path = Path(index), .new_path = {}});
     }
     session.engine->NotifyLocalTreeOps(std::move(created));
     Await([&] { return session.client->peer().pending_request_count() == before + kFiles; },
@@ -910,11 +910,11 @@ std::size_t StateWritesToPush(std::size_t files) {
   }
   session.Connect();
   session.Sync();
-  std::vector<remote::MirrorSyncEngine::LocalTreeOp> created;
+  std::vector<remote::LocalTreeOp> created;
   for (std::size_t index = 0; index < files; ++index) {
     const std::string path = "new/" + std::to_string(index);
     WriteFile(session.Tree(path), "new " + std::to_string(index) + "\n");
-    created.push_back({.kind = remote::MirrorSyncEngine::LocalTreeOp::Kind::CreateFile, .path = path, .new_path = {}});
+    created.push_back({.kind = remote::LocalTreeOp::Kind::CreateFile, .path = path, .new_path = {}});
   }
   g_state_writes = 0;
   util::SetCrashPointHook(&CountStateWrites);
@@ -1935,7 +1935,7 @@ void TestMirrorASaveTheHostRefusesIsBlockedNotUnsent() {
   session.engine->Flush();
   Expect(ReadFile(session.host / "link1") == "mine link1\n", "Retry sends it once the host allows it");
 
-  session.engine->ResolveConflict("link2", remote::MirrorSyncEngine::Resolution::KeepLocal);
+  session.engine->ResolveConflict("link2", remote::Resolution::KeepLocal);
   session.engine->Flush();
   Expect(!std::filesystem::is_symlink(session.host / "link2") &&
              ReadFile(session.host / "link2") == "mine link2\n" &&
@@ -1948,7 +1948,7 @@ void TestMirrorASaveTheHostRefusesIsBlockedNotUnsent() {
 
 void TestMirrorWhatWaitsToPushIsListedAsItIsCounted() {
   using Unpushed = remote::MirrorStore::Unpushed;
-  using TreeOp = remote::MirrorSyncEngine::LocalTreeOp;
+  using TreeOp = remote::LocalTreeOp;
   MirrorSession session;
   WriteFile(session.host / "a.txt", "one\n");
   WriteFile(session.host / "b.txt", "bee\n");
@@ -2015,7 +2015,7 @@ void TestMirrorARefusedSaveWhoseHostFileIsRenamedAwayIsNotLeftBehind() {
                              " conflicts=" + std::to_string(session.engine->Conflicts().size());
   std::filesystem::rename(session.host / "unreadable.txt", session.host / "unreadable.txt.renamed");
   session.Sync();
-  session.engine->ResolveConflict("unreadable.txt", remote::MirrorSyncEngine::Resolution::KeepLocal);
+  session.engine->ResolveConflict("unreadable.txt", remote::Resolution::KeepLocal);
   session.engine->Flush();
   session.Sync();
   status = session.engine->status();
@@ -2041,7 +2041,7 @@ void TestMirrorReplaceOnHostOfAnUnreadableFileLeavesItReadable() {
   session.engine->NotifyLocalWrite("unreadable.txt");
   session.engine->Flush();
   Expect(session.engine->status().blocked == 1, "the save is refused: the host cannot read the file");
-  session.engine->ResolveConflict("unreadable.txt", remote::MirrorSyncEngine::Resolution::KeepLocal);
+  session.engine->ResolveConflict("unreadable.txt", remote::Resolution::KeepLocal);
   session.engine->Flush();
   Expect(::access((session.host / "unreadable.txt").c_str(), R_OK | W_OK) == 0 &&
              ReadFile(session.host / "unreadable.txt") == "mine\n",
@@ -2076,7 +2076,7 @@ void TestMirrorAReplacedFileTheHostRenamesAtOnceLeavesTheMirror() {
     Expect(gate.WriteText(session.Tree("qa-weird/unreadable.txt"), "mine\n", project::WriteExpectation::Anything()).ok, "a new file is saved here");
     session.engine->Flush();
     Expect(session.engine->status().blocked == 1, "the host refuses it: it cannot read its own copy");
-    session.engine->ResolveConflict("qa-weird/unreadable.txt", remote::MirrorSyncEngine::Resolution::KeepLocal);
+    session.engine->ResolveConflict("qa-weird/unreadable.txt", remote::Resolution::KeepLocal);
     session.engine->Flush();
     Expect(ReadFile(session.host / "qa-weird/unreadable.txt") == "mine\n", "Replace on Host lands");
     std::filesystem::rename(session.host / "qa-weird/unreadable.txt",
@@ -2130,8 +2130,8 @@ void TestMirrorResolvesConflictsTheUsersWay() {
   Expect(copy.has_value() && ReadFile(*copy) == "agent\n" &&
              copy->string().find("/tree/") == std::string::npos,
          "Compare's host copy holds the host's bytes, outside the tree: " + copy_error);
-  session.engine->ResolveConflict("mine.txt", remote::MirrorSyncEngine::Resolution::KeepLocal);
-  session.engine->ResolveConflict("theirs.txt", remote::MirrorSyncEngine::Resolution::TakeRemote);
+  session.engine->ResolveConflict("mine.txt", remote::Resolution::KeepLocal);
+  session.engine->ResolveConflict("theirs.txt", remote::Resolution::TakeRemote);
   session.engine->Flush();
   Expect(ReadFile(session.host / "mine.txt") == "human\n" &&
              ReadFile(session.Tree("mine.txt")) == "human\n",
@@ -2192,7 +2192,7 @@ void TestMirrorKeepLocalRestoresAFileTheHostMovedAway() {
          "both are deleted-on-host conflicts");
 
   for (const char* path : {"changes/x/design.md", "changes/x/tasks.md"}) {
-    session.engine->ResolveConflict(path, remote::MirrorSyncEngine::Resolution::KeepLocal);
+    session.engine->ResolveConflict(path, remote::Resolution::KeepLocal);
   }
   session.engine->Flush();
   const auto status = session.engine->status();
@@ -2254,7 +2254,7 @@ void TestMirrorTakeRemoteFollowsAFileTheHostMovedAway() {
          "both are deleted-on-host conflicts");
 
   for (const char* path : {"changes/x/design.md", "changes/y.md"}) {
-    session.engine->ResolveConflict(path, remote::MirrorSyncEngine::Resolution::TakeRemote);
+    session.engine->ResolveConflict(path, remote::Resolution::TakeRemote);
   }
   session.engine->Flush();
   const auto status = session.engine->status();
@@ -2313,7 +2313,7 @@ void TestMirrorAParkedRenameRemembersWhereItCameFrom() {
          "it keeps the version both sides agreed on before the rename");
   Expect(!details()[0].on_host, "and is not on the remote under its new name, so there is no remote side to merge");
   std::promise<std::string> merge_answer;
-  session.engine->FetchMergeSides("dir/r.txt", [&](std::optional<remote::MirrorSyncEngine::MergeSides> sides,
+  session.engine->FetchMergeSides("dir/r.txt", [&](std::optional<remote::MergeSides> sides,
                                                    std::string error) {
     merge_answer.set_value(sides.has_value() ? std::string("three-way") : error);
   });
@@ -2322,7 +2322,7 @@ void TestMirrorAParkedRenameRemembersWhereItCameFrom() {
          "a merge asked of the engine finds no remote copy, as before: " + answer);
   session.Connect();
   Expect(details().size() == 1 && details()[0].renamed_from == "dir/a.txt", "and still does after a restart");
-  session.engine->ResolveConflict("dir/r.txt", remote::MirrorSyncEngine::Resolution::KeepLocal);
+  session.engine->ResolveConflict("dir/r.txt", remote::Resolution::KeepLocal);
   session.engine->Flush();
   Expect(details().empty() && ReadFile(session.host / "dir/r.txt") == "base\n",
          "Keep Local puts the renamed copy on the host");
@@ -2347,7 +2347,7 @@ void TestMirrorAProjectHoldsMoreThanOneHundredRemovals(std::size_t removed, bool
 }
 
 void TestMirrorEveryResolutionOfEveryConflictShape() {
-  using Resolution = remote::MirrorSyncEngine::Resolution;
+  using Resolution = remote::Resolution;
   enum class Shape { BothChanged, DeletedOnRemote, MovedAwayOnRemote, DeletedLocally };
   struct Case {
     Shape shape;
@@ -2443,18 +2443,18 @@ void TestMirrorMergesAConflictThreeWays() {
   Expect(session.engine->Conflicts() == std::vector<std::string>{"merge.txt"}, "a conflict");
 
   const auto fetch_sides = [&] {
-    std::optional<remote::MirrorSyncEngine::MergeSides> sides;
+    std::optional<remote::MergeSides> sides;
     std::string error;
-    session.engine->FetchMergeSides("merge.txt", [&](std::optional<remote::MirrorSyncEngine::MergeSides> got,
+    session.engine->FetchMergeSides("merge.txt", [&](std::optional<remote::MergeSides> got,
                                                      std::string why) {
       sides = std::move(got);
       error = std::move(why);
     });
     session.engine->Flush();
     Expect(sides.has_value(), "the merge's sides are fetched: " + error);
-    return sides.value_or(remote::MirrorSyncEngine::MergeSides{});
+    return sides.value_or(remote::MergeSides{});
   };
-  const remote::MirrorSyncEngine::MergeSides sides = fetch_sides();
+  const remote::MergeSides sides = fetch_sides();
   Expect(ReadFile(sides.base) == "one\ntwo\nthree\n" && ReadFile(sides.host) == "ONE\ntwo\nthree\n",
          "the base and the host's version");
   Expect(sides.host_hash == util::HashContent("ONE\ntwo\nthree\n"), "and which host version that is");
@@ -2464,7 +2464,7 @@ void TestMirrorMergesAConflictThreeWays() {
 
   WriteFile(session.Tree("merge.txt"), "ONE\ntwo\nTHREE\n");
   WriteFile(session.host / "merge.txt", "ONE!\ntwo\nthree\n");
-  session.engine->ResolveConflict("merge.txt", remote::MirrorSyncEngine::Resolution::KeepLocal, sides.host_hash);
+  session.engine->ResolveConflict("merge.txt", remote::Resolution::KeepLocal, sides.host_hash);
   session.engine->Flush();
   Expect(ReadFile(session.host / "merge.txt") == "ONE!\ntwo\nthree\n" &&
              session.engine->Conflicts() == std::vector<std::string>{"merge.txt"},
@@ -2472,8 +2472,8 @@ void TestMirrorMergesAConflictThreeWays() {
   Expect(session.engine->status().error.find("again") != std::string::npos,
          "and says why: " + session.engine->status().error);
 
-  const remote::MirrorSyncEngine::MergeSides again = fetch_sides();
-  session.engine->ResolveConflict("merge.txt", remote::MirrorSyncEngine::Resolution::KeepLocal, again.host_hash);
+  const remote::MergeSides again = fetch_sides();
+  session.engine->ResolveConflict("merge.txt", remote::Resolution::KeepLocal, again.host_hash);
   session.engine->Flush();
   Expect(ReadFile(session.host / "merge.txt") == "ONE\ntwo\nTHREE\n" && session.engine->Conflicts().empty() &&
              session.engine->StateOf("merge.txt") == ContentState::Current,

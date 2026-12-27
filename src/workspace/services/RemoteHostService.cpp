@@ -1183,7 +1183,7 @@ bool RemoteHostService::SettleBlockedSaves(const std::filesystem::path& target, 
       }
       any = true;
       if (replace) {
-        engine.ResolveConflict(save.path, remote::MirrorSyncEngine::Resolution::KeepLocal);
+        engine.ResolveConflict(save.path, remote::Resolution::KeepLocal);
       } else {
         engine.RetryBlocked(save.path);
       }
@@ -1208,7 +1208,7 @@ bool RemoteHostService::ResolveAllConflicts(const std::filesystem::path& root, b
 
 void RemoteHostService::ResolveConflicts(Project& entry, const std::vector<std::string>& paths,
                                          bool keep_local) {
-  using Resolution = remote::MirrorSyncEngine::Resolution;
+  using Resolution = remote::Resolution;
   for (auto it = paths.rbegin(); it != paths.rend(); ++it) {
     entry.project->engine().ResolveConflict(*it, keep_local ? Resolution::KeepLocal : Resolution::TakeRemote);
   }
@@ -1350,8 +1350,8 @@ bool RemoteHostService::ResolveConflict(const std::filesystem::path& path, bool 
     return false;
   }
   entry->project->engine().ResolveConflict(
-      relative, keep_local ? remote::MirrorSyncEngine::Resolution::KeepLocal
-                          : remote::MirrorSyncEngine::Resolution::TakeRemote);
+      relative, keep_local ? remote::Resolution::KeepLocal
+                          : remote::Resolution::TakeRemote);
   return true;
 }
 
@@ -1484,7 +1484,7 @@ bool RemoteHostService::MergeConflict(const std::filesystem::path& path) {
     }
   }
   entry->project->engine().FetchMergeSides(
-      relative, [this, mirror_file](std::optional<remote::MirrorSyncEngine::MergeSides> sides, std::string error) {
+      relative, [this, mirror_file](std::optional<remote::MergeSides> sides, std::string error) {
         mailbox_.Post([this, mirror_file, sides = std::move(sides), error = std::move(error)]() {
           if (!sides.has_value()) {
             if (!CompareConflict(mirror_file) && operations_.notify) {
@@ -1526,7 +1526,7 @@ bool RemoteHostService::ResolveMerged(const std::filesystem::path& path) {
   if (entry == nullptr || !host_hash.has_value()) {
     return false;
   }
-  entry->project->engine().ResolveConflict(relative, remote::MirrorSyncEngine::Resolution::KeepLocal,
+  entry->project->engine().ResolveConflict(relative, remote::Resolution::KeepLocal,
                                            *host_hash);
   return true;
 }

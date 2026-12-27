@@ -1,11 +1,14 @@
 #pragma once
 
+#include <filesystem>
 #include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "project/remote/HostCopies.h"
+#include "project/remote/HostRemovals.h"
 #include "project/remote/MirrorObjects.h"
 #include "project/remote/MirrorStore.h"
 #include "project/remote/RemoteProtocol.h"
@@ -27,6 +30,14 @@ struct Settlement {
   std::string merged;
 };
 
+enum class Resolution { KeepLocal, TakeRemote };
+
+struct MergeSides {
+  std::filesystem::path base;
+  std::filesystem::path host;
+  util::ContentHash host_hash;
+};
+
 class MirrorConflictSettler {
  public:
   struct Policy {
@@ -40,9 +51,6 @@ class MirrorConflictSettler {
     std::function<void(std::string)> set_error;
     std::function<void()> save;
     std::function<void(std::string)> push_later;
-    std::function<void(const std::string& path, const Precondition& local_as_read)> take_host;
-    std::function<void(const std::string& path, const Precondition& local_as_read)> take_host_keeping_the_copy;
-    std::function<void(const std::string& path, const std::optional<util::ContentHash>& host)> keep_local;
     std::function<bool(std::string_view path, const Precondition& expect)> keep_replaced;
     std::function<bool(const std::string& path, const MirrorStore::Entry& entry)> rename_on_host_first;
     std::function<bool(const std::string& path)> followed_a_host_rename;
@@ -51,10 +59,16 @@ class MirrorConflictSettler {
     std::function<void(const std::string& path, const std::string& copy)> kept_twice;
   };
 
-  MirrorConflictSettler(RemoteWorkspace& workspace, MirrorStore& store, MirrorObjects& objects, Policy policy,
-                        Engine engine);
+  MirrorConflictSettler(RemoteWorkspace& workspace, MirrorStore& store, MirrorObjects& objects, HostCopies& copies,
+                        HostRemovals& removed_on_host, Policy policy, Engine engine);
+
+  enum class Replaced { KeepsAVersion, IsKeptAsACopy };
 
   void Settle(const std::string& path);
+  void Resolve(const std::string& path, Resolution resolution, const std::optional<util::ContentHash>& expect_host,
+               const Precondition& expect_local = Precondition::Anything(),
+               Replaced replaced = Replaced::KeepsAVersion);
+  [[nodiscard]] std::optional<MergeSides> FetchMergeSides(const std::string& path, std::string* error);
 
  private:
   [[nodiscard]] bool WriteMerged(const std::string& path, const util::ContentHash& local, const std::string& merged);
@@ -63,6 +77,8 @@ class MirrorConflictSettler {
   RemoteWorkspace& workspace_;
   MirrorStore& store_;
   MirrorObjects& objects_;
+  HostCopies& copies_;
+  HostRemovals& removed_on_host_;
   Policy policy_;
   Engine engine_;
 };

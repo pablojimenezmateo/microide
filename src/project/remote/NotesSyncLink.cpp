@@ -610,7 +610,7 @@ bool NotesSyncLink::SettleBlockedSaves(std::string_view relative, bool replace) 
     }
     any = true;
     if (replace) {
-      engine->engine->ResolveConflict(save.path, MirrorSyncEngine::Resolution::KeepLocal);
+      engine->engine->ResolveConflict(save.path, Resolution::KeepLocal);
     } else {
       engine->engine->RetryBlocked(save.path);
     }

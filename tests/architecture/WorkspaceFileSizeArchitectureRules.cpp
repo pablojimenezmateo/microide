@@ -99,18 +99,28 @@ RuleResult CheckSplitPendingFilesRatchetDown(const std::filesystem::path& repo_r
   struct Capped {
     std::string_view path;
     std::size_t cap;
+    std::string_view why;
   };
   constexpr std::array kCapped{
-      Capped{.path = "src/workspace/services/NotesService.cpp", .cap = 904},
-      Capped{.path = "src/project/remote/MirrorSyncEngine.cpp", .cap = 1569},
+      Capped{.path = "src/workspace/services/NotesService.cpp",
+             .cap = 904,
+             .why = "it waits on a split: move a job into its own unit instead of raising the cap"},
+      Capped{.path = "src/project/remote/MirrorSyncEngine.cpp",
+             .cap = 1240,
+             .why = "1240 is its settled size: the pass, the table's one writer with its persistence and status, and "
+                    "the wiring of its units are one job on one queue, and whatever else it did is a unit it is "
+                    "handed to (MirrorPusher, MirrorPuller, MirrorDeleter, MirrorConflictSettler, MirrorTreeOps, "
+                    "MirrorReconcile, HostCopies); a new job goes into a unit of its own"},
   };
   RuleResult result;
-  result.label = "files waiting on a split stay at or under their ratcheting cap";
+  result.label = "a file over its family's size limit stays at or under its own cap, which only goes down";
   result.hard_fail = true;
   for (const Capped& capped : kCapped) {
     RuleResult one = CheckShellFileSize(repo_root, capped.path, capped.cap);
     for (Violation& violation : one.violations) {
-      violation.message += "; move a job into its own unit instead of raising the cap (MirrorSyncEngine: TD-481), and lower the cap when the file shrinks";
+      violation.message += "; ";
+      violation.message += capped.why;
+      violation.message += "; lower the cap when the file shrinks";
       result.violations.push_back(std::move(violation));
     }
     std::ranges::move(one.missing_targets, std::back_inserter(result.missing_targets));

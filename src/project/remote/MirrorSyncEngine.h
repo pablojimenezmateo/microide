@@ -22,6 +22,7 @@
 #include "project/PendingPaths.h"
 #include "project/remote/FileVersionHistory.h"
 #include "project/remote/HeldDeletes.h"
+#include "project/remote/HostCopies.h"
 #include "project/remote/HostChangeList.h"
 #include "project/remote/HostRemovals.h"
 #include "project/remote/HostUnreadablePaths.h"
@@ -36,6 +37,7 @@
 #include "project/remote/MirrorPusher.h"
 #include "project/remote/MirrorReconcile.h"
 #include "project/remote/MirrorStore.h"
+#include "project/remote/MirrorTreeOps.h"
 #include "project/remote/RecentlyDeleted.h"
 #include "project/remote/RemoteWorkspace.h"
 #include "project/remote/PathFailures.h"
@@ -137,16 +139,9 @@ class MirrorSyncEngine {
   std::function<void(RemoteWorkspace::WatchDelta)> WatchSink();
   void Prioritize(std::vector<std::string> paths, std::function<void()> done = {});
   void NotifyLocalWrite(std::string path);
-  struct LocalTreeOp {
-    enum class Kind { CreateFile, CreateDirectory, Rename, Delete };
-    Kind kind = Kind::CreateFile;
-    std::string path;
-    std::string new_path;
-  };
   void NotifyLocalTreeOps(std::vector<LocalTreeOp> ops);
   void ExpectLocalChanges(std::vector<std::string> paths);
   void SettleLocalChanges(std::vector<std::string> paths);
-  enum class Resolution { KeepLocal, TakeRemote };
   void ResolveConflict(std::string path, Resolution resolution,
                        std::optional<util::ContentHash> expect_host = std::nullopt);
   using HostCopyDone = std::function<void(std::optional<std::filesystem::path> copy, std::string error)>;
@@ -154,11 +149,6 @@ class MirrorSyncEngine {
   std::filesystem::path HostCopyPath(std::string_view path) const {
     return store_.meta() / "host-copies" / path;
   }
-  struct MergeSides {
-    std::filesystem::path base;
-    std::filesystem::path host;
-    util::ContentHash host_hash;
-  };
   using MergeSidesDone = std::function<void(std::optional<MergeSides> sides, std::string error)>;
   void FetchMergeSides(std::string path, MergeSidesDone done);
   void FetchHostFile(std::string host_path, std::filesystem::path local_path, HostCopyDone done);
@@ -228,19 +218,9 @@ class MirrorSyncEngine {
   bool RenameOnHostFirst(const std::string& path, const MirrorStore::Entry& entry);
   bool FollowedAHostRename(const std::string& path);
   void SettleConflicts();
-  bool TreeOpNow(const LocalTreeOp& op);
-  void DrainTreeOps();
-  [[nodiscard]] bool CoveredByPendingTreeOp(std::string_view path, bool as_source) const;
   [[nodiscard]] UntrackedFiles TakeUntrackedLocalFiles();
   void AdoptUntrackedLocalFiles(UntrackedFiles untracked);
   [[nodiscard]] bool KeepReplaced(std::string_view path, const Precondition& expect);
-  enum class Replaced { KeepsAVersion, IsKeptAsACopy };
-  void ResolveNow(const std::string& path, Resolution resolution, const std::optional<util::ContentHash>& expect_host,
-                  const Precondition& expect_local = Precondition::Anything(),
-                  Replaced replaced = Replaced::KeepsAVersion);
-  std::optional<RemoteWorkspace::FetchedObject> FetchCurrent(const std::string& path, std::string* error);
-  std::optional<std::filesystem::path> WriteCopy(std::string_view subdir, const std::string& path,
-                                                 std::string_view bytes, std::string* error);
   void ListPending();
   void RecordHostChange(const std::string& path, HostChange::Kind kind,
                         std::optional<util::ContentHash> previous);
@@ -252,6 +232,8 @@ class MirrorSyncEngine {
   RemoteWorkspace& workspace_;
   MirrorStore& store_;
   MirrorObjects objects_;
+  HostCopies copies_{workspace_, store_};
+  HostRemovals removed_on_host_;
   void SweepObjects();
   Options options_;
   Callbacks callbacks_;
@@ -270,10 +252,10 @@ class MirrorSyncEngine {
   bool history_unsaved_ = false;
   bool state_save_queued_ = false;
   MirrorPuller puller_;
-  HostRemovals removed_on_host_;
   HostUnreadablePaths host_unreadable_;
   PathFailures trash_failures_{"cannot move ", " to the trash: "};
   MirrorDeleter deleter_;
+  MirrorTreeOps tree_ops_;
   PathFailures unkept_versions_{"", ": "};
   bool rescan_owed_ = false;
   std::atomic<std::size_t> host_changes_queued_{0};
