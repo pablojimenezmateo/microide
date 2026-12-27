@@ -359,6 +359,37 @@ void TestMultiCaretEditInTheResultPaneIsValidated() {
          "the restored conflict blocks again");
 }
 
+void TestABinarySideDoesNotHideWhatKindOfConflictItIs() {
+  const std::string binary("a\0b", 3);
+  project::GitRepositoryEntry submodule;
+  submodule.kind = project::GitRepositoryEntryKind::Unmerged;
+  submodule.conflicted = true;
+  submodule.conflict_kind = project::GitConflictKind::BothModified;
+  submodule.submodule = true;
+  Expect(ClassifyMergeFileConflict(MergeConflictClassificationInput{.repository_entry = &submodule,
+                                                                    .base_content = binary,
+                                                                    .incoming_content = binary,
+                                                                    .current_content = "c"})
+                 .kind == MergeFileConflictKind::Submodule,
+         "a submodule conflict stays one when a side holds a NUL byte");
+  project::GitRepositoryEntry directory;
+  directory.kind = project::GitRepositoryEntryKind::Unmerged;
+  directory.conflicted = true;
+  directory.conflict_kind = project::GitConflictKind::BothModified;
+  directory.path_is_directory = true;
+  Expect(ClassifyMergeFileConflict(MergeConflictClassificationInput{.repository_entry = &directory,
+                                                                    .base_content = binary,
+                                                                    .incoming_content = "i",
+                                                                    .current_content = "c"})
+                 .kind == MergeFileConflictKind::FileDirectory,
+         "a file/directory conflict stays one when a side holds a NUL byte");
+  Expect(ClassifyMergeFileConflict(MergeConflictClassificationInput{.base_content = "b",
+                                                                    .incoming_content = binary,
+                                                                    .current_content = "c"})
+                 .kind == MergeFileConflictKind::Binary,
+         "two modified sides with a NUL byte are a binary conflict");
+}
+
 void TestValidationBlocksConflictMarkers() {
   MergeTabState merge_tab;
   merge_tab.result_viewport.LoadContent("before\n<<<<<<< HEAD\nside\n=======\nother\n>>>>>>> x\n",
@@ -808,6 +839,8 @@ void RegisterMergeConflictResolutionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MergeConflict/CrlfHeavyClassification", TestCrlfHeavyClassification);
   AddTest(tests, "MergeConflict/SidesThatAreTheSameBytesDoNotDifferByLineEndings",
           TestSidesThatAreTheSameBytesDoNotDifferByLineEndings);
+  AddTest(tests, "MergeConflict/ABinarySideDoesNotHideWhatKindOfConflictItIs",
+          TestABinarySideDoesNotHideWhatKindOfConflictItIs);
   AddTest(tests, "MergeConflict/LineEndingHeavyRequiresBothSides",
           TestLineEndingHeavyRequiresBothSidesToBeEndingOnly);
 }

@@ -62,6 +62,11 @@ bool RequiresExistenceChoice(MergeFileConflictKind kind) {
   }
 }
 
+bool ContentDecidesTheKind(MergeFileConflictKind kind) {
+  return kind == MergeFileConflictKind::BothModified || kind == MergeFileConflictKind::BothAdded ||
+         kind == MergeFileConflictKind::Unknown;
+}
+
 bool TextHunksAvailable(MergeFileConflictKind kind) {
   switch (kind) {
     case MergeFileConflictKind::Binary:
@@ -151,7 +156,7 @@ MergeFileConflictMetadata ClassifyMergeFileConflict(
     }
   }
 
-  if (!RequiresExistenceChoice(kind) &&
+  if (ContentDecidesTheKind(kind) &&
       (MergeContentLooksBinary(input.base_content) ||
        MergeContentLooksBinary(input.incoming_content) ||
        MergeContentLooksBinary(input.current_content))) {
