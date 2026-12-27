@@ -9,6 +9,7 @@
 
 #include "platform/ChildSignals.h"
 #include "platform/OpenFileLimit.h"
+#include "platform/PidFd.h"
 #include "platform/Subprocess.h"
 #include "project/remote/RemoteFrameTransport.h"
 #include "project/remote/RemoteProtocol.h"
@@ -25,7 +26,6 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
-#include <sys/syscall.h>
 #include "util/InvokeIfSet.h"
 
 extern char** environ;
@@ -39,16 +39,6 @@ constexpr std::size_t kMaxArgs = 4096;
 constexpr std::size_t kMaxArgvBytes = 1024 * 1024;
 constexpr std::size_t kMaxEnv = 256;
 constexpr std::size_t kReadBytes = 64 * 1024;
-
-#if defined(SYS_pidfd_open)
-int OpenPidFd(int pid) {
-  return static_cast<int>(::syscall(SYS_pidfd_open, pid, 0));
-}
-#else
-int OpenPidFd(int) {
-  return -1;
-}
-#endif
 
 constexpr auto kKillGrace = std::chrono::seconds(2);
 
@@ -239,7 +229,7 @@ ProcessTable::SpawnResult ProcessTable::Spawn(std::uint64_t connection, SpawnReq
   for (std::size_t i = 0; i < listed; ++i) {
     process->argv.push_back(request.argv[i].substr(0, kListedArgBytes));
   }
-  process->pid_fd = OpenPidFd(pid);
+  process->pid_fd = platform::OpenPidFd(pid);
   std::uint64_t handle = 0;
   {
     std::lock_guard lock(mutex_);

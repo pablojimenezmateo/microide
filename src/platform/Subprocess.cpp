@@ -2,6 +2,7 @@
 
 #include "platform/ChildSignals.h"
 #include "platform/OpenFileLimit.h"
+#include "platform/PidFd.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -19,12 +20,12 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/stat.h>
-#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 #include "util/PosixFd.h"
 #include "util/PosixPipe.h"
+#include "util/ScopeExit.h"
 #include "util/ThreadName.h"
 
 extern "C" char** environ;
@@ -38,18 +39,9 @@ bool IsValidEnvironmentName(const std::string& name) {
          name.find('\0') == std::string::npos;
 }
 
+using util::ScopeExit;
 using util::SetNonBlocking;
 using util::UniqueFd;
-
-int OpenPidFd(pid_t pid) {
-#if defined(SYS_pidfd_open)
-  const long fd = syscall(SYS_pidfd_open, pid, 0u);
-  return fd < 0 ? -1 : static_cast<int>(fd);
-#else
-  (void)pid;
-  return -1;
-#endif
-}
 
 bool OpenPipe(bool enabled, std::array<UniqueFd, 2>* pipe_fds) {
   if (pipe_fds == nullptr) {
@@ -220,18 +212,6 @@ void RecordSpawnPhaseNs(const char* phase, std::chrono::steady_clock::time_point
       static_cast<std::uint64_t>(
           std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count()));
 }
-
-template <typename Fn>
-class ScopeExit {
- public:
-  explicit ScopeExit(Fn fn) : fn_(std::move(fn)) {}
-  ~ScopeExit() { fn_(); }
-  ScopeExit(const ScopeExit&) = delete;
-  ScopeExit& operator=(const ScopeExit&) = delete;
-
- private:
-  Fn fn_;
-};
 
 void BuildChildEnvironment(const std::vector<SubprocessEnvironmentOverride>& overrides,
                            std::vector<std::string>& storage, std::vector<char*>& pointers) {
