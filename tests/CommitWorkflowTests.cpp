@@ -1,10 +1,9 @@
 #include "TestSupport.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
-#include <condition_variable>
 #include <filesystem>
-#include <mutex>
 #include <optional>
 #include <thread>
 #include <unordered_set>
@@ -902,10 +901,7 @@ void TestAmendingOnlyTheMessageNeedsNothingStaged() {
 void TestACommitThatFinishesPublishesWithoutHoldingTheServiceLock() {
   using microide::workspace::CommitWorkflowState;
   TwoProjectsToCommit projects;
-  std::mutex mutex;
-  std::condition_variable changed;
-  bool closed = false;
-  bool gave_up = false;
+  std::atomic<bool> closed = false;
   std::thread closer;
   std::optional<CommitWorkflowState> first_form(std::in_place);
   std::optional<CommitWorkflowState> second_form(std::in_place);
@@ -919,12 +915,11 @@ void TestACommitThatFinishesPublishesWithoutHoldingTheServiceLock() {
                 first_form.has_value() && first_form->operation_in_flight ? first_form : second_form;
             closer = std::thread([&] {
               still_committing.reset();
-              const std::lock_guard lock(mutex);
               closed = true;
-              changed.notify_all();
             });
-            std::unique_lock lock(mutex);
-            gave_up = !changed.wait_for(lock, std::chrono::seconds(5), [&] { return closed; });
+            Await([&] { return closed.load(); },
+                  "the form of a commit still running to close while a finished one is published, which it cannot "
+                  "if the service holds its lock over that");
           },
       .is_in_front = [&](const std::filesystem::path& root) { return root == projects.front; },
       .front_project_root = [&] { return projects.front; },
@@ -943,9 +938,6 @@ void TestACommitThatFinishesPublishesWithoutHoldingTheServiceLock() {
   if (closer.joinable()) {
     closer.join();
   }
-  Expect(!gave_up,
-         "the form of a commit still running is closed while a finished one is published: the service's lock "
-         "is not held over that");
 }
 
 void TestReopeningTheFormDoesNotAllowASecondCommit() {
