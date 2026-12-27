@@ -436,6 +436,9 @@ content-local coordinates before hit-region resolution (overlapping regions:
 last-published wins). Hit regions are content-local and only dispatch in the
 panel preview; inline anchored insets stay inert by design.
 
+A published picture stays usable: the host keeps its bytes (up to 64 MiB for all pictures, those shown
+last first) and loads it again when its texture was evicted or the render device was lost.
+
 All inputs are bounded before allocation (op/point/text/raster caps); oversize or
 malformed input is rejected, never clamped. The display-list op-buffer and the
 PNG decoder each have a libFuzzer target (`PluginDisplayListParseFuzz`,

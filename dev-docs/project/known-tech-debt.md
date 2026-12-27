@@ -37,15 +37,6 @@ history of a host terminal and a pull cut inside a file are now faults of the `r
   (`TestATreeBatchIsAllOrNothing` and the one with links and exchanges refused); no fault of the
   soak does.
 
-### TD-2026-12-27-491 — a plugin's picture that the texture cache evicted stays empty.
-
-`SurfaceTextureCache` keeps the pictures of plugins under a budget of 256 MiB of video memory and
-drops the least recently drawn ones. A project's own image is read from its file again; a plugin's
-is not, because its encoded bytes are not kept, so its place stays empty until the plugin publishes
-it again. The same holds after a render device was lost. It needs a decision: keep the encoded bytes
-(up to 64 MiB for each picture) under a budget of their own, or tell the plugin that its picture is
-gone so that it publishes it again (a new event of the plugin API).
-
 ## Guardrails — rejected experiments, do not retry
 
 These are dead ends proven by the perf gate. Re-attempting them in the same shape wastes effort and

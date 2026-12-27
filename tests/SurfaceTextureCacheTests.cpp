@@ -237,6 +237,104 @@ void TestDroppedTexturesCanBeAskedForAgain() {
   Expect(show(), "which gives it a texture of the new device");
 }
 
+struct KeptPictures {
+  static constexpr int kSide = 8;
+  static constexpr std::size_t kBytes = 8u * 8u * 4u;
+
+  explicit KeptPictures(std::size_t textures, std::size_t sources = 16)
+      : cache(executor, textures * kBytes, SurfaceTextureCache::kMaxPendingDecodedBytes,
+              SurfaceTextureCache::kMaxInFlightEncodedBytes, sources * kBytes) {}
+
+  void Publish(std::uint64_t hash) {
+    cache.Request(hash, SurfaceTextureCache::RasterFormat::Rgba8, std::vector<std::byte>(kBytes, std::byte{0x40}),
+                  kSide, kSide, SurfaceTextureCache::Source::Kept);
+    Settle();
+  }
+
+  void Settle() {
+    std::promise<void> decoded;
+    executor.Post([&decoded] { decoded.set_value(); });
+    decoded.get_future().wait();
+    cache.Upload(canvas.renderer());
+  }
+
+  bool Shows(std::uint64_t hash) { return cache.Lookup(hash) != nullptr; }
+
+  SoftwareCanvas canvas{16, 16};
+  ProjectBackgroundExecutor executor;
+  SurfaceTextureCache cache;
+};
+
+void TestAKeptPictureComesBackAfterItsTextureWasDropped() {
+  KeptPictures pictures(4);
+  pictures.Publish(1);
+  Expect(pictures.Shows(1), "fixture: the picture has a texture");
+  pictures.cache.DropTextures();
+  Expect(!pictures.Shows(1), "its texture went away with the device");
+  pictures.Settle();
+  Expect(pictures.Shows(1), "drawing it brings it back without its plugin");
+}
+
+void TestAnEvictedKeptPictureComesBackWhenItIsShownAgain() {
+  KeptPictures pictures(2);
+  pictures.Publish(1);
+  pictures.Publish(2);
+  pictures.Publish(3);
+  Expect(!pictures.Shows(1), "fixture: the third picture evicted the first");
+  pictures.Settle();
+  Expect(pictures.Shows(1), "the first is back once it was drawn");
+  Expect(pictures.cache.cached_count() == 2, "within the budget");
+}
+
+void TestPicturesShownTogetherOverTheBudgetDoNotEvictEachOther() {
+  KeptPictures pictures(2);
+  for (const std::uint64_t hash : {1, 2, 3}) {
+    pictures.Publish(hash);
+  }
+  const auto draw_all = [&] {
+    for (const std::uint64_t hash : {1, 2, 3}) {
+      (void)pictures.Shows(hash);
+    }
+  };
+  draw_all();
+  const std::uint64_t residency = pictures.cache.residency_generation();
+  for (int frame = 0; frame < 5; ++frame) {
+    pictures.Settle();
+    draw_all();
+  }
+  Expect(pictures.cache.residency_generation() == residency, "a frame that cannot hold them all settles");
+  Expect(pictures.Shows(2) && pictures.Shows(3), "with the pictures that fit");
+  pictures.Settle();
+  pictures.Settle();
+  (void)pictures.Shows(1);
+  pictures.Settle();
+  Expect(pictures.Shows(1), "and shows the one that did not fit when it is drawn without the others");
+}
+
+void TestKeptSourcesStayWithinTheirBudget() {
+  KeptPictures pictures(8, 2);
+  pictures.Publish(1);
+  pictures.Publish(2);
+  Expect(pictures.Shows(1), "fixture: the first picture was shown after the second came");
+  pictures.Publish(3);
+  Expect(pictures.cache.kept_source_bytes() == 2 * KeptPictures::kBytes, "two sources fit");
+  pictures.cache.DropTextures();
+  for (const std::uint64_t hash : {1, 2, 3}) {
+    (void)pictures.Shows(hash);
+  }
+  pictures.Settle();
+  Expect(pictures.Shows(1) && pictures.Shows(3), "the sources of the pictures shown last are kept");
+  Expect(!pictures.Shows(2), "the source that was not shown for longest is gone");
+}
+
+void TestTheSourceOfABrokenPictureIsNotKept() {
+  KeptPictures pictures(4);
+  pictures.cache.Request(9, SurfaceTextureCache::RasterFormat::Png, std::vector<std::byte>(16, std::byte{0x7f}), 0, 0,
+                         SurfaceTextureCache::Source::Kept);
+  pictures.Settle();
+  Expect(!pictures.Shows(9) && pictures.cache.kept_source_bytes() == 0, "bytes that are no picture are let go");
+}
+
 void UploadRasters(SurfaceTextureCache& cache, SDL_Renderer* renderer, std::uint64_t first_hash,
                    int count) {
   constexpr int kW = 8;
@@ -391,6 +489,14 @@ void RegisterSurfaceTextureCacheTests(std::vector<TestCase>& tests) {
   AddTest(tests, "SurfaceTextureCache/TextureCreateFailureFoldsIntoBoundedFifo",
           TestTextureCreateFailureFoldsIntoBoundedFifo);
   AddTest(tests, "SurfaceTextureCache/DroppedTexturesCanBeAskedForAgain", TestDroppedTexturesCanBeAskedForAgain);
+  AddTest(tests, "SurfaceTextureCache/AKeptPictureComesBackAfterItsTextureWasDropped",
+          TestAKeptPictureComesBackAfterItsTextureWasDropped);
+  AddTest(tests, "SurfaceTextureCache/AnEvictedKeptPictureComesBackWhenItIsShownAgain",
+          TestAnEvictedKeptPictureComesBackWhenItIsShownAgain);
+  AddTest(tests, "SurfaceTextureCache/PicturesShownTogetherOverTheBudgetDoNotEvictEachOther",
+          TestPicturesShownTogetherOverTheBudgetDoNotEvictEachOther);
+  AddTest(tests, "SurfaceTextureCache/KeptSourcesStayWithinTheirBudget", TestKeptSourcesStayWithinTheirBudget);
+  AddTest(tests, "SurfaceTextureCache/TheSourceOfABrokenPictureIsNotKept", TestTheSourceOfABrokenPictureIsNotKept);
   AddTest(tests, "SurfaceTextureCache/ATextureThatTookNoPixelsIsNotKept", TestATextureThatTookNoPixelsIsNotKept);
   AddTest(tests, "SurfaceTextureCache/InFlightEncodedBytesAreBounded",
           TestInFlightEncodedBytesAreBounded);
