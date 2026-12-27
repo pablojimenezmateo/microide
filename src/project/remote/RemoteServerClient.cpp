@@ -139,7 +139,9 @@ void RemoteServerClient::AppendCommandStderr(std::string* error) {
   if (command_stderr_fd_ < 0 || error == nullptr) {
     return;
   }
-  (void)command_exit_code(std::chrono::seconds(2));
+  if (peer_.closed()) {
+    (void)command_exit_code(std::chrono::seconds(2));
+  }
   std::string text;
   char buffer[4096];
   off_t offset = 0;

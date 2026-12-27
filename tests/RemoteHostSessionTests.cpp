@@ -5,6 +5,7 @@
 #include "platform/AsyncSubprocess.h"
 #include "platform/ProcessLauncher.h"
 #include "platform/Subprocess.h"
+#include "project/remote/RemoteFrame.h"
 #include "project/remote/RemoteHostSession.h"
 #include "project/remote/RemoteProcessLauncher.h"
 #include "project/remote/RemoteServerClient.h"
@@ -713,6 +714,28 @@ void TestABrokenServerCommandFailsFastWithAReason() {
          "the error names the setting to fix: " + log.Error());
 }
 
+void TestAServerThatRefusesTheHelloIsNotWaitedForToExit() {
+  FakeHost host;
+  StateLog log;
+  std::string refusal;
+  Expect(remote::AppendFrame(refusal, remote::FrameType::Response, remote::Lane::Interactive, 1,
+                             R"({"error":{"code":-32000,"message":"too tired"}})"),
+         "the refusal is a frame");
+  WriteFile(host.home / "refusal", refusal);
+  const std::filesystem::path server = host.home / "refuses";
+  WriteFile(server, "#!/bin/sh\ncat \"" + (host.home / "refusal").string() + "\"\nexec cat > /dev/null\n");
+  std::filesystem::permissions(server, std::filesystem::perms::owner_all);
+  RemoteHostSession::Config config = host.Config();
+  config.server_command = server.string();
+  RemoteHostSession session(config, log.Listener());
+  const auto started = std::chrono::steady_clock::now();
+  session.Connect();
+  Await([&] { return !log.Error().empty(); }, "the attempt reports an error");
+  Expect(std::chrono::steady_clock::now() - started < std::chrono::seconds(5),
+         "at once: the answer is the reason, and the server stays until it is hung up on");
+  Expect(log.Error() == "too tired", "in the server's words: " + log.Error());
+}
+
 void TestSocketDirAndBackfillBoundReachTheServer() {
   FakeHost host;
   StateLog log;
@@ -822,6 +845,8 @@ void RegisterRemoteHostSessionTests(std::vector<TestCase>& tests) {
           TestAFrozenMasterTheSessionDidNotRecordIsLeftAlone);
   AddTest(tests, "RemoteHostSession/LinkDeathReconnectsAndTerminalsResume",
           TestLinkDeathReconnectsAndTerminalsResume);
+  AddTest(tests, "RemoteHostSession/AServerThatRefusesTheHelloIsNotWaitedForToExit",
+          TestAServerThatRefusesTheHelloIsNotWaitedForToExit);
   AddTest(tests, "RemoteHostSession/AReconnectRequestDoesNotHideALinkThatDied",
           TestAReconnectRequestDoesNotHideALinkThatDied);
   AddTest(tests, "RemoteHostSession/HostProcessSurvivesAReconnectAndEndsOnDisconnect",

@@ -657,7 +657,7 @@ std::shared_ptr<RemoteServerClient> RemoteHostSession::StartServer(bool* not_ins
     return client;
   }
   *incompatible = client->incompatible();
-  *not_installed = client->command_exit_code(std::chrono::seconds(5)) == 127;
+  *not_installed = client->peer().closed() && client->command_exit_code(std::chrono::seconds(5)) == 127;
   return nullptr;
 }
 
