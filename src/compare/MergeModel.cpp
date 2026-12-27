@@ -114,6 +114,13 @@ std::vector<TaggedChange> TaggedChanges(std::vector<SideChange>&& changes, Merge
   return tagged;
 }
 
+std::span<const std::string_view> LinesWithText(const std::vector<std::string_view>& lines,
+                                                const std::string& source) {
+  const bool ends_with_an_empty_line = source.empty() || source.back() == '\n';
+  return std::span<const std::string_view>(lines).first(
+      ends_with_an_empty_line && !lines.empty() ? lines.size() - 1 : lines.size());
+}
+
 template <typename Fn>
 void ForEachMergeResultLine(const MergeModel& model, bool bootstrap, Fn&& fn) {
   const auto emit_span = [&fn](std::span<const std::string_view> lines) {
@@ -179,20 +186,12 @@ MergeModel BuildMergeModel(const std::string& base,
     model.current_lines = util::SplitLineViews(*model.current_source);
   }
 
-  const auto has_phantom = [](const std::string& source) {
-    return source.empty() || source.back() == '\n';
-  };
-  const bool phantoms_agree = has_phantom(*model.base_source) &&
-                              has_phantom(*model.incoming_source) &&
-                              has_phantom(*model.current_source);
-  const auto real_lines = [&](const std::vector<std::string_view>& lines) {
-    return std::span<const std::string_view>(lines).first(
-        phantoms_agree && !lines.empty() ? lines.size() - 1 : lines.size());
-  };
-  std::vector<SideChange> incoming_changes =
-      BuildSideChanges(real_lines(model.base_lines), real_lines(model.incoming_lines));
-  std::vector<SideChange> current_changes =
-      BuildSideChanges(real_lines(model.base_lines), real_lines(model.current_lines));
+  const std::span<const std::string_view> base_text = LinesWithText(model.base_lines, *model.base_source);
+  const std::span<const std::string_view> incoming_text =
+      LinesWithText(model.incoming_lines, *model.incoming_source);
+  const std::span<const std::string_view> current_text = LinesWithText(model.current_lines, *model.current_source);
+  std::vector<SideChange> incoming_changes = BuildSideChanges(base_text, incoming_text);
+  std::vector<SideChange> current_changes = BuildSideChanges(base_text, current_text);
 
   std::vector<TaggedChange> all_changes =
       TaggedChanges(std::move(incoming_changes), MergeSide::Incoming);
@@ -269,6 +268,22 @@ MergeModel BuildMergeModel(const std::string& base,
   });
   for (std::size_t i = 0; i < model.hunks.size(); ++i) {
     model.hunks[i].index = static_cast<int>(i);
+  }
+  const auto line_after = [](const std::vector<std::string_view>& lines, std::span<const std::string_view> text) {
+    return std::vector<std::string_view>(lines.begin() + static_cast<std::ptrdiff_t>(text.size()), lines.end());
+  };
+  MergeHunk final_newline;
+  final_newline.base_lines = line_after(model.base_lines, base_text);
+  final_newline.incoming_lines = line_after(model.incoming_lines, incoming_text);
+  final_newline.current_lines = line_after(model.current_lines, current_text);
+  if (final_newline.incoming_lines != final_newline.base_lines ||
+      final_newline.current_lines != final_newline.base_lines) {
+    final_newline.index = static_cast<int>(model.hunks.size());
+    final_newline.base_start = static_cast<int>(base_text.size());
+    final_newline.base_end = static_cast<int>(model.base_lines.size());
+    final_newline.choice = BootstrapMergeChoice(final_newline);
+    final_newline.bootstrap_choice = final_newline.choice;
+    model.hunks.push_back(std::move(final_newline));
   }
 
   util::AddPerformanceCounter(util::PerfCounterId::MergeModelBuilds);

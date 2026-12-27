@@ -34,6 +34,41 @@ std::vector<std::string> MergeResultLines(const MergeModel& model) {
   return lines;
 }
 
+void TestSidesThatDisagreeOnTheFinalNewlineMergeWithoutABlankLine() {
+  const auto both = [](const std::string& base, const std::string& incoming, const std::string& current,
+                       MergeChoice choice) {
+    auto model = BuildMergeModel(base, incoming, current);
+    for (auto& hunk : model.hunks) {
+      if (hunk.conflict) {
+        hunk.choice = choice;
+      }
+    }
+    return MergeResultText(model);
+  };
+  Expect(both("a", "a\nb\n", "a\nc\n", MergeChoice::BothIncomingFirst) == "a\nb\nc\n",
+         "both sides append to a base without a final newline: " +
+             both("a", "a\nb\n", "a\nc\n", MergeChoice::BothIncomingFirst));
+  Expect(both("a\n", "a\nb", "a\nc\n", MergeChoice::BothCurrentFirst) == "a\nc\nb",
+         "one side dropped the final newline, and it stays dropped: " +
+             both("a\n", "a\nb", "a\nc\n", MergeChoice::BothCurrentFirst));
+  Expect(both("", "b\n", "c", MergeChoice::BothIncomingFirst) == "b\nc",
+         "two first lines of an empty text: " + both("", "b\n", "c", MergeChoice::BothIncomingFirst));
+  for (const MergeChoice side : {MergeChoice::Base, MergeChoice::Incoming, MergeChoice::Current}) {
+    auto model = BuildMergeModel("a", "a\nb\n", "a\nc");
+    for (auto& hunk : model.hunks) {
+      hunk.choice = side;
+    }
+    const std::string expected = side == MergeChoice::Base ? "a" : side == MergeChoice::Incoming ? "a\nb\n" : "a\nc";
+    Expect(MergeResultText(model) == expected, "one side taken everywhere is that side's text: " + MergeResultText(model));
+  }
+  Expect(MergeResultText(BuildMergeModel("a\nb\n", "a\nb", "A\nb\n")) == "A\nb",
+         "a final newline one side removed stays removed beside the other side's edit: " +
+             MergeResultText(BuildMergeModel("a\nb\n", "a\nb", "A\nb\n")));
+  Expect(MergeResultText(BuildMergeModel("a\nb", "a\nb\n", "A\nb")) == "A\nb\n",
+         "a final newline one side added stays beside the other side's edit: " +
+             MergeResultText(BuildMergeModel("a\nb", "a\nb\n", "A\nb")));
+}
+
 void TestMergeSharedDeletionResolves() {
   auto model = BuildMergeModel("a\nb\nc\n", "a\nc\n", "a\nc\n");
   const auto result = MergeResultLines(model);
@@ -411,6 +446,8 @@ void TestMergePreviewLayoutIsTabAware() {
 void RegisterMergeModelTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MergeModel/FarApartEditsInARepetitiveFileDoNotConflict",
           TestMergeFarApartEditsInARepetitiveFileDoNotConflict);
+  AddTest(tests, "MergeModel/SidesThatDisagreeOnTheFinalNewlineMergeWithoutABlankLine",
+          TestSidesThatDisagreeOnTheFinalNewlineMergeWithoutABlankLine);
   AddTest(tests, "MergeModel/ChoiceLabelsRoundTrip", TestMergeChoiceLabelsRoundTrip);
   AddTest(tests, "Merge/EnsureMergePreviewLinesCachesByKey",
           TestEnsureMergePreviewLinesCachesByKey);
