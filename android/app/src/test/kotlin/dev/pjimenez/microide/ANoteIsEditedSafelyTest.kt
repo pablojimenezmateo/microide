@@ -1,5 +1,6 @@
 package dev.pjimenez.microide
 
+import androidx.compose.runtime.snapshots.Snapshot
 import dev.pjimenez.microide.bridge.SavedNote
 import dev.pjimenez.microide.ui.LinePrefix
 import dev.pjimenez.microide.ui.Loaded
@@ -114,6 +115,37 @@ class ANoteIsEditedSafelyTest {
         assertEquals(Shaped("**x**", 2, 3), wrapSelection("***x***", 3, 4, "*"))
         assertEquals(Shaped("*x*", 1, 2), wrapSelection("***x***", 3, 4, "**"))
         assertEquals(Shaped("x", 0, 1), wrapSelection("*x*", 1, 2, "*"))
+    }
+
+    @Test
+    fun theScreenAsksForAnEditorWithoutMakingOne() {
+        Snapshot.takeSnapshot().run {
+            try {
+                enter { assertEquals(null, editors.shown("a.md")) }
+            } finally {
+                dispose()
+            }
+        }
+        val opened = editors.open("a.md")
+        assertSame(opened, editors.shown("a.md"))
+    }
+
+    @Test
+    fun editorsFollowAMoveInOneStepForWhoeverReadsThem() {
+        val first = editors.open("work/a.md")
+        first.refresh()
+        first.content.edit { append(" and unsaved") }
+        val second = editors.open("work/b.md")
+        val applied = mutableListOf<Int>()
+        Snapshot.sendApplyNotifications()
+        val watching = Snapshot.registerApplyObserver { changed, _ -> applied += changed.size }
+        try {
+            editors.follow("work", "home")
+        } finally {
+            watching.dispose()
+        }
+        assertEquals(listOf("home/a.md", "home/b.md"), listOf(first.path, second.path))
+        assertEquals("both paths changed in one applied snapshot", listOf(2), applied)
     }
 
     @Test
