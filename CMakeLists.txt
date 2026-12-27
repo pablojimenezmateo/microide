@@ -1962,6 +1962,7 @@ if(MICROIDE_FUZZ)
     src/persistence/PersistedRecordReader.cpp
     src/persistence/PersistedRecordWriter.cpp
     src/util/DurableFile.cpp
+    src/util/StringUtil.cpp
     src/util/TextFileIO.cpp
     tests/fuzz/PersistedRecordReaderFuzz.cpp
   )
@@ -1971,6 +1972,7 @@ if(MICROIDE_FUZZ)
     src/persistence/PersistedRecord.cpp
     src/persistence/PersistedRecordLog.cpp
     src/util/DurableFile.cpp
+    src/util/StringUtil.cpp
     tests/fuzz/PersistedRecordLogFuzz.cpp
   )
   microide_configure_fuzz_target(PersistedRecordLogFuzz)
@@ -2099,6 +2101,7 @@ if(MICROIDE_FUZZ)
     src/platform/ProcessLauncher.cpp
     src/platform/AsyncSubprocess.cpp
     src/platform/Subprocess.cpp
+    src/util/Log.cpp
     src/platform/AppDirectories.cpp
     src/platform/SubprocessSandbox.cpp
     tests/fuzz/GitPorcelainV2ParserFuzz.cpp

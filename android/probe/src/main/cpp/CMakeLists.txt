@@ -9,6 +9,7 @@ add_library(microide_probe SHARED
   Probe.cpp
   ${MICROIDE_ROOT}/src/platform/FsOps.cpp
   ${MICROIDE_ROOT}/src/util/DurableFile.cpp
+  ${MICROIDE_ROOT}/src/util/StringUtil.cpp
 )
 target_include_directories(microide_probe PRIVATE ${MICROIDE_ROOT}/src)
 target_compile_options(microide_probe PRIVATE -Wall -Wextra -Wpedantic -Werror)
