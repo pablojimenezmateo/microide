@@ -104,6 +104,69 @@ void TestSnippetSimpleExpansion() {
   Expect(session.active, "placeholder session should be active before final stop");
 }
 
+std::string SnippetBufferText(const TextViewport& viewport) {
+  std::string out;
+  for (std::size_t i = 0; i < viewport.lines().size(); ++i) {
+    if (i != 0) {
+      out += "\\n";
+    }
+    out += viewport.lines()[i];
+  }
+  return out;
+}
+
+std::string DescribeSnippetRange(const SelectionRange& range) {
+  return "(" + std::to_string(range.start.line) + "," + std::to_string(range.start.column) + ")-(" +
+         std::to_string(range.end.line) + "," + std::to_string(range.end.column) + ")";
+}
+
+std::string DescribeSnippetTab(const SnippetSessionState& session, int tab) {
+  const auto found = session.ranges_by_tab.find(tab);
+  if (found == session.ranges_by_tab.end()) {
+    return "none";
+  }
+  std::string out = std::to_string(found->second.size()) + " range(s)";
+  for (const SelectionRange& range : found->second) {
+    out += " " + DescribeSnippetRange(range);
+  }
+  return out;
+}
+
+bool ExpandSnippetInAnEmptyDocument(TextViewport& viewport, SnippetSessionState& session,
+                                    std::string_view body) {
+  viewport.LoadContent("", "/tmp/snippet.cpp");
+  viewport.BeginUndoGroup();
+  return ExpandSnippetAtSelection(viewport, session, SelectionRange{{0, 0}, {0, 0}}, body);
+}
+
+void TestSnippetMultiLinePlaceholderKeepsItsEndColumnWhenAnEarlierStopGrows() {
+  TextViewport viewport;
+  SnippetSessionState session;
+  Expect(ExpandSnippetInAnEmptyDocument(viewport, session, "$1 ${2:foo\nbar}baz"),
+         "fixture: the snippet expands");
+  Expect(SnippetBufferText(viewport) == " foo\\nbarbaz",
+         "fixture: the expansion is ' foo' / 'barbaz', got: " + SnippetBufferText(viewport));
+  const auto before = session.ranges_by_tab.find(2);
+  Expect(before != session.ranges_by_tab.end() && before->second.size() == 1 &&
+             before->second[0].start == TextPosition{0, 1} &&
+             before->second[0].end == TextPosition{1, 3},
+         "fixture: tab 2 spans (0,1)-(1,3), got: " + DescribeSnippetTab(session, 2));
+
+  Expect(SnippetTryInsertText(viewport, session, "a"), "fixture: typing at the first stop is taken");
+  Expect(SnippetBufferText(viewport) == "a foo\\nbarbaz",
+         "fixture: the typed text lands at the first stop, got: " + SnippetBufferText(viewport));
+  const auto after = session.ranges_by_tab.find(2);
+  Expect(after != session.ranges_by_tab.end() && after->second.size() == 1 &&
+             after->second[0].start == TextPosition{0, 2} &&
+             after->second[0].end == TextPosition{1, 3},
+         "tab 2 starts one column later and still ends at (1,3), got: " +
+             DescribeSnippetTab(session, 2));
+
+  Expect(SnippetNavigateTab(viewport, session, false), "fixture: Tab goes to the second stop");
+  Expect(viewport.SelectedText() == "foo\nbar",
+         "the second stop selects its whole placeholder, got: '" + viewport.SelectedText() + "'");
+}
+
 void TestSnippetLinesTakeTheIndentationOfTheTriggerLine() {
   constexpr std::string_view kBody = "if (${1:ready}) {\n\t$0\n}\n\ndone();";
   struct Case {
@@ -934,6 +997,8 @@ void RegisterEditorSnippetTests(std::vector<TestCase>& tests) {
   AddTest(tests, "EditorSnippet/ParseBareTabStopReadsAllDigits",
           TestSnippetParseBareTabStopReadsAllDigits);
   AddTest(tests, "EditorSnippet/ABodyThatIsNoSnippetIsInsertedAsItIs", TestABodyThatIsNoSnippetIsInsertedAsItIs);
+  AddTest(tests, "EditorSnippet/MultiLinePlaceholderKeepsItsEndColumnWhenAnEarlierStopGrows",
+          TestSnippetMultiLinePlaceholderKeepsItsEndColumnWhenAnEarlierStopGrows);
   AddTest(tests, "EditorSnippet/ParseRejectsHugeTabId", TestSnippetParseRejectsHugeTabId);
   AddTest(tests, "EditorSnippet/ParseRejectsTooManyPlaceholders",
           TestSnippetParseRejectsTooManyPlaceholders);

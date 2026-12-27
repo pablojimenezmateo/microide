@@ -848,8 +848,9 @@ static void ApplyBatchedMirrorShifts(SnippetSessionState& session, int edited_ta
           end_extra = a.end_extra;
         }
       }
+      const std::ptrdiff_t shift_left_of_end = r.end.line == r.start.line ? start_shift + own_delta : 0;
       shift_column(r.start.column, start_shift);
-      shift_column(r.end.column, start_shift + own_delta + end_extra);
+      shift_column(r.end.column, shift_left_of_end + end_extra);
     }
   }
 }
