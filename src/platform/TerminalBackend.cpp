@@ -118,13 +118,8 @@ class PosixTerminalBackend final : public TerminalBackend {
     }
     (void)ioctl(master_fd, TIOCSWINSZ, &window_size);
 
-    std::vector<std::string> argv_storage = BuildTerminalArgv(request.shell, request.command);
-    std::vector<char*> argv_pointers;
-    argv_pointers.reserve(argv_storage.size() + 1);
-    for (std::string& word : argv_storage) {
-      argv_pointers.push_back(word.data());
-    }
-    argv_pointers.push_back(nullptr);
+    const std::vector<std::string> argv_storage = BuildTerminalArgv(request.shell, request.command);
+    const std::vector<char*> argv_pointers = RawArguments(argv_storage);
 
     std::vector<std::string> env_storage;
     for (char** entry = environ; entry != nullptr && *entry != nullptr; ++entry) {

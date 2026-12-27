@@ -293,12 +293,7 @@ SubprocessResult RunSubprocessUninstrumented(const std::vector<std::string>& arg
   if (has_env_overrides) {
     BuildChildEnvironment(options.environment_overrides, child_env_storage, child_envp);
   }
-  std::vector<char*> raw_argv;
-  raw_argv.reserve(argv.size() + 1);
-  for (const std::string& arg : argv) {
-    raw_argv.push_back(const_cast<char*>(arg.c_str()));
-  }
-  raw_argv.push_back(nullptr);
+  std::vector<char*> raw_argv = RawArguments(argv);
   const std::string cwd_string = options.cwd.empty() ? std::string() : options.cwd.string();
   const std::string program =
       has_env_overrides ? ResolveExecutable(argv.front(), child_env_storage, cwd_string) : argv.front();
@@ -497,6 +492,16 @@ SubprocessResult RunSubprocess(const std::vector<std::string>& argv,
     util::AddPerformanceCounter(util::PerfCounterId::SubprocessTimeouts);
   }
   return result;
+}
+
+std::vector<char*> RawArguments(const std::vector<std::string>& argv) {
+  std::vector<char*> raw;
+  raw.reserve(argv.size() + 1);
+  for (const std::string& word : argv) {
+    raw.push_back(const_cast<char*>(word.c_str()));
+  }
+  raw.push_back(nullptr);
+  return raw;
 }
 
 }

@@ -43,4 +43,6 @@ std::string ResolveExecutable(const std::string& name, const std::vector<std::st
 SubprocessResult RunSubprocess(const std::vector<std::string>& argv,
                                const SubprocessOptions& options = {});
 
+std::vector<char*> RawArguments(const std::vector<std::string>& argv);
+
 }
