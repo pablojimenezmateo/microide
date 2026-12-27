@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <cerrno>
 
-namespace microide::server {
+namespace microide::platform {
 
 class ListenerGate {
  public:

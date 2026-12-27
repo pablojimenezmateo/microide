@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-#include "server/ListenerGate.h"
+#include "platform/ListenerGate.h"
 #include "server/OverwriteInPlace.h"
 #include "support/ScopedOpenFileLimit.h"
 #include "util/PosixFd.h"
@@ -59,7 +59,7 @@ void TestAListenerOutOfDescriptorsIsNotWatchedUntilItCanAccept() {
   const util::UniqueFd client(::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0));
   Expect(::connect(client.Get(), generic, sizeof(address)) == 0, "a client waits to be accepted");
 
-  server::ListenerGate gate(listener.Get());
+  platform::ListenerGate gate(listener.Get());
   int accepted = 0;
   const auto count = [&accepted](int fd) {
     ++accepted;
@@ -71,7 +71,7 @@ void TestAListenerOutOfDescriptorsIsNotWatchedUntilItCanAccept() {
   }
   Expect(accepted == 0 && gate.out_of_resources(), "no descriptor was left to accept it with");
   Expect(gate.Watched().fd == -1, "the listener, readable for as long as the client waits, does not wake the loop");
-  Expect(gate.TimeoutMs(-1) == server::ListenerGate::kRetryMs && gate.TimeoutMs(10) == 10,
+  Expect(gate.TimeoutMs(-1) == platform::ListenerGate::kRetryMs && gate.TimeoutMs(10) == 10,
          "the loop looks again after a pause, or sooner when it had a reason to");
 
   gate.AcceptWaiting(count);
