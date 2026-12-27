@@ -2750,6 +2750,26 @@ void TestAHeadingUnderlineInsideAConflictIsNotItsSeparator() {
          "accepting Local leaves Local's text, underline included: " + merge.result_viewport.SerializeDocumentText());
 }
 
+void TestMarkResolvedAsksAgainAfterTheResultIsEdited() {
+  FlowFixture fixture("notes.txt", "notes\n");
+  WriteFile(fixture.root / "base.txt", "zero\none\ntwo\n");
+  WriteFile(fixture.root / "incoming.txt", "zero\none incoming\ntwo\n");
+  WriteFile(fixture.root / "current.txt", "zero\none current\ntwo\n");
+  WriteFile(fixture.root / "result.txt", "zero\n<<<<<<< HEAD\none current\n=======\none incoming\n>>>>>>> in\ntwo\n");
+  Expect(TestAccess::OpenMergeEditor(fixture.shell, fixture.root / "base.txt", fixture.root / "incoming.txt",
+                                     fixture.root / "current.txt", fixture.root / "result.txt"),
+         "the merge editor opens");
+  auto& merge = TestAccess::ActiveMerge(fixture.shell);
+  TestAccess::MarkMergeResolved(fixture.shell);
+  Expect(merge.status_message.find("still unresolved") != std::string::npos, "the first Mark Resolved asks");
+  merge.status_message.clear();
+  merge.result_viewport.MoveCursorTo(0, 0);
+  merge.result_viewport.InsertText("x");
+  TestAccess::MarkMergeResolved(fixture.shell);
+  Expect(merge.status_message.find("still unresolved") != std::string::npos && !merge.marked_resolved,
+         "Mark Resolved after an edit asks again about the conflict still unresolved: " + merge.status_message);
+}
+
 void TestTheNextConflictIsRevealedUnderWordWrap() {
   FlowFixture fixture("notes.txt", "notes\n");
   std::string filler;
@@ -13747,6 +13767,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestAConflictGitSplitInTwoBlocksOpensUnresolved);
   AddTest(tests, "QaFlowRegression/AHeadingUnderlineInsideAConflictIsNotItsSeparator",
           TestAHeadingUnderlineInsideAConflictIsNotItsSeparator);
+  AddTest(tests, "QaFlowRegression/MarkResolvedAsksAgainAfterTheResultIsEdited",
+          TestMarkResolvedAsksAgainAfterTheResultIsEdited);
   AddTest(tests, "QaFlowRegression/TheNextConflictIsRevealedUnderWordWrap", TestTheNextConflictIsRevealedUnderWordWrap);
   AddTest(tests, "QaFlowRegression/AConflictWithWindowsLineEndingsOpensUnresolved",
           TestAConflictWithWindowsLineEndingsOpensUnresolved);
