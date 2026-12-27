@@ -82,12 +82,12 @@ std::vector<ResolvedKeybinding> ResolveKeybindings(
     const std::vector<plugin::PluginHost::ContributedKeybinding>& contributed,
     const std::vector<std::string>& disabled_ids = {},
     const std::vector<std::string>& skip_shell = {});
-struct ShadowedKeybinding {
+struct RefusedKeybinding {
   std::string id;
   std::string chord;
-  std::string held_by;
+  std::string why;
 };
-std::vector<ShadowedKeybinding> ShadowedContributedKeybindings(
+std::vector<RefusedKeybinding> RefusedContributedKeybindings(
     const std::vector<plugin::PluginHost::ContributedKeybinding>& contributed,
     const std::vector<std::string>& disabled_ids = {},
     const std::vector<std::string>& skip_shell = {});

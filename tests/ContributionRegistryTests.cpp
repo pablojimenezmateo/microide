@@ -699,6 +699,7 @@ return ide.plugin({
     ctx.keybindings.add({ id = "shadow-save", action = "save", key = "Ctrl+S", context = "editor" })
     -- A free chord: no built-in owns Ctrl+Alt+Y, so this one survives.
     ctx.keybindings.add({ id = "free", action = "save", key = "Ctrl+Alt+Y", context = "editor" })
+    ctx.keybindings.add({ id = "no-key", action = "save", key = "Ctrl+Nokey" })
   end,
 })
 )");
@@ -718,10 +719,13 @@ return ide.plugin({
     return rb.id == "collide.kb.shadow-save";
   });
   Expect(!shadow_present, "the colliding plugin binding must be dropped, not advertised");
-  const auto shadowed = microide::workspace::ShadowedContributedKeybindings(host.ContributedKeybindings());
-  Expect(shadowed.size() == 1 && shadowed.front().id == "collide.kb.shadow-save" && shadowed.front().chord == "Ctrl+S" &&
-             shadowed.front().held_by == "save",
+  const auto refused = microide::workspace::RefusedContributedKeybindings(host.ContributedKeybindings());
+  Expect(refused.size() == 2 && refused.front().id == "collide.kb.shadow-save" && refused.front().chord == "Ctrl+S" &&
+             refused.front().why == "save already uses it",
          "the shadowed plugin binding is reported with the built-in that holds Ctrl+S");
+  Expect(refused.back().id == "collide.kb.no-key" && refused.back().chord == "Ctrl+Nokey" &&
+             refused.back().why == "it names no key",
+         "and a binding whose chord names no key is reported as written");
 
   const auto* free_chord = FindKeybinding(
       bindings, SDLK_Y, static_cast<SDL_Keymod>(SDL_KMOD_CTRL | SDL_KMOD_ALT),

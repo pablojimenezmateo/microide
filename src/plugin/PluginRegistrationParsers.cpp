@@ -191,6 +191,10 @@ bool ParseKeybindingRegistration(lua_State* state,
   if (auto context_opt = ReadStringField(state, table_index, "context")) {
     context = std::move(*context_opt);
   }
+  constexpr std::array<std::string_view, 5> kContexts{"", "global", "editor", "sidebar", "terminal"};
+  if (std::ranges::find(kContexts, context) == kContexts.end()) {
+    return util::Fail(error_message, "keybinding context must be global, editor, sidebar or terminal");
+  }
   out->contributed = PluginHost::ContributedKeybinding{
       .id = plugin_id + "." + *id_opt,
       .action = std::move(*action_opt),

@@ -305,11 +305,10 @@ void WorkspaceShell::ConsumeReloadResult(PluginReloadRequest request, bool clean
     RefreshPluginEditorEventInterest();
   }
   if (const auto& contributed = plugin_runtime_.Host().ContributedKeybindings(); !contributed.empty()) {
-    for (const ShadowedKeybinding& shadowed : ShadowedContributedKeybindings(
+    for (const RefusedKeybinding& refused : RefusedContributedKeybindings(
              contributed, context_.disabled_keybinding_ids,
              ParseSkipShellList(GetSettingValue("terminal.commands_to_skip_shell")))) {
-      plugin_runtime_.AppendLog("keybinding " + shadowed.id + " (" + shadowed.chord + ") not registered: " +
-                                shadowed.held_by + " already uses " + shadowed.chord);
+      plugin_runtime_.AppendLog("keybinding " + refused.id + " (" + refused.chord + ") not registered: " + refused.why);
     }
   }
   {

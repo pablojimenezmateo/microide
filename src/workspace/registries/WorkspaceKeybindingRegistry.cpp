@@ -1660,7 +1660,7 @@ std::vector<ResolvedKeybinding> ResolveKeybindingsReporting(
     const std::vector<plugin::PluginHost::ContributedKeybinding>& contributed,
     const std::vector<std::string>& disabled_ids,
     const std::vector<std::string>& skip_shell,
-    std::vector<ShadowedKeybinding>* shadowed) {
+    std::vector<RefusedKeybinding>* refused) {
   std::vector<ResolvedKeybinding> result;
   const auto builtin_specs = BuiltinKeybindingSpecs();
   result.reserve(builtin_specs.size() + contributed.size());
@@ -1738,6 +1738,10 @@ std::vector<ResolvedKeybinding> ResolveKeybindingsReporting(
     SDL_Keycode key = SDLK_UNKNOWN;
     SDL_Keymod mods = SDL_KMOD_NONE;
     if (!ParseKeyChord(contrib.key_chord, &key, &mods)) {
+      if (refused != nullptr) {
+        refused->push_back(RefusedKeybinding{
+            .id = contrib.id, .chord = contrib.key_chord, .why = "it names no key"});
+      }
       continue;
     }
     KeybindingContext context = KeybindingContext::Global;
@@ -1751,10 +1755,10 @@ std::vector<ResolvedKeybinding> ResolveKeybindingsReporting(
     const bool skips = context == KeybindingContext::Global &&
                        skips_terminal(contrib.id, contrib.skips_terminal);
     if (const TakenChord* holder = holder_of(key, mods, context, skips); holder != nullptr) {
-      if (shadowed != nullptr) {
-        shadowed->push_back(ShadowedKeybinding{.id = contrib.id,
-                                               .chord = FormatKeyChord(key, mods),
-                                               .held_by = result[holder->owner].id});
+      if (refused != nullptr) {
+        refused->push_back(RefusedKeybinding{.id = contrib.id,
+                                             .chord = FormatKeyChord(key, mods),
+                                             .why = result[holder->owner].id + " already uses it"});
       }
       continue;
     }
@@ -1788,13 +1792,13 @@ std::vector<ResolvedKeybinding> ResolveKeybindings(
   return ResolveKeybindingsReporting(contributed, disabled_ids, skip_shell, nullptr);
 }
 
-std::vector<ShadowedKeybinding> ShadowedContributedKeybindings(
+std::vector<RefusedKeybinding> RefusedContributedKeybindings(
     const std::vector<plugin::PluginHost::ContributedKeybinding>& contributed,
     const std::vector<std::string>& disabled_ids,
     const std::vector<std::string>& skip_shell) {
-  std::vector<ShadowedKeybinding> shadowed;
-  (void)ResolveKeybindingsReporting(contributed, disabled_ids, skip_shell, &shadowed);
-  return shadowed;
+  std::vector<RefusedKeybinding> refused;
+  (void)ResolveKeybindingsReporting(contributed, disabled_ids, skip_shell, &refused);
+  return refused;
 }
 
 const ResolvedKeybinding* FindKeybinding(const std::vector<ResolvedKeybinding>& bindings,
