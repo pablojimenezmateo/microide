@@ -188,6 +188,35 @@ void TestWorkspaceShellIdenticalMergeOutputRewriteKeepsResolution() {
          "a byte-identical rewrite must not un-mark a completed resolution");
 }
 
+void TestAGitRefreshReadsNoMergeResultFromDisk() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  const std::filesystem::path source = root / "src" / "main.cpp";
+  const std::filesystem::path base = temp_dir.path() / "base.cpp";
+  const std::filesystem::path incoming = temp_dir.path() / "incoming.cpp";
+  WriteFile(source, "line 1\ncurrent line\nline 3\n");
+  WriteFile(base, "line 1\nbase line\nline 3\n");
+  WriteFile(incoming, "line 1\nincoming line\nline 3\n");
+  InitializeGitRepo(root);
+  CommitAll(root, "Add merge staleness fixture", "merge staleness fixture");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  Expect(WorkspaceShellTestAccess::OpenMergeEditor(shell, base, incoming, source, source),
+         "merge editor should open");
+  auto& merge = WorkspaceShellTestAccess::ActiveMerge(shell);
+  merge.disk_result_tick = microide::util::FileModificationTick(merge.output_path).value_or(0) + 1;
+  merge.persisted_output_baseline = "what the tab last read\n";
+
+  WorkspaceShellTestAccess::InvalidateStaleMergeTabs(shell);
+  Expect(!WorkspaceShellTestAccess::ActiveMerge(shell).external_result_stale,
+         "a git refresh looks at git's state of the file, and reads nothing of the result from disk");
+  WorkspaceShellTestAccess::InvalidateMergeTabsForPath(shell, merge.output_path);
+  Expect(WorkspaceShellTestAccess::ActiveMerge(shell).external_result_stale,
+         "the file watcher's word that the result changed is what reads it");
+}
+
 void TestWorkspaceShellRealMergeOutputEditDropsResolution() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "repo";
@@ -4055,6 +4084,7 @@ AddTest(tests, "WorkspaceShell/AComparisonReadyOnAWorkerIsNotCountedAgainOnTheMa
           TestWorkspaceShellIdenticalMergeOutputRewriteKeepsResolution);
   AddTest(tests, "WorkspaceShell/MergeNoticesTheFirstOutsideWriteOfItsResult",
           TestWorkspaceShellMergeNoticesTheFirstOutsideWriteOfItsResult);
+  AddTest(tests, "WorkspaceShell/AGitRefreshReadsNoMergeResultFromDisk", TestAGitRefreshReadsNoMergeResultFromDisk);
   AddTest(tests, "WorkspaceShell/RealMergeOutputEditDropsResolution",
           TestWorkspaceShellRealMergeOutputEditDropsResolution);
   AddTest(tests, "WorkspaceShell/CompareSyntaxReachesDeepCollapsedRows",

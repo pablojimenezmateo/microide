@@ -499,9 +499,6 @@ void WorkspaceShell::InvalidateStaleMergeTabs() {
         }
         merge_tab.index_stale = *current != *merge_tab.expected_index;
       }
-      if (MergeResultChangedOnDisk(merge_tab)) {
-        merge_tab.external_result_stale = true;
-      }
       if (merge_tab.index_stale || merge_tab.external_result_stale) {
         merge_tab.marked_resolved = false;
       }

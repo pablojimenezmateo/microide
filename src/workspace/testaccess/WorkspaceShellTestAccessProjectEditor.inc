@@ -229,6 +229,7 @@
   static WorkspaceShell::MergeTabState& ActiveMerge(WorkspaceShell& shell) {
     return shell.context_.current_project_state.focused_group().active_tab().merge.value();
   }
+  static void InvalidateStaleMergeTabs(WorkspaceShell& shell) { shell.InvalidateStaleMergeTabs(); }
   static void InvalidateMergeTabsForPath(WorkspaceShell& shell,
                                          const std::filesystem::path& path) {
     shell.InvalidateMergeTabsForPath(path);
