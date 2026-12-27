@@ -92,6 +92,21 @@ Reported by the reader, not checked by a second one:
 - `Flush` and `AwaitSendRoom` poll every millisecond;
 - the server's status table prints process arguments with their control characters.
 
+### TD-2026-12-27-490 — what the full read of the editor, diff, merge, git and debug code left unfixed.
+
+Its 23 confirmed defects are fixed (2026-12-27). Reported by the reader, not checked by a second
+one:
+
+- file or git work on the shell thread: the file watcher's path, `OpenGitConflictMerge` and
+  `ApplyCompareTabRefresh`;
+- the language server and debugger managers hold a raw launcher pointer;
+- the marks of a diff with more than 1024 hunks are pruned;
+- the flat fallback of `StructuralDiff` allocates per call;
+- `ShowFileInOpenReview` does not sync the open review with the disk;
+- a git refresh that is cancelled asks for no frame;
+- `CaretRectAt` does not count the hints between the caret and the place it is asked about;
+- undo restores a numeric scroll row, which is another place when the rows wrap differently.
+
 ## Guardrails — rejected experiments, do not retry
 
 These are dead ends proven by the perf gate. Re-attempting them in the same shape wastes effort and

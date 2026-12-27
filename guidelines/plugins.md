@@ -100,8 +100,9 @@ ctx.decorations.set("src/main.cpp", {
     -- icon is one of: dot, circle, diamond, triangle, bookmark, check, dash
     { line = 12, icon = "bookmark", color = "#ffcc00", priority = 5 },
   },
-  inline_text = {  -- end-of-line virtual text (Error Lens message, blame)
+  inline_text = {  -- virtual text: after the line (Error Lens message, blame) or inside it
     { line = 12, text = "  TODO: revisit", color = "#7f8c8d", eol = true },
+    { line = 14, text = "count: ", color = "#7f8c8d", eol = false, col = 9 },
   },
   code_lenses = {  -- clickable end-of-line affordance dispatching a command
     { line = 1, text = "2 references", command = "refs.show" },
@@ -127,13 +128,12 @@ highlighting. Colors refresh on document open and bulk edits; a debounced
 per-keystroke refresh is a follow-up.
 
 `inline_text` paints virtual text past a line's last glyph (`eol = true`, the
-default — this is the render path that powers Error Lens messages and EOL blame);
-its optional `bg` draws a band behind the text, and `color` defaults to the
-disabled-text tone. Mid-line *decoration* virtual text (`eol = false` + `col`) is
-parsed but not yet rendered — the v1 inline *decoration* path is end-of-line only.
-(Caret-anchored **ghost text** does render mid-line via the separate
-`ctx.editor.set_ghost_text` seam — see "Ghost-text inline suggestions" below; the
-deferral here is the *general* mid-line decoration case, e.g. inline color swatches.)
+default: Error Lens messages, blame) or before the character at `col`
+(`eol = false`: parameter and type hints). Text inside a line takes whole cells
+and moves what follows it, and with word wrap on the rows wrap around it. Its
+optional `bg` draws a band behind the text, and `color` defaults to the
+disabled-text tone. Suggestions at the caret have their own seam,
+`ctx.editor.set_ghost_text` (see "Ghost-text inline suggestions" below).
 `code_lenses` paint a
 clickable affordance at end of line in the accent color; clicking one dispatches
 its `command` through the normal command path (`ctx.commands.add` handlers and
