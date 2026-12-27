@@ -283,9 +283,11 @@ void EnsureCompareOverviewMarkers(const render::Theme& theme,
                                   std::uint64_t theme_token,
                                   CompareTabState& compare_tab) {
   const std::size_t marker_rows = CompareTabVisualRowCount(compare_tab);
+  const std::pair columns{compare_tab.wrap_layout.built_left_columns(), compare_tab.wrap_layout.built_right_columns()};
   if (compare_tab.scrollbar_marker_cache_valid &&
       compare_tab.scrollbar_marker_cache_revision == compare_tab.presentation_revision &&
       compare_tab.scrollbar_marker_cache_rows == marker_rows &&
+      compare_tab.scrollbar_marker_cache_columns == columns &&
       compare_tab.scrollbar_marker_cache_theme_token == theme_token &&
       RectsEqual(compare_tab.scrollbar_marker_cache_track, inner_lane)) {
     return;
@@ -301,8 +303,8 @@ void EnsureCompareOverviewMarkers(const render::Theme& theme,
     inputs.push_back(overview::MarkerInput{
         .start_row = static_cast<int>(ComparePresentationRowToVisualRow(
             compare_tab, static_cast<std::size_t>(std::max(0, run.start_row)))),
-        .end_row = static_cast<int>(ComparePresentationRowToVisualRow(
-            compare_tab, static_cast<std::size_t>(std::max(0, run.end_row)))),
+        .end_row = static_cast<int>(
+            compare_tab.wrap_layout.FirstRowPastUnits(static_cast<std::size_t>(std::max(0, run.end_row)))),
         .color = run.layout_only ? theme.text_disabled
                  : run.moved     ? theme.diff_moved
                                  : CompareMarkerColor(theme, run.kind),
@@ -313,6 +315,7 @@ void EnsureCompareOverviewMarkers(const render::Theme& theme,
   compare_tab.scrollbar_marker_cache_track = inner_lane;
   compare_tab.scrollbar_marker_cache_revision = compare_tab.presentation_revision;
   compare_tab.scrollbar_marker_cache_rows = marker_rows;
+  compare_tab.scrollbar_marker_cache_columns = columns;
   compare_tab.scrollbar_marker_cache_theme_token = theme_token;
   compare_tab.scrollbar_marker_cache_valid = true;
 }

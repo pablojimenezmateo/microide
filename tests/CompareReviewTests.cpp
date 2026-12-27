@@ -12,6 +12,8 @@
 #include "workspace/actions/WorkspaceActionServices.h"
 #include "workspace/actions/WorkspaceActionTypes.h"
 #include "workspace/state/WorkspaceProjectState.h"
+#include "render/Theme.h"
+#include "workspace/render/DiffOverviewMarkers.h"
 #include "workspace/WorkspaceLayout.h"
 
 #include <algorithm>
@@ -76,8 +78,50 @@ void TestCompareWrapLayoutKeepsAHugeSidesRowsWithinBudget() {
          "and at the pane's own width once that is wide enough");
 }
 
+CompareTabState WrappedComparison(const std::string& left, const std::string& right, std::size_t left_columns,
+                                  std::size_t right_columns) {
+  CompareTabState tab;
+  tab.left_content = microide::compare::MakeCompareText(left);
+  tab.right_viewport.LoadContent(right, "/tmp/right.txt");
+  tab.model = BuildCompareModel(left, right);
+  tab.presentation = BuildComparePresentationModel(tab.model, {}, ComparePresentationOptions{},
+                                                   ComparePresentationCollapseState{});
+  tab.presentation_valid = true;
+  microide::workspace::EnsureCompareWrapLayout(tab, true, left_columns, right_columns);
+  return tab;
+}
+
+void TestTheOverviewMarksEveryRowOfAWrappedLastLine() {
+  CompareTabState tab = WrappedComparison("same\nb", "same\n" + std::string(40, 'c'), 10, 10);
+  Expect(microide::workspace::CompareTabVisualRowCount(tab) == 5, "fixture: the last line takes four rows of five");
+  const SDL_FRect lane{0.0f, 0.0f, 8.0f, 500.0f};
+  microide::workspace::EnsureCompareOverviewMarkers(microide::render::MakeDefaultTheme(), lane, 1, tab);
+  Expect(tab.scrollbar_marker_cache.size() == 1 && tab.scrollbar_marker_cache.front().rect.y >= 99.0f &&
+             tab.scrollbar_marker_cache.front().rect.y + tab.scrollbar_marker_cache.front().rect.h >= 499.0f,
+         "the change on the last line is marked from its first row to its last");
+}
+
+void TestTheOverviewFollowsTheDividerWhenTheRowCountStays() {
+  CompareTabState tab = WrappedComparison(std::string(20, 'l') + "\nshort", "narrow\n" + std::string(20, 'r'), 10, 20);
+  const SDL_FRect lane{0.0f, 0.0f, 8.0f, 300.0f};
+  const auto markers = [&] {
+    microide::workspace::EnsureCompareOverviewMarkers(microide::render::MakeDefaultTheme(), lane, 1, tab);
+    return tab.scrollbar_marker_cache;
+  };
+  const std::size_t rows = microide::workspace::CompareTabVisualRowCount(tab);
+  (void)markers();
+  tab.scrollbar_marker_cache.clear();
+  microide::workspace::EnsureCompareWrapLayout(tab, true, 20, 10);
+  Expect(microide::workspace::CompareTabVisualRowCount(tab) == rows, "fixture: as many rows, other lines wrapped");
+  Expect(!markers().empty(), "the marks are laid out again for the new widths");
+}
+
 void RegisterCompareReviewTests(std::vector<TestCase>& tests) {
   AddTest(tests, "CompareReview/LabelsRoundTrip", TestCompareReviewLabelsRoundTrip);
+  AddTest(tests, "CompareReview/TheOverviewMarksEveryRowOfAWrappedLastLine",
+          TestTheOverviewMarksEveryRowOfAWrappedLastLine);
+  AddTest(tests, "CompareReview/TheOverviewFollowsTheDividerWhenTheRowCountStays",
+          TestTheOverviewFollowsTheDividerWhenTheRowCountStays);
   AddTest(tests, "CompareReview/WrapLayoutKeepsAHugeSidesRowsWithinBudget",
           TestCompareWrapLayoutKeepsAHugeSidesRowsWithinBudget);
   tests.push_back(

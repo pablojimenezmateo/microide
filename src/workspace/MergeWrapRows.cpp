@@ -19,16 +19,9 @@ DiffWrapLayout::UnitText MergeWrapUnitText(const MergeTabState& merge_tab, std::
   return text;
 }
 
-std::size_t ProjectRangeEnd(std::size_t end_line,
-                            std::size_t unit_count,
-                            std::size_t row_count,
-                            const MergeTabState& merge_tab,
-                            bool source) {
-  if (end_line >= unit_count) {
-    return row_count;
-  }
-  return source ? MergeSourceVisualRowForLine(merge_tab, end_line)
-                : MergeResultVisualRowForLine(merge_tab, end_line);
+std::size_t FirstResultRowPastLines(const MergeTabState& merge_tab, std::size_t end_line, std::size_t result_rows) {
+  return end_line >= merge_tab.result_viewport.line_count() ? result_rows
+                                                            : MergeResultVisualRowForLine(merge_tab, end_line);
 }
 
 }
@@ -81,25 +74,18 @@ std::span<const MergeTrackedConflict> MergeVisualConflicts(const MergeTabState& 
   if (!merge_tab.wrap_layout.active()) {
     return std::span<const MergeTrackedConflict>(merge_tab.conflicts);
   }
-  const std::size_t source_rows = MergeSourceVisualRowCount(merge_tab);
   const std::size_t result_rows =
       static_cast<std::size_t>(std::max(0, merge_tab.result_viewport.VisualRowCount()));
-  const std::size_t source_units =
-      std::max(merge_tab.model.incoming_lines.size(), merge_tab.model.current_lines.size());
-  const std::size_t result_units = merge_tab.result_viewport.line_count();
   merge_tab.visual_conflicts.assign(merge_tab.conflicts.begin(), merge_tab.conflicts.end());
   for (MergeTrackedConflict& conflict : merge_tab.visual_conflicts) {
     conflict.incoming_start_line =
         MergeSourceVisualRowForLine(merge_tab, conflict.incoming_start_line);
-    conflict.incoming_end_line = ProjectRangeEnd(conflict.incoming_end_line, source_units,
-                                                 source_rows, merge_tab, true);
+    conflict.incoming_end_line = merge_tab.wrap_layout.FirstRowPastUnits(conflict.incoming_end_line);
     conflict.current_start_line =
         MergeSourceVisualRowForLine(merge_tab, conflict.current_start_line);
-    conflict.current_end_line = ProjectRangeEnd(conflict.current_end_line, source_units,
-                                                source_rows, merge_tab, true);
+    conflict.current_end_line = merge_tab.wrap_layout.FirstRowPastUnits(conflict.current_end_line);
     conflict.start_line = MergeResultVisualRowForLine(merge_tab, conflict.start_line);
-    conflict.end_line = ProjectRangeEnd(conflict.end_line, result_units, result_rows, merge_tab,
-                                        false);
+    conflict.end_line = FirstResultRowPastLines(merge_tab, conflict.end_line, result_rows);
   }
   return std::span<const MergeTrackedConflict>(merge_tab.visual_conflicts);
 }
