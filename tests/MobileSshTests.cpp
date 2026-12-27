@@ -800,6 +800,7 @@ struct LinkedPhone {
       : id(fixture.AddHost(false)),
         pinned(fixture.Pin(id, "target", fixture.target().pin())["ok"].AsBool()),
         link(fixture, id),
+        ready(link.AwaitState("ready")),
         shell(fixture) {
     Expect(pinned, "the host's key is pinned");
   }
@@ -812,6 +813,7 @@ struct LinkedPhone {
   std::string id;
   bool pinned;
   BridgeLink link;
+  JsonValue ready;
   DesktopShell shell;
 };
 
