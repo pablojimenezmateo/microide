@@ -131,10 +131,6 @@ GitRepositoryPathIdentity MakeGitRepositoryPathIdentity(std::string relative_pat
   return identity.relative_path;
 }
 
-[[nodiscard]] inline std::string_view DisplayLabelView(const GitRepositoryPathIdentity& identity) {
-  return identity.path_is_valid_utf8 ? std::string_view(identity.relative_path)
-                                     : std::string_view(identity.escaped_label);
-}
 GitRefreshErrorCategory ClassifyGitRefreshFailure(int exit_code, std::string_view stderr_text);
 GitConflictKind ConflictKindFromUnmergedCodes(std::string_view xy);
 GitFileStatus StatusFromPorcelainV2XY(std::string_view xy, bool conflicted);

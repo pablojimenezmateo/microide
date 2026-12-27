@@ -46,8 +46,6 @@ void TestPorcelainV2WorkingTreeFixture() {
     if (entry.path.relative_path == "file with spaces.txt") {
       saw_spaced_path = true;
       saw_untracked = entry.kind == GitRepositoryEntryKind::Untracked;
-      Expect(DisplayLabelView(entry.path) == "file with spaces.txt",
-             "spaced path label should preserve spaces");
     }
   }
   Expect(saw_modified, "fixture should include modified README.md");
