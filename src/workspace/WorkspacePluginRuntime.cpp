@@ -91,20 +91,22 @@ void WorkspacePluginRuntime::ReloadAsync(const std::filesystem::path& project_ro
           on_complete(clean_reload);
           return;
         }
-        if (!plugin_thread_.started()) {
-          on_complete(ApplySyntaxReload(project_root, true,
-                                        clean_reload));
-          return;
-        }
         std::vector<std::filesystem::path> directories = plugin_host_.DataDirectories("syntax");
         const std::uint64_t last_fingerprint = syntax_source_fingerprint_;
         const bool has_last_fingerprint = syntax_fingerprint_initialized_;
+        if (!plugin_thread_.started()) {
+          on_complete(PublishSyntaxReload(
+              project_root, clean_reload,
+              LoadSyntaxDefinitions(directories, last_fingerprint, has_last_fingerprint), generation));
+          return;
+        }
         plugin_thread_.Post([this, project_root, clean_reload, generation,
                              directories = std::move(directories), last_fingerprint,
                              has_last_fingerprint,
                              on_complete = std::move(on_complete)]() mutable {
+          off_thread_syntax_load_count_.fetch_add(1, std::memory_order_relaxed);
           SyntaxLoadResult result =
-              LoadSyntaxDefinitionsOffThread(directories, last_fingerprint, has_last_fingerprint);
+              LoadSyntaxDefinitions(directories, last_fingerprint, has_last_fingerprint);
           plugin_thread_.PostToMain([this, project_root, clean_reload, generation,
                                      result = std::move(result),
                                      on_complete = std::move(on_complete)]() mutable {
@@ -115,10 +117,9 @@ void WorkspacePluginRuntime::ReloadAsync(const std::filesystem::path& project_ro
       });
 }
 
-WorkspacePluginRuntime::SyntaxLoadResult WorkspacePluginRuntime::LoadSyntaxDefinitionsOffThread(
+WorkspacePluginRuntime::SyntaxLoadResult WorkspacePluginRuntime::LoadSyntaxDefinitions(
     const std::vector<std::filesystem::path>& directories, std::uint64_t last_fingerprint,
     bool has_last_fingerprint) {
-  off_thread_syntax_load_count_.fetch_add(1, std::memory_order_relaxed);
   SyntaxLoadResult result;
   result.fingerprint = syntax_fingerprint_cache_.Compute(directories);
   if (has_last_fingerprint && last_fingerprint == result.fingerprint) {
@@ -156,6 +157,9 @@ bool WorkspacePluginRuntime::PublishSyntaxReload(const std::filesystem::path& pr
   }
   runtime_syntax_errors_.insert(runtime_syntax_errors_.end(), result.loader_errors.begin(),
                                 result.loader_errors.end());
+  for (const std::string& error : runtime_syntax_errors_) {
+    AppendError(error);
+  }
   std::unordered_set<std::string> unique_languages;
   for (const auto& definition : result.definitions) {
     if (!definition.filetype.empty()) {
@@ -172,55 +176,6 @@ bool WorkspacePluginRuntime::PublishSyntaxReload(const std::filesystem::path& pr
   syntax_fingerprint_initialized_ = true;
   syntax_source_fingerprint_ = result.fingerprint;
   syntax_definitions_changed_ = true;
-  return clean_reload && runtime_syntax_errors_.empty();
-}
-
-bool WorkspacePluginRuntime::ApplySyntaxReload(const std::filesystem::path& project_root,
-                                               bool reload_syntax_definitions, bool clean_reload) {
-  if (!reload_syntax_definitions) {
-    asset_monitor_.SetProjectRoot(project_root);
-    return clean_reload;
-  }
-
-  std::vector<std::string> syntax_loader_errors;
-  std::vector<editor::runtime_syntax::RuntimeSyntaxDefinitionData> syntax_definitions;
-  const std::vector<std::filesystem::path> syntax_directories = plugin_host_.DataDirectories("syntax");
-  const std::uint64_t fingerprint = syntax_fingerprint_cache_.Compute(syntax_directories);
-  if (syntax_fingerprint_initialized_ && syntax_source_fingerprint_ == fingerprint) {
-    asset_monitor_.SetProjectRoot(project_root);
-    return clean_reload && runtime_syntax_errors_.empty();
-  }
-  {
-    util::StartupTrace::Scope load_scope("LoadSyntaxDefinitions");
-    syntax_definitions = editor::runtime_syntax::LoadDefinitionsFromDirectories(
-        syntax_directories, &syntax_loader_errors);
-  }
-
-  runtime_syntax_errors_.clear();
-  {
-    util::StartupTrace::Scope reload_scope("ReloadSyntaxDefinitions");
-    const editor::runtime_syntax::RuntimeSyntaxReloadResult syntax_reload =
-        editor::runtime_syntax::ReloadDefinitions(syntax_definitions, &runtime_syntax_errors_);
-    runtime_syntax_plugin_definition_count_ = syntax_reload.plugin_definition_count;
-  }
-  runtime_syntax_errors_.insert(runtime_syntax_errors_.end(), syntax_loader_errors.begin(),
-                                syntax_loader_errors.end());
-  std::unordered_set<std::string> unique_languages;
-  for (const auto& definition : syntax_definitions) {
-    if (!definition.filetype.empty()) {
-      unique_languages.insert(definition.filetype);
-    }
-  }
-  changed_syntax_languages_.assign(unique_languages.begin(), unique_languages.end());
-  std::sort(changed_syntax_languages_.begin(), changed_syntax_languages_.end());
-  changed_syntax_language_views_.reserve(changed_syntax_languages_.size());
-  for (const std::string& language : changed_syntax_languages_) {
-    changed_syntax_language_views_.push_back(language);
-  }
-  syntax_fingerprint_initialized_ = true;
-  syntax_source_fingerprint_ = fingerprint;
-  syntax_definitions_changed_ = true;
-  asset_monitor_.SetProjectRoot(project_root);
   return clean_reload && runtime_syntax_errors_.empty();
 }
 
