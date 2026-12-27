@@ -3520,15 +3520,17 @@ void TestWorkspacePluginRuntimeSaysWhatIsWrongWithASyntaxFile() {
   ScopedPluginConfigHomeEnv config_env(config_home);
 
   workspace::WorkspacePluginRuntime runtime;
-  runtime.Host().SetCallbacks(MakePluginHostCallbacks());
+  std::vector<std::string> errors;
+  microide::plugin::PluginHost::Callbacks callbacks = MakePluginHostCallbacks();
+  callbacks.error_sink = [&](const std::string& error) { errors.push_back(error); };
+  runtime.SetCallbacks(std::move(callbacks));
   bool clean = true;
   runtime.ReloadAsync(project_root, microide::plugin::PluginHost::ProjectLocality{}, true,
                       [&](bool ok) { clean = ok; });
   Expect(!clean, "a syntax file with an error is no clean load");
-  const std::vector<std::string>* errors = runtime.OutputChannelEntries("plugins.error");
-  Expect(errors != nullptr && errors->size() == 2, "Plugin Errors has a line for each file");
+  Expect(errors.size() == 2, "the error sink has a line for each file");
   const auto told = [&](std::string_view what) {
-    return std::any_of(errors->begin(), errors->end(),
+    return std::any_of(errors.begin(), errors.end(),
                        [&](const std::string& line) { return line.find(what) != std::string::npos; });
   };
   Expect(told("rules must not be empty"), "saying what is wrong with the file that cannot be read");

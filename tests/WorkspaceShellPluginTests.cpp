@@ -961,6 +961,43 @@ return ide.plugin({
          "a document no plugin registered should be named in the refusal");
 }
 
+void TestWorkspaceShellShowsWhatIsWrongWithAPluginsChordsAndSyntaxFiles() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path plugin = config_home / "microide" / "plugins" / "mistaken";
+  const std::filesystem::path project_root = temp_dir.path() / "project";
+  WriteFile(project_root / "README.md", "mistaken plugin fixture\n");
+  WriteFile(plugin / "init.lua", R"(local ide = require("microide")
+return ide.plugin({
+  id = "mistaken",
+  setup = function(ctx)
+    ctx.commands.add("mistaken.run", function() end)
+    ctx.keybindings.add({ id = "nokey", action = "mistaken.run", key = "Ctrl+Nokey" })
+  end
+})
+)");
+  WriteFile(plugin / "syntax" / "wrong.lua", "return { filetype = \"a\", files = \"a\", rules = {} }\n");
+  ScopedPluginConfigHomeEnv scoped_plugin_config_home(config_home);
+
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, project_root, false, false),
+         "mistaken plugin fixture should open the project");
+  const auto lines_saying = [&](std::string_view channel, std::string_view what) {
+    const std::vector<std::string>* lines = WorkspaceShellTestAccess::OutputChannelEntries(shell, channel);
+    return lines == nullptr ? 0 : std::count_if(lines->begin(), lines->end(), [&](const std::string& line) {
+      return line.find(what) != std::string::npos;
+    });
+  };
+  Expect(lines_saying("plugins.log", "mistaken.nokey (Ctrl+Nokey) not registered") == 1,
+         "the Plugin Log the user opens names the chord that is refused");
+  Expect(lines_saying("plugins.error", "rules must not be empty") == 1,
+         "the Plugin Errors the user opens say what is wrong with the syntax file");
+  microide::editor::runtime_syntax::ReloadDefinitions({}, nullptr);
+}
+
 void TestWorkspaceShellVirtualDocumentsOpenAndRefresh() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path project_root = temp_dir.path() / "project";
@@ -8850,6 +8887,8 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellPluginContributesVirtualDocument);
   AddTest(tests, "WorkspaceShell/VirtualDocumentsOpenAndRefresh",
           TestWorkspaceShellVirtualDocumentsOpenAndRefresh);
+  AddTest(tests, "WorkspaceShell/PluginMistakesInChordsAndSyntaxFilesAreShown",
+          TestWorkspaceShellShowsWhatIsWrongWithAPluginsChordsAndSyntaxFiles);
   AddTest(tests, "WorkspaceShell/LoadsPluginsAndRunsBufferHooks",
           TestWorkspaceShellLoadsPluginsAndRunsBufferHooks);
   AddTest(tests, "WorkspaceShell/PluginsReloadReportsTheReloadItRan",

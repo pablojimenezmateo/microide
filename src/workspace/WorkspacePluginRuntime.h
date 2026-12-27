@@ -18,7 +18,6 @@
 #include "editor/TextViewport.h"
 #include "plugin/PluginHost.h"
 #include "plugin/PluginThread.h"
-#include "workspace/WorkspaceOutputChannels.h"
 #include "workspace/WorkspacePluginAssetMonitor.h"
 
 namespace microide::workspace {
@@ -30,10 +29,6 @@ class WorkspacePluginRuntime {
   bool enabled() const;
   plugin::PluginHost& Host();
   const plugin::PluginHost& Host() const;
-
-  void AppendLog(std::string text);
-  void AppendError(std::string text);
-  const std::vector<std::string>* OutputChannelEntries(std::string_view id) const;
 
   void SetWakeChannel(Uint32 event_type);
   bool ConsumeWakeEvent(Uint32 type);
@@ -88,7 +83,7 @@ class WorkspacePluginRuntime {
   bool PublishSyntaxReload(const std::filesystem::path& project_root, bool clean_reload,
                            SyntaxLoadResult result, std::uint64_t generation);
 
-  WorkspaceOutputChannels output_channels_;
+  std::function<void(const std::string&)> report_error_;
   WorkspacePluginAssetMonitor asset_monitor_;
   plugin::PluginHost plugin_host_;
   plugin::PluginThread plugin_thread_;

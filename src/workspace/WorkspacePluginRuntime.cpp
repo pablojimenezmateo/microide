@@ -6,11 +6,13 @@
 #include <utility>
 
 #include "editor/SyntaxDefinitionLoader.h"
+#include "util/InvokeIfSet.h"
 #include "util/StartupTrace.h"
 
 namespace microide::workspace {
 
 void WorkspacePluginRuntime::SetCallbacks(plugin::PluginHost::Callbacks callbacks) {
+  report_error_ = callbacks.error_sink;
   plugin_host_.SetCallbacks(std::move(callbacks));
 }
 
@@ -24,19 +26,6 @@ plugin::PluginHost& WorkspacePluginRuntime::Host() {
 
 const plugin::PluginHost& WorkspacePluginRuntime::Host() const {
   return plugin_host_;
-}
-
-void WorkspacePluginRuntime::AppendLog(std::string text) {
-  output_channels_.AppendLine("plugins.log", "Plugin Log", std::move(text));
-}
-
-void WorkspacePluginRuntime::AppendError(std::string text) {
-  output_channels_.AppendLine("plugins.error", "Plugin Errors", std::move(text));
-}
-
-const std::vector<std::string>* WorkspacePluginRuntime::OutputChannelEntries(
-    std::string_view id) const {
-  return output_channels_.Entries(id);
 }
 
 void WorkspacePluginRuntime::SetWakeChannel(Uint32 event_type) {
@@ -158,7 +147,7 @@ bool WorkspacePluginRuntime::PublishSyntaxReload(const std::filesystem::path& pr
   runtime_syntax_errors_.insert(runtime_syntax_errors_.end(), result.loader_errors.begin(),
                                 result.loader_errors.end());
   for (const std::string& error : runtime_syntax_errors_) {
-    AppendError(error);
+    util::InvokeIfSet(report_error_, error);
   }
   std::unordered_set<std::string> unique_languages;
   for (const auto& definition : result.definitions) {

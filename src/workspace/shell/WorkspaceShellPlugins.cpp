@@ -308,7 +308,8 @@ void WorkspaceShell::ConsumeReloadResult(PluginReloadRequest request, bool clean
     for (const RefusedKeybinding& refused : RefusedContributedKeybindings(
              contributed, context_.disabled_keybinding_ids,
              ParseSkipShellList(GetSettingValue("terminal.commands_to_skip_shell")))) {
-      plugin_runtime_.AppendLog("keybinding " + refused.id + " (" + refused.chord + ") not registered: " + refused.why);
+      output_channels_.AppendLine("plugins.log", "Plugin Log",
+                                  "keybinding " + refused.id + " (" + refused.chord + ") not registered: " + refused.why);
     }
   }
   {
@@ -414,9 +415,8 @@ bool WorkspaceShell::ReloadPluginsIfPluginAssetsChanged(bool force_check) {
   }
 
   ReloadPluginsForCurrentProject();
-  const std::string summary = "Detected plugin asset changes: " + PluginRuntimeReloadSummary();
-  output_channels_.AppendLine("plugins.log", "Plugin Log", summary);
-  plugin_runtime_.AppendLog(summary);
+  output_channels_.AppendLine("plugins.log", "Plugin Log",
+                              "Detected plugin asset changes: " + PluginRuntimeReloadSummary());
   return true;
 }
 
