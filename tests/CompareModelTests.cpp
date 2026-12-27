@@ -1178,6 +1178,38 @@ void TestARebuildOverTheSameLeftLexesPastItsCheckpointsAsAFreshBuildDoes() {
   }
 }
 
+void TestARightEditThatClosesABacktickStringDropsTheCheckpointsItReaches() {
+  std::vector<std::string> lines;
+  for (int i = 0; i < 3000; ++i) {
+    lines.push_back(i == 1000 ? "x = `open" : "word " + std::to_string(i) + " value");
+  }
+  const auto joined = [&lines](std::size_t edited, std::string_view replacement) {
+    std::string text;
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+      text += i == edited ? std::string(replacement) : lines[i];
+      text += '\n';
+    }
+    return text;
+  };
+  const std::string left = joined(lines.size(), "");
+  const compare::CompareTextBuffer left_buffer = compare::MakeCompareText(left);
+  const CompareBuildOptions options;
+  CompareModel recycled;
+  BuildCompareModelInto(recycled, left_buffer, compare::MakeCompareText(joined(2500, "word 2500 edited")), options);
+  Expect(recycled.hunks.size() == 1 && !recycled.hunks[0].enters_inside_literal,
+         "a backtick nothing closes opens no string");
+  const std::string closed = joined(2500, "done` tail");
+  BuildCompareModelInto(recycled, left_buffer, compare::MakeCompareText(closed), options);
+  const CompareModel fresh = BuildCompareModel(left, closed, options);
+  Expect(fresh.hunks.size() == 1 && fresh.hunks[0].enters_inside_literal,
+         "a fresh build finds the hunk inside the string the edit closed");
+  Expect(recycled.hunks.size() == 1 && recycled.hunks[0].enters_inside_literal,
+         "a rebuild keeps no checkpoint from before the edit closed the string");
+  BuildCompareModelInto(recycled, left_buffer, compare::MakeCompareText(joined(2500, "word 2500 again")), options);
+  Expect(recycled.hunks.size() == 1 && !recycled.hunks[0].enters_inside_literal,
+         "nor one from inside the string once an edit takes its close away");
+}
+
 void TestRebuildsThroughEditsOnTheRightRefineAsFreshBuildsDo() {
   auto syntax = std::make_shared<compare::DiffSyntax>();
   syntax->block_comments = {{"/*", "*/"}};
@@ -1521,6 +1553,8 @@ void RegisterCompareModelTests(std::vector<TestCase>& tests) {
           TestCompareLineDiffOpsMatchWeightedLcsOracle);
   AddTest(tests, "CompareModel/BuildCompareModelIntoMatchesAFreshBuild",
           TestBuildCompareModelIntoMatchesAFreshBuild);
+  AddTest(tests, "CompareModel/ARightEditThatClosesABacktickStringDropsTheCheckpointsItReaches",
+          TestARightEditThatClosesABacktickStringDropsTheCheckpointsItReaches);
   AddTest(tests, "CompareModel/ARebuildOverTheSameLeftLexesPastItsCheckpointsAsAFreshBuildDoes",
           TestARebuildOverTheSameLeftLexesPastItsCheckpointsAsAFreshBuildDoes);
   AddTest(tests, "CompareModel/RebuildsThroughEditsOnTheRightRefineAsFreshBuildsDo",

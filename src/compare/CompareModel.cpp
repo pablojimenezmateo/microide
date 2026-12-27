@@ -784,12 +784,39 @@ std::optional<DiffLexState> RebasedLexState(const DiffLexState& state, const std
   return std::nullopt;
 }
 
+bool MayOpenOrCloseABacktickString(std::string_view text) {
+  return text.find_first_of("`\\") != std::string_view::npos;
+}
+
+std::size_t EndOfBytesNoBacktickStringLooksPast(std::string_view before, std::string_view after, std::size_t prefix,
+                                                std::size_t suffix) {
+  const bool escape_reaches_the_edit = prefix > 0 && before[prefix - 1] == '\\';
+  if (!escape_reaches_the_edit &&
+      !MayOpenOrCloseABacktickString(before.substr(prefix, before.size() - suffix - prefix)) &&
+      !MayOpenOrCloseABacktickString(after.substr(prefix, after.size() - suffix - prefix))) {
+    return prefix;
+  }
+  std::size_t settled = prefix;
+  for (std::size_t backtick = before.rfind('`', prefix == 0 ? 0 : prefix - 1);
+       backtick != std::string_view::npos && backtick < prefix;
+       backtick = backtick == 0 ? std::string_view::npos : before.rfind('`', backtick - 1)) {
+    settled = backtick;
+    if (backtick == 0 || before[backtick - 1] != '\\') {
+      break;
+    }
+  }
+  return settled;
+}
+
 void CarryRightCheckpointsAcrossAnEdit(detail::CompareBuildScratch& scratch, const std::string& after) {
   const std::string& before = *scratch.right_lex.source;
   const std::vector<std::string_view>& before_lines = scratch.right_lines;
   const std::size_t prefix = util::CommonPrefixBytes(before, after);
   const std::size_t suffix =
       util::CommonSuffixBytes(std::string_view(before).substr(prefix), std::string_view(after).substr(prefix));
+  const bool looks_ahead = scratch.right_lex.syntax->string_quotes.find('`') != std::string::npos;
+  const std::size_t settled =
+      looks_ahead ? EndOfBytesNoBacktickStringLooksPast(before, after, prefix, suffix) : prefix;
   std::vector<detail::LexCheckpoint> kept;
   scratch.right_tail_offsets.clear();
   for (const detail::LexCheckpoint& checkpoint : scratch.right_lex.at_strides) {
@@ -801,7 +828,7 @@ void CarryRightCheckpointsAcrossAnEdit(detail::CompareBuildScratch& scratch, con
     if (!state.has_value()) {
       continue;
     }
-    if (start <= prefix) {
+    if (start <= settled) {
       kept.push_back(detail::LexCheckpoint{.line = checkpoint.line, .state = *state});
     } else if (start > before.size() - suffix) {
       scratch.right_tail_offsets.push_back(
