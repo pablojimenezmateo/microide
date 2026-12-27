@@ -2302,6 +2302,32 @@ void TestMirrorASettlementForTheHostWaitsUntilAVersionIsKept() {
          "once a version is kept the host's text is taken and nothing is left to tell");
 }
 
+void TestMirrorASettlementDoesNotReplaceAFileTheHostMadeAgain() {
+  MirrorSession session;
+  WriteFile(session.host / "plan.md", "base\n");
+  std::atomic<int> settled{0};
+  remote::MirrorSyncEngine::Options options;
+  options.policy.settle_conflict = [&](const remote::ConflictSides& sides) {
+    if (settled.fetch_add(1) == 0) {
+      Expect(!sides.host.has_value(), "the first look finds the note gone on the host");
+      WriteFile(session.host / "plan.md", "made again on the host\n");
+      return remote::Settlement{.kind = remote::Settlement::Kind::KeepLocal, .merged = {}};
+    }
+    return remote::Settlement{};
+  };
+  session.Connect(options);
+  session.Sync();
+  WriteFile(session.Tree("plan.md"), "written here\n");
+  std::filesystem::remove(session.host / "plan.md");
+  session.Sync();
+  session.engine->Flush();
+  Expect(ReadFile(session.host / "plan.md") == "made again on the host\n",
+         "keeping the text here writes no file over the one the host made since: " + ReadFile(session.host / "plan.md"));
+  Expect(ReadFile(session.Tree("plan.md")) == "written here\n" && settled.load() >= 2 &&
+             session.engine->Conflicts() == std::vector<std::string>{"plan.md"},
+         "and the conflict is settled again with both texts");
+}
+
 void TestMirrorTakeRemoteFollowsAFileTheHostMovedAway() {
   MirrorSession session;
   WriteFile(session.host / "changes/x/design.md", "base\n");
@@ -3679,6 +3705,8 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
           TestMirrorKeepLocalRestoresAFileTheHostMovedAway);
   AddTest(tests, "MirrorSyncEngine/ASettlementForTheHostWaitsUntilAVersionIsKept",
           TestMirrorASettlementForTheHostWaitsUntilAVersionIsKept);
+  AddTest(tests, "MirrorSyncEngine/ASettlementDoesNotReplaceAFileTheHostMadeAgain",
+          TestMirrorASettlementDoesNotReplaceAFileTheHostMadeAgain);
   AddTest(tests, "MirrorSyncEngine/TakeRemoteFollowsAFileTheHostMovedAway",
           TestMirrorTakeRemoteFollowsAFileTheHostMovedAway);
   AddTest(tests, "MirrorSyncEngine/ASaveIntoADirectoryTheHostMovedAwayIsAConflict",

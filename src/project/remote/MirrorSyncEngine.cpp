@@ -442,7 +442,7 @@ void MirrorSyncEngine::ResolveConflict(std::string path, Resolution resolution,
     return;
   }
   queue_.PostFront([this, path = std::move(path), resolution, expect_host]() {
-    settler_.Resolve(path, resolution, expect_host);
+    settler_.Resolve(path, resolution, expect_host ? std::optional(Precondition::Of(*expect_host)) : std::nullopt);
     ListPending();
     Save();
     Changed();

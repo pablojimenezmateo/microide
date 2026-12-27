@@ -65,7 +65,7 @@ class MirrorConflictSettler {
   enum class Replaced { KeepsAVersion, IsKeptAsACopy };
 
   void Settle(const std::string& path);
-  void Resolve(const std::string& path, Resolution resolution, const std::optional<util::ContentHash>& expect_host,
+  void Resolve(const std::string& path, Resolution resolution, const std::optional<Precondition>& expect_host,
                const Precondition& expect_local = Precondition::Anything(),
                Replaced replaced = Replaced::KeepsAVersion);
   [[nodiscard]] std::optional<MergeSides> FetchMergeSides(const std::string& path, std::string* error);

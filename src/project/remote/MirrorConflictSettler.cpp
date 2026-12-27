@@ -74,6 +74,7 @@ void MirrorConflictSettler::Settle(const std::string& path) {
     }
     const Precondition local_as_read =
         sides.local.has_value() ? Precondition::Of(util::HashContent(*sides.local)) : Precondition::NotThere();
+    const Precondition host_as_read = object.hash.has_value() ? Precondition::Of(*object.hash) : Precondition::NotThere();
     const Settlement settlement = policy_.settle_conflict(sides);
     switch (settlement.kind) {
       case Kind::Park:
@@ -82,7 +83,7 @@ void MirrorConflictSettler::Settle(const std::string& path) {
         Resolve(path, Resolution::TakeRemote, std::nullopt, local_as_read);
         break;
       case Kind::KeepLocal:
-        Resolve(path, Resolution::KeepLocal, object.hash);
+        Resolve(path, Resolution::KeepLocal, host_as_read);
         break;
       case Kind::Merged:
         if (!sides.local.has_value()) {
@@ -90,7 +91,7 @@ void MirrorConflictSettler::Settle(const std::string& path) {
         }
         if (engine_.keep_replaced(path, local_as_read)) {
           if (WriteMerged(path, util::HashContent(*sides.local), settlement.merged)) {
-            Resolve(path, Resolution::KeepLocal, object.hash);
+            Resolve(path, Resolution::KeepLocal, host_as_read);
             break;
           }
           return;
@@ -196,7 +197,7 @@ std::optional<MergeSides> MirrorConflictSettler::FetchMergeSides(const std::stri
 }
 
 void MirrorConflictSettler::Resolve(const std::string& path, Resolution resolution,
-                                    const std::optional<util::ContentHash>& expect_host,
+                                    const std::optional<Precondition>& expect_host,
                                     const Precondition& expect_local, Replaced replaced) {
   using Status = RemoteWorkspace::WriteResult::Status;
   std::lock_guard path_lock(store_.PathLock(path));
@@ -224,14 +225,14 @@ void MirrorConflictSettler::Resolve(const std::string& path, Resolution resoluti
       const std::optional<std::uint32_t> mode =
           entry.has_remote && entry.remote.mode != 0 ? std::optional(entry.remote.mode) : std::nullopt;
       result = workspace_.WriteFileSync(path, content,
-                                        expect_host.has_value() ? Precondition::Of(*expect_host)
+                                        expect_host.has_value() ? *expect_host
                                         : replacing             ? Precondition::Replacing()
                                                                 : Precondition::Anything(),
                                         mode);
     } else {
       result = workspace_.ApplyTreeOpSync(
           RemoteWorkspace::TreeOp::Delete, path, {},
-          expect_host.has_value() ? Precondition::Of(*expect_host) : Precondition::Anything());
+          expect_host.value_or(Precondition::Anything()));
     }
     TraceMirror(local_exists ? "keep-local" : "keep-local-delete", path, &entry, WriteOutcome(result));
     if (result.status != Status::Ok) {
