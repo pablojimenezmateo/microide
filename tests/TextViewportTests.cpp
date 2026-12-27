@@ -7124,6 +7124,37 @@ void TestTextViewportAPathChangeRehighlightsInTheNewLanguage() {
          "a buffer whose path changed is highlighted in its new language");
 }
 
+void TestTextViewportAHeadLineEditThatChangesTheLanguageRehighlights() {
+  ScopedRuntimeSyntaxRegistryReset syntax_reset;
+  microide::editor::runtime_syntax::ReloadDefinitions({});
+
+  TextViewport viewport;
+  viewport.LoadContent("int a;\nint b;\n", "/tmp/hl-sig.h");
+  const std::string language_before = viewport.language_id();
+  (void)viewport.HighlightedLineTokens(0);
+  viewport.MoveCursorTo(1, 0);
+  viewport.InsertText("class ");
+  Expect(viewport.lines().LineView(1) == "class int b;", "the edit lands on the second line");
+
+  TextViewport fresh;
+  fresh.LoadContent("int a;\nclass int b;\n", "/tmp/hl-sig.h");
+  Expect(viewport.language_id() == fresh.language_id(),
+         "the edited buffer is \"" + viewport.language_id() + "\" and a fresh one is \"" +
+             fresh.language_id() + "\"");
+  Expect(fresh.language_id() != language_before,
+         "the edit changes the detected language from \"" + language_before + "\", fresh is \"" +
+             fresh.language_id() + "\"");
+  const std::vector<SyntaxTokenKind> expected = fresh.HighlightedLineTokens(1);
+  TextViewport before_language;
+  before_language.LoadContent("int a;\nclass int b;\n", "/tmp/hl-sig.h");
+  before_language.SetLanguageOverride(language_before);
+  Expect(before_language.HighlightedLineTokens(1) != expected,
+         "the line is coloured differently in \"" + language_before + "\" and \"" + fresh.language_id() +
+             "\"");
+  Expect(viewport.HighlightedLineTokens(1) == expected,
+         "an edit to a head line that changes the language rehighlights in the new language");
+}
+
 void RegisterTextViewportTests(std::vector<TestCase>& tests) {
   AddTest(tests, "TextViewport/SerializingADocumentJoinsItsLinesWithItsLineEnding",
           TestSerializingADocumentJoinsItsLinesWithItsLineEnding);
@@ -7613,6 +7644,8 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverEveryEditKind",
           TestTextViewportOccurrenceSeedOfALaggingPaneStaysInTheDocument);
   AddTest(tests, "TextViewport/APathChangeRehighlightsInTheNewLanguage",
           TestTextViewportAPathChangeRehighlightsInTheNewLanguage);
+  AddTest(tests, "TextViewport/AHeadLineEditThatChangesTheLanguageRehighlights",
+          TestTextViewportAHeadLineEditThatChangesTheLanguageRehighlights);
 }
 
 }
