@@ -1953,9 +1953,9 @@ void TestWorkspaceShellRandomTabAndGroupOperationsKeepInvariants() {
         const std::size_t from_tabs = WorkspaceShellTestAccess::GroupTabCount(shell, from);
         const std::size_t to = pick(groups);
         if (from_tabs > 0) {
+          const std::size_t tab = pick(from_tabs);
           WorkspaceShellTestAccess::MoveTabToGroup(
-              shell, from, pick(from_tabs), to,
-              pick(WorkspaceShellTestAccess::GroupTabCount(shell, to) + 1));
+              shell, from, tab, to, pick(WorkspaceShellTestAccess::GroupTabCount(shell, to) + 1));
         }
         context += " move tab";
         break;
@@ -1964,10 +1964,11 @@ void TestWorkspaceShellRandomTabAndGroupOperationsKeepInvariants() {
         const std::size_t from = pick(groups);
         const std::size_t from_tabs = WorkspaceShellTestAccess::GroupTabCount(shell, from);
         if (from_tabs > 0) {
-          WorkspaceShellTestAccess::MoveTabToNewGroup(
-              shell, from, pick(from_tabs), pick(groups),
-              pick(2) == 0 ? EditorSplitOrientation::Vertical : EditorSplitOrientation::Horizontal,
-              pick(2) == 0);
+          const std::size_t tab = pick(from_tabs);
+          const std::size_t beside = pick(groups);
+          const auto orientation =
+              pick(2) == 0 ? EditorSplitOrientation::Vertical : EditorSplitOrientation::Horizontal;
+          WorkspaceShellTestAccess::MoveTabToNewGroup(shell, from, tab, beside, orientation, pick(2) == 0);
         }
         context += " move tab to new group";
         break;

@@ -72,36 +72,6 @@ std::string QuoteGitHeaderPath(std::string_view prefix, std::string_view path) {
 
 constexpr std::string_view kNoNewlineMarker = "\\ No newline at end of file\n";
 
-std::size_t ExpandRangeStart(const compare::CompareModel& model,
-                             std::size_t start_row,
-                             std::size_t context_lines) {
-  std::size_t context_remaining = context_lines;
-  while (start_row > 0 && context_remaining > 0) {
-    const CompareRow& row = model.rows[start_row - 1];
-    if (row.kind != CompareRowKind::Unchanged) {
-      break;
-    }
-    --start_row;
-    --context_remaining;
-  }
-  return start_row;
-}
-
-std::size_t ExpandRangeEnd(const compare::CompareModel& model,
-                           std::size_t end_row,
-                           std::size_t context_lines) {
-  std::size_t context_remaining = context_lines;
-  while (end_row + 1 < model.rows.size() && context_remaining > 0) {
-    const CompareRow& row = model.rows[end_row + 1];
-    if (row.kind != CompareRowKind::Unchanged) {
-      break;
-    }
-    ++end_row;
-    --context_remaining;
-  }
-  return end_row;
-}
-
 constexpr std::string_view kLoneCarriageReturn = "\r";
 
 struct SourceLine {
@@ -146,6 +116,49 @@ bool GitLineIsOpenBefore(const compare::CompareModel& model, std::size_t row, bo
     }
   }
   return false;
+}
+
+bool AGitLineIsOpenBefore(const compare::CompareModel& model, std::size_t row) {
+  return GitLineIsOpenBefore(model, row, false) || GitLineIsOpenBefore(model, row, true);
+}
+
+struct ContextEdge {
+  std::size_t row = 0;
+  std::size_t whole_git_lines = 0;
+};
+
+ContextEdge ContextBefore(const compare::CompareModel& model, std::size_t start_row, std::size_t limit) {
+  ContextEdge edge{.row = start_row};
+  while (edge.row > 0 && model.rows[edge.row - 1].kind == CompareRowKind::Unchanged) {
+    if (!AGitLineIsOpenBefore(model, edge.row)) {
+      if (edge.whole_git_lines == limit) {
+        return edge;
+      }
+      ++edge.whole_git_lines;
+    }
+    --edge.row;
+  }
+  if (edge.whole_git_lines > 0 && AGitLineIsOpenBefore(model, edge.row)) {
+    --edge.whole_git_lines;
+  }
+  return edge;
+}
+
+ContextEdge ContextAfter(const compare::CompareModel& model, std::size_t end_row, std::size_t limit) {
+  ContextEdge edge{.row = end_row};
+  while (edge.row + 1 < model.rows.size() && model.rows[edge.row + 1].kind == CompareRowKind::Unchanged) {
+    if (!AGitLineIsOpenBefore(model, edge.row + 1)) {
+      if (edge.whole_git_lines == limit) {
+        return edge;
+      }
+      ++edge.whole_git_lines;
+    }
+    ++edge.row;
+  }
+  if (edge.whole_git_lines > 0 && edge.row + 1 < model.rows.size() && AGitLineIsOpenBefore(model, edge.row + 1)) {
+    --edge.whole_git_lines;
+  }
+  return edge;
 }
 
 std::size_t SideOffsetAtRow(const compare::CompareModel& model, std::size_t row, bool right_side) {
@@ -225,10 +238,9 @@ std::optional<std::string> BuildUnifiedPatch(const compare::CompareModel& model,
     return std::nullopt;
   }
   end_row = std::min(end_row, model.rows.size() - 1);
-  start_row = ExpandRangeStart(model, start_row, context.before);
-  end_row = ExpandRangeEnd(model, end_row, context.after);
-  while (start_row > 0 &&
-         (GitLineIsOpenBefore(model, start_row, false) || GitLineIsOpenBefore(model, start_row, true))) {
+  start_row = ContextBefore(model, start_row, context.before).row;
+  end_row = ContextAfter(model, end_row, context.after).row;
+  while (start_row > 0 && AGitLineIsOpenBefore(model, start_row)) {
     --start_row;
   }
 
@@ -344,24 +356,12 @@ PatchContext ContextOnBothSides(const PatchGenerationOptions& options) {
   return PatchContext{.before = options.context_lines, .after = options.context_lines};
 }
 
-bool AGitLineStartsAmong(const compare::CompareModel& model, std::size_t first_row, std::size_t end_row) {
-  for (std::size_t row = first_row; row < end_row; ++row) {
-    if (!GitLineIsOpenBefore(model, row, false) && !GitLineIsOpenBefore(model, row, true)) {
-      return true;
-    }
-  }
-  return false;
-}
-
 PatchContext ContextShortOfOtherChanges(const compare::CompareModel& model,
                                         const ChangedRows& changed,
                                         std::size_t limit) {
-  const std::size_t first_before = ExpandRangeStart(model, changed.first, limit);
-  const std::size_t last_after = ExpandRangeEnd(model, changed.last, limit);
-  const bool a_whole_line_before = AGitLineStartsAmong(model, first_before + 1, changed.first + 1);
-  const bool a_whole_line_after = AGitLineStartsAmong(model, changed.last + 1, last_after + 1);
-  return PatchContext{.before = a_whole_line_before ? changed.first - first_before : limit,
-                      .after = a_whole_line_after ? last_after - changed.last : limit};
+  const std::size_t before = ContextBefore(model, changed.first, limit).whole_git_lines;
+  const std::size_t after = ContextAfter(model, changed.last, limit).whole_git_lines;
+  return PatchContext{.before = before > 0 ? before : limit, .after = after > 0 ? after : limit};
 }
 
 std::optional<std::string> PatchOfEveryChange(const compare::CompareModel& model,

@@ -86,10 +86,12 @@ std::vector<PersistedValue> GeneratePersistedValues(std::uint64_t& seed, std::si
   for (std::size_t i = 0; i < count; ++i) {
     PersistedValue value;
     value.kind = static_cast<PersistedValue::Kind>(next() % 10);
-    value.integer = (static_cast<std::uint64_t>(next()) << 31) ^ next();
+    const std::uint64_t high_bits = static_cast<std::uint64_t>(next()) << 31;
+    value.integer = high_bits ^ next();
     value.real = kFloats[next() % (sizeof(kFloats) / sizeof(kFloats[0]))];
     value.boolean = (next() % 2) == 0;
-    value.text = GeneratePersistedString(next(), next());
+    const auto text_seed = next();
+    value.text = GeneratePersistedString(text_seed, next());
     values.push_back(std::move(value));
   }
   return values;
