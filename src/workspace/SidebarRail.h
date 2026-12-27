@@ -48,8 +48,6 @@ struct SidebarRailLayout {
 inline constexpr std::string_view kRailOverflowLabel = "More Views";
 inline constexpr std::string_view kRailSettingsLabel = "Settings";
 
-std::span<const SidebarMode> RailPlaceModes();
-
 SidebarRailLayout ComputeSidebarRail(const SDL_FRect& rail,
                                      std::span<const SidebarViewInfo> ordered_views,
                                      std::string_view active_view_id, bool dock_item);

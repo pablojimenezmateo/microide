@@ -20,10 +20,6 @@ constexpr float kDividerBand = 2.0f * ui::kGapS + 1.0f;
 
 }
 
-std::span<const SidebarMode> RailPlaceModes() {
-  return kRailPlaceModes;
-}
-
 SidebarRailLayout ComputeSidebarRail(const SDL_FRect& rail,
                                      std::span<const SidebarViewInfo> ordered_views,
                                      std::string_view active_view_id, bool dock_item) {
