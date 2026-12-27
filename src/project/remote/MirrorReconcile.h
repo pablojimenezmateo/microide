@@ -62,6 +62,23 @@ struct HostRename {
 [[nodiscard]] std::vector<HostRename> HostRenamesAmong(const MirrorStore& store, const std::vector<ManifestRow>& rows,
                                                        const RemovedByBase& gone);
 
+struct Unlisted {
+  std::string path;
+  HostHeld host_held = HostHeld::AsListed;
+
+  bool operator==(const Unlisted&) const = default;
+};
+struct ListingDiff {
+  std::vector<std::string> acknowledged;
+  std::vector<Unlisted> unlisted;
+};
+[[nodiscard]] ListingDiff AgainstListing(const MirrorStore& store, const std::vector<ManifestRow>& rows,
+                                         std::uint64_t manifest_id);
+[[nodiscard]] std::vector<Unlisted> UnlistedByDelta(const MirrorStore& store, const std::vector<std::string>& deleted,
+                                                    std::uint64_t manifest_id);
+
+[[nodiscard]] Reconciled ReconcileUnreadableRow(const ReconcileInputs& inputs, const std::string& path,
+                                                const MirrorStore::Entry* held);
 [[nodiscard]] Reconciled ReconcileListedRow(const ReconcileInputs& inputs, ManifestRow row,
                                             const MirrorStore::Entry* held, bool readable_again,
                                             std::uint64_t manifest_id, MirrorPlan& plan);

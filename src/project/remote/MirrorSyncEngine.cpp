@@ -1103,7 +1103,7 @@ void MirrorSyncEngine::ReconcileRow(ManifestRow row, Plan& plan, std::uint64_t m
   }
   if (row.kind == ManifestEntryKind::Unreadable) {
     NoteHostUnreadable(row.path);
-    HoldAnEditHereWhileTheHostCannotRead(row.path);
+    WriteReconciled(row.path, ReconcileUnreadableRow(InputsOfReconcile(), row.path, store_.Find(row.path)));
     return;
   }
   trash_failures_.Forget(row.path);
@@ -1209,25 +1209,8 @@ void MirrorSyncEngine::SyncNow(std::optional<UntrackedFiles> swept) {
     host_unreadable_.StartListing();
     PublishEditsHeldUntilTheHostReadsLocked();
   }
-  std::vector<std::string> acknowledged;
-  std::set<std::string, std::less<>> pushed_before_this_manifest;
-  std::vector<std::string> unlisted;
-  auto listed = manifest->rows.cbegin();
-  for (const auto& [path, entry] : store_.entries()) {
-    if (entry.pushed_manifest != 0) {
-      acknowledged.push_back(path);
-      if (manifest->id > entry.pushed_manifest) {
-        pushed_before_this_manifest.insert(path);
-      }
-    }
-    while (listed != manifest->rows.cend() && listed->path < path) {
-      ++listed;
-    }
-    if (listed == manifest->rows.cend() || listed->path != path) {
-      unlisted.push_back(path);
-    }
-  }
-  for (const std::string& path : acknowledged) {
+  const ListingDiff diff = AgainstListing(store_, manifest->rows, manifest->id);
+  for (const std::string& path : diff.acknowledged) {
     MirrorStore::Entry entry = EntryAt(path);
     entry.pushed_manifest = 0;
     PutEntry(path, std::move(entry));
@@ -1239,16 +1222,15 @@ void MirrorSyncEngine::SyncNow(std::optional<UntrackedFiles> swept) {
     std::lock_guard lock(mutex_);
     host_unreadable_.EndListing();
   }
-  for (const std::string& path : unlisted) {
-    ReconcileDelete(path, plan,
-                    pushed_before_this_manifest.contains(path) ? HostHeld::ThePushToo : HostHeld::AsListed);
+  for (const Unlisted& gone : diff.unlisted) {
+    ReconcileDelete(gone.path, plan, gone.host_held);
   }
   HoldMassDelete(plan, previously_remote);
   TraceListing({.event = "listing",
                 .manifest = manifest->id,
                 .stored_manifest = store_.manifest_id(),
                 .rows = manifest->rows.size(),
-                .gone = unlisted.size(),
+                .gone = diff.unlisted.size(),
                 .pulls = plan.pulls.size(),
                 .deletes = plan.deletes.size(),
                 .restores = plan.restores.size(),
@@ -1404,11 +1386,8 @@ void MirrorSyncEngine::ApplyWatchDelta(RemoteWorkspace::WatchDelta delta) {
       held_deletes_.Release(row.path);
       ReconcileRow(std::move(row), plan, delta.manifest_id);
     }
-    for (const std::string& path : delta.deleted) {
-      const MirrorStore::Entry* held = store_.Find(path);
-      if (held != nullptr && delta.manifest_id > held->pushed_manifest) {
-        ReconcileDelete(path, plan, held->pushed_manifest != 0 ? HostHeld::ThePushToo : HostHeld::AsListed);
-      }
+    for (const Unlisted& gone : UnlistedByDelta(store_, delta.deleted, delta.manifest_id)) {
+      ReconcileDelete(gone.path, plan, gone.host_held);
     }
     HoldMassDelete(plan, previously_remote);
     TraceListing({.event = "delta",
@@ -1618,20 +1597,6 @@ void MirrorSyncEngine::NoteHostUnreadable(const std::string& path) {
   }
   if (added) {
     NoteUnreadable(path, "the host cannot read it");
-  }
-}
-
-void MirrorSyncEngine::HoldAnEditHereWhileTheHostCannotRead(const std::string& path) {
-  const MirrorStore::Entry* held = store_.Find(path);
-  if (held == nullptr || held->conflict || !held->has_remote || held->remote.kind != ManifestEntryKind::File) {
-    return;
-  }
-  MirrorStore::Entry entry = *held;
-  if (!entry.push_pending && store_.CheckLocal(path, entry) == LocalState::Differs) {
-    entry.push_pending = true;
-  }
-  if (entry != *held) {
-    PutEntry(path, std::move(entry));
   }
 }
 

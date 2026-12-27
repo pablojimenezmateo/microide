@@ -213,7 +213,6 @@ class MirrorSyncEngine {
   void PostHostChange(std::function<void()> apply);
   void NoteUnreadable(const std::string& path, std::string_view reason);
   void NoteHostUnreadable(const std::string& path);
-  void HoldAnEditHereWhileTheHostCannotRead(const std::string& path);
   bool ForgetHostUnreadable(std::string_view path);
   void SaveIfUnsaved();
   void ReconcileRow(ManifestRow row, Plan& plan, std::uint64_t manifest_id);

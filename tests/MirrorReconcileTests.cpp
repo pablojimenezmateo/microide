@@ -280,6 +280,52 @@ void TestAMassDeleteIsHeldUnlessTheRepositoryJustMoved() {
   }
 }
 
+void TestAListingNamesWhatItAnswersAndWhatItNoLongerLists() {
+  using project::remote::HostHeld;
+  using project::remote::Unlisted;
+  Mirror mirror;
+  const auto pushed_at = [&](const std::string& path, std::uint64_t manifest) {
+    MirrorStore::Entry entry = mirror.Agreed(path, path);
+    entry.pushed_manifest = manifest;
+    mirror.store.Put(path, std::move(entry));
+  };
+  pushed_at("a-listed.md", 0);
+  pushed_at("b-gone.md", 0);
+  pushed_at("c-pushed-before.md", 5);
+  pushed_at("d-pushed-at.md", 7);
+  pushed_at("e-pushed-listed.md", 5);
+  const std::vector<ManifestRow> rows = {ManifestRow{.path = "a-listed.md"}, ManifestRow{.path = "e-pushed-listed.md"},
+                                         ManifestRow{.path = "f-new.md"}};
+  const project::remote::ListingDiff diff = project::remote::AgainstListing(mirror.store, rows, 7);
+  Expect(diff.acknowledged == std::vector<std::string>({"c-pushed-before.md", "d-pushed-at.md", "e-pushed-listed.md"}),
+         "a full listing answers every push that waited for one");
+  Expect(diff.unlisted == std::vector<Unlisted>({{"b-gone.md", HostHeld::AsListed},
+                                                 {"c-pushed-before.md", HostHeld::ThePushToo},
+                                                 {"d-pushed-at.md", HostHeld::AsListed}}),
+         "what it does not name is gone; the host held a push only if the listing is newer than it");
+
+  const std::vector<std::string> deleted = {"b-gone.md", "c-pushed-before.md", "d-pushed-at.md", "never-held.md"};
+  Expect(project::remote::UnlistedByDelta(mirror.store, deleted, 7) ==
+             std::vector<Unlisted>({{"b-gone.md", HostHeld::AsListed}, {"c-pushed-before.md", HostHeld::ThePushToo}}),
+         "a delta removes what it names unless the push here is as new as the delta");
+}
+
+void TestAnEditHereWaitsWhileTheHostCannotReadTheFile() {
+  Mirror mirror;
+  const MirrorStore::Entry agreed = mirror.Agreed("a.txt", "one\n");
+  const auto unreadable = [&](const MirrorStore::Entry* held) {
+    return project::remote::ReconcileUnreadableRow(mirror.Inputs(), "a.txt", held);
+  };
+  Expect(!Put(unreadable(nullptr)) && !Put(unreadable(&agreed)), "nothing to hold for a file unknown or unchanged here");
+  WriteFile(mirror.store.tree() / "a.txt", "edited here\n");
+  const Reconciled edited = unreadable(&agreed);
+  Expect(Put(edited) && edited.entry.push_pending && !edited.host_change.has_value() && mirror.plan.pushes.empty(),
+         "an edit here is marked to push and nothing is sent yet");
+  MirrorStore::Entry conflict = agreed;
+  conflict.conflict = true;
+  Expect(!Put(unreadable(&conflict)), "a conflict stays as it is");
+}
+
 }
 
 void RegisterMirrorReconcileTests(std::vector<TestCase>& tests) {
@@ -291,6 +337,10 @@ void RegisterMirrorReconcileTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MirrorReconcile/AFileGoneAndTheSameBytesAddedIsARename", TestAFileGoneAndTheSameBytesAddedIsARename);
   AddTest(tests, "MirrorReconcile/AMassDeleteIsHeldUnlessTheRepositoryJustMoved",
           TestAMassDeleteIsHeldUnlessTheRepositoryJustMoved);
+  AddTest(tests, "MirrorReconcile/AListingNamesWhatItAnswersAndWhatItNoLongerLists",
+          TestAListingNamesWhatItAnswersAndWhatItNoLongerLists);
+  AddTest(tests, "MirrorReconcile/AnEditHereWaitsWhileTheHostCannotReadTheFile",
+          TestAnEditHereWaitsWhileTheHostCannotReadTheFile);
   AddTest(tests, "MirrorReconcile/AFileTheHostNoLongerListsIsDeletedHereUnlessItChanged",
           TestAFileTheHostNoLongerListsIsDeletedHereUnlessItChanged);
 }

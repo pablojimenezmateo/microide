@@ -220,7 +220,7 @@ together with the budget and a socket registered with the cancel, and
 `android_res_cancel` drops the query. Its cost is a second, Android-only resolver
 path that the desktop tests cannot reach.
 
-### TD-2026-12-20-481 — `MirrorSyncEngine.cpp` is 2217 code lines and does three jobs.
+### TD-2026-12-20-481 — `MirrorSyncEngine.cpp` is 2183 code lines and does three jobs.
 
 Notes sync grew the engine from 2131 to 2773 lines. It decides what to do with each
 listed row, executes the pulls, pushes, deletes and tree ops on the host, and owns
@@ -239,19 +239,34 @@ no engine, and `MirrorReconcileTests` test it with a store alone. The engine app
 each result at once (`WriteReconciled`), so it is still the table's one writer and a
 later row of the same pass sees an earlier row's write.
 
-What is left of the cut: the whole pass. `SyncNow` and `ApplyWatchDelta` still walk the
-rows themselves, and `HoldMassDelete`, `OnRepositoryMoved`, `ReconcileMissingPulls` and
-the rename following (`FollowHostRenames` … `RenameOnHostFirst`) are engine members.
-A pass that takes a snapshot of the table and returns every write in the `Plan` needs
-two things first. The rename following moves files in the mirror and writes entries
-that the rows after it read, so the pass needs an overlay of its own writes, or the
-renames must become plan steps that run before the rows are decided. And the held
-deletes, the recently deleted copies and the branch-event clock are engine state the
-mass-delete rule reads and writes; they would move into the unit with an injected
-clock. The engine keeps execution (`Execute`, `PullNow`, `ApplyFetched`, `PushBatch`,
-`DeleteTreeNow`, `DeleteNow`, `TreeOpNow`, `RestoreNow`), the queue and the table's
-one writer (the mutex invariant `CheckMirrorEngineHoldsItsMutexOverNoBlockingWork`
-stays on the engine).
+Done (2026-12-27, second step): the rest of what a pass decides. Which host change is a
+rename is `HostRenamesAmong` over `RemovedFromHost`: the renames are steps the unit
+returns and the engine carries (`CarryToHostRename`: the file move, the table writes)
+before the rows are decided. Steps were chosen over an overlay of the unit's own writes
+because they need no state at all: a carried rename is in the table when the rows read
+it, and an overlay would be a second table to keep equal to the first. What a full
+listing answers and no longer names is `AgainstListing`, what a delta removes is
+`UnlistedByDelta`, and a row the host cannot read is `ReconcileUnreadableRow`. The
+mass-delete rule is `HeldDeletes`: the held paths, when they were held and when the
+repository moved, with the time passed in; it reads `RecentlyDeleted` and the plan.
+
+What is left: the engine still drives the pass. `SyncNow` and `ApplyWatchDelta` call the
+unit row by row and write each result at once (`ReconcileRow`, `ReconcileDelete`,
+`WriteReconciled`), with the bookkeeping between the calls: `removed_on_host_`,
+`host_unreadable_` and `trash_failures_`. One function from a snapshot to every write
+has two honest shapes. It can return a list of writes, which holds a copy of every entry
+of a first listing at once (the remote client is meant to stay lean; measure with
+`remote.py` before choosing it). Or it can take a sink the engine supplies, which is the
+loop of today moved, with the three records passed in as predicates and their updates
+returned per row. Neither changes the order of writes the fault matrix pins, because a
+row reads only its own path. Beyond the pass, the file is still far over the general
+limit because of the second and third job: execution (`Execute`, `PullNow`,
+`ApplyFetched`, `PushBatch`, `DeleteTreeNow`, `DeleteNow`, `TreeOpNow`, `RestoreNow`,
+the rename carrying `CarryToHostRename` … `RenameOnHostFirst`, `ReconcileMissingPulls`)
+and the conflict settling. Those call the host and the queue; the next cut is the push
+side (`PushBatch` and what it decides from a write result) into a unit like
+`MirrorReconcile`. The engine keeps the queue and stays the table's one writer (the
+mutex invariant `CheckMirrorEngineHoldsItsMutexOverNoBlockingWork` stays on the engine).
 
 ### TD-2026-12-23-482 — the exception filters of the breakpoints panel are shared by all adapters.
 

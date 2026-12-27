@@ -70,6 +70,49 @@ Reconciled Put(MirrorStore::Entry entry, std::optional<Reconciled::HostChanged> 
 
 }
 
+ListingDiff AgainstListing(const MirrorStore& store, const std::vector<ManifestRow>& rows, std::uint64_t manifest_id) {
+  ListingDiff diff;
+  auto listed = rows.cbegin();
+  for (const auto& [path, entry] : store.entries()) {
+    if (entry.pushed_manifest != 0) {
+      diff.acknowledged.push_back(path);
+    }
+    while (listed != rows.cend() && listed->path < path) {
+      ++listed;
+    }
+    if (listed == rows.cend() || listed->path != path) {
+      const bool pushed_before = entry.pushed_manifest != 0 && manifest_id > entry.pushed_manifest;
+      diff.unlisted.push_back({.path = path, .host_held = pushed_before ? HostHeld::ThePushToo : HostHeld::AsListed});
+    }
+  }
+  return diff;
+}
+
+std::vector<Unlisted> UnlistedByDelta(const MirrorStore& store, const std::vector<std::string>& deleted,
+                                      std::uint64_t manifest_id) {
+  std::vector<Unlisted> unlisted;
+  for (const std::string& path : deleted) {
+    const MirrorStore::Entry* held = store.Find(path);
+    if (held != nullptr && manifest_id > held->pushed_manifest) {
+      unlisted.push_back(
+          {.path = path, .host_held = held->pushed_manifest != 0 ? HostHeld::ThePushToo : HostHeld::AsListed});
+    }
+  }
+  return unlisted;
+}
+
+Reconciled ReconcileUnreadableRow(const ReconcileInputs& inputs, const std::string& path,
+                                  const MirrorStore::Entry* held) {
+  if (held == nullptr || held->conflict || !held->has_remote || held->remote.kind != ManifestEntryKind::File) {
+    return {};
+  }
+  MirrorStore::Entry entry = *held;
+  if (!entry.push_pending && inputs.store.CheckLocal(path, entry) == LocalState::Differs) {
+    entry.push_pending = true;
+  }
+  return entry != *held ? Put(std::move(entry), std::nullopt) : Reconciled{};
+}
+
 Reconciled ReconcileListedRow(const ReconcileInputs& inputs, ManifestRow row, const MirrorStore::Entry* held,
                               bool readable_again, std::uint64_t manifest_id, MirrorPlan& plan) {
   const bool listed_before = held != nullptr && held->has_remote;
