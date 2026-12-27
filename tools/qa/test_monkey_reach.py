@@ -606,6 +606,11 @@ class ReachSourceTests(unittest.TestCase):
         self.assertIn("content", mk.PROFILES["default"])
         self.assertIn("snippet", mk.PROFILES["plugins"])
 
+    def test_every_file_the_qa_plugins_write_is_known_to_the_oracles(self) -> None:
+        written = {name for source in (Path(mk.__file__).parent / "plugins").glob("*/init.lua")
+                   for name in re.findall(r'files\.write_text\("([^"]+)"', source.read_text())}
+        self.assertEqual(mk.mo.PLUGIN_WRITTEN_FILES, written)
+
 
 if __name__ == "__main__":
     unittest.main()

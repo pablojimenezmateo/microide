@@ -1627,6 +1627,12 @@ class Kill9VerdictTests(unittest.TestCase):
         self.assertEqual(found, ["x.txt changed on disk across a kill -9 and relaunch, and nothing saved it"])
         self.assertEqual(self.kill([doc], [doc]), [], "an untouched file is fine")
 
+    def test_a_file_a_qa_plugin_writes_as_the_app_starts_is_not_the_apps_change(self):
+        # Soak 4c7360b2d930: qa-api counts from zero again after the relaunch.
+        path, held = self.file("qa-api-seen.txt", "cursor=30 ping=1\n")
+        doc = {"path": path, "dirty": False, "sha256": held, "bytes": 17, "project": "/p/b"}
+        self.assertEqual(self.kill([doc], [doc], between=lambda: Path(path).write_text("cursor=1\n")), [])
+
     def test_a_kill_at_a_named_point_says_where(self):
         doc = {"path": "/p/b/y.txt", "dirty": True, "sha256": "bb", "bytes": 3, "project": "/p/b"}
         edited = {**doc, "sha256": "edited"}
@@ -4823,6 +4829,10 @@ class UndoChurnWindowTests(unittest.TestCase):
                         "a row with no time counts")
         self.assertFalse(self.oracle([{"churn": "b.txt", "t": started}])._churned_during_check("/w/a.txt", started))
         self.assertFalse(self.oracle([{"churn": "a.txt", "t": started}])._churned_during_check(None, started))
+
+    def test_a_file_a_qa_plugin_writes_itself_counts_at_any_time(self):
+        for name in monkey_oracles.PLUGIN_WRITTEN_FILES:
+            self.assertTrue(self.oracle([])._churned_during_check(f"/w/{name}", 100.0), name)
 
     def test_an_external_step_on_the_file_or_a_git_step_counts_like_the_churn(self):
         started = 100.0

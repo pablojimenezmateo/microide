@@ -863,10 +863,19 @@ class DataOracle:
         return answer[0] if isinstance(answer, tuple) else None
 
     def _churned(self, path: str) -> bool:
-        """The file churn (or an external git step) rewrote it during the kill."""
+        """The file churn, an external git step or a QA plugin rewrote it during the kill."""
+        if Path(path).name in PLUGIN_WRITTEN_FILES:
+            return True
         relative = _project_relative(self.app, path)
         recent = self.app.actions[-20:]
         return any(row.get("churn") == relative or "external" in row for row in recent)
+
+
+# What the QA plugins write into the project themselves (`ctx.files.write_text` in
+# tools/qa/plugins): qa-api at every callback the host makes, from zero again after
+# a relaunch, so an open clean tab of its count changes across every kill (soak
+# 4c7360b2d930).
+PLUGIN_WRITTEN_FILES = frozenset({"qa-api-seen.txt", "qa-api-process.txt", "qa-broken-errors.txt"})
 
 
 def _project_relative(app: q.App, path: str) -> str:
@@ -1134,6 +1143,8 @@ class UndoAlgebra:
         the check could have seen is already in the list."""
         if not path:
             return False
+        if Path(path).name in PLUGIN_WRITTEN_FILES:
+            return True
         relative = _project_relative(self.app, path)
         since = started - CHURN_RELOAD_GRACE_S
         return any(self._wrote_from_outside(row, relative) and row.get("t", since) >= since
