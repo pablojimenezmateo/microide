@@ -920,10 +920,6 @@
   static int PendingSaveFormatterCount(const WorkspaceShell& shell) {
     return shell.save_formatter_service_.PendingCount();
   }
-  static const std::vector<plugin::PluginHost::ContributedAuthProvider>& ContributedAuthProviders(
-      const WorkspaceShell& shell) {
-    return shell.plugin_runtime_.Host().ContributedAuthProviders();
-  }
   static void ClearPluginMessages(WorkspaceShell& shell) {
     shell.plugin_runtime_.Host().ClearMessages();
   }

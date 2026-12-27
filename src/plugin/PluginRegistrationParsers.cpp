@@ -124,55 +124,6 @@ bool ParseTestProviderRegistration(lua_State* state,
   return true;
 }
 
-bool ParseTaskRegistration(lua_State* state,
-                           const std::string& plugin_id,
-                           TaskRegistration* out,
-                           std::string* error_message) {
-  if (out == nullptr) {
-    return util::Fail(error_message, "task registration output is required");
-  }
-  const int table_index = 1;
-  auto id_opt = ReadStringField(state, table_index, "id");
-  auto label_opt = ReadStringField(state, table_index, "label");
-  if (!id_opt || !label_opt) {
-    return util::Fail(error_message, "task requires id and label");
-  }
-  auto command_opt = ReadStringArrayField(state, table_index, "command");
-  if (!command_opt) {
-    return util::Fail(error_message, "task command must be a string array");
-  }
-  if (command_opt->empty()) {
-    return util::Fail(error_message, "task command cannot be empty");
-  }
-
-  std::string group;
-  if (auto group_opt = ReadStringField(state, table_index, "group")) {
-    group = std::move(*group_opt);
-  }
-  std::string cwd;
-  if (auto cwd_opt = ReadStringField(state, table_index, "cwd")) {
-    cwd = std::move(*cwd_opt);
-  }
-  bool run_in_shell = false;
-  lua_interop::GetFieldProtected(state, table_index, "run_in_shell");
-  if (lua_isboolean(state, -1)) {
-    run_in_shell = lua_toboolean(state, -1) != 0;
-  }
-  lua_pop(state, 1);
-
-  out->contributed = PluginHost::ContributedTask{
-      .id = plugin_id + "." + *id_opt,
-      .label = std::move(*label_opt),
-      .group = std::move(group),
-      .command = std::move(*command_opt),
-      .cwd = std::move(cwd),
-      .run_in_shell = run_in_shell,
-      .plugin_id = plugin_id,
-  };
-  util::ClearError(error_message);
-  return true;
-}
-
 bool ParseMenuEntryRegistration(lua_State* state,
                                 const std::string& plugin_id,
                                 MenuEntryRegistration* out,

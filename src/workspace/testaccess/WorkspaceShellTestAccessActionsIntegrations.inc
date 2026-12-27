@@ -117,14 +117,6 @@
       const std::filesystem::path& path) {
     return shell.context_.current_project_state.diagnostics_store.FindByPath(path);
   }
-  static const std::vector<microide::workspace::ScmProviderSpec>& ScmProviders(
-      const WorkspaceShell& shell) {
-    return shell.scm_registry_.Specs();
-  }
-  static const std::vector<microide::workspace::AnnotationProviderSpec>& AnnotationProviders(
-      const WorkspaceShell& shell) {
-    return shell.annotation_registry_.Specs();
-  }
   static bool PublishDiagnostics(WorkspaceShell& shell,
                                  std::string_view owner,
                                  const std::filesystem::path& path,

@@ -57,11 +57,7 @@ Plugins may contribute capabilities such as:
   (`ctx.files.exists`, `ctx.workspace.project_root()`): that is the editor's side,
   not the host's, and a remote project's server runs on the host. Never fall back
   to fetching a server (`npx --yes ...`): say what to install.
-- tasks
-- tools
 - test providers
-- SCM providers
-- annotation providers
 - syntax data and related assets that the host knows how to load
 - **Editor language contract data** via Lua tables merged by
   `WorkspaceLanguageContract` (pairs, comment markers, indent hints, snippet

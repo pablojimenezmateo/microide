@@ -870,54 +870,6 @@ void TestWorkspaceShellSavePipelineOverlappingSavesCoalesceCorrectly() {
          "overlapping saves should preserve formatted persisted text");
 }
 
-void TestWorkspaceShellPhase4RegistriesReloadWithPlugins() {
-#if !MICROIDE_HAS_LUA_PLUGINS
-  return;
-#endif
-  TemporaryDirectory temp_dir;
-  const std::filesystem::path config_home = temp_dir.path() / "config";
-  const std::filesystem::path plugins_root = config_home / "microide" / "plugins";
-  const std::filesystem::path project_root = temp_dir.path() / "project";
-  WriteFile(project_root / "README.md", "phase4 registries\n");
-
-  WritePluginInit(
-      plugins_root, "phase4-registries",
-      R"(local ide = require("microide")
-return ide.plugin({
-  id = "phase4-registries",
-  setup = function(ctx)
-    ctx.scm.add("sample", "Sample SCM")
-    ctx.annotations.add({
-      id = "blame",
-      label = "Plugin Blame",
-      type = "blame",
-      language_id = "markdown"
-    })
-    ctx.auth.add("github", "GitHub")
-  end
-})
-)");
-
-  ScopedPluginConfigHomeEnv scoped_plugin_config_home(config_home);
-
-  WorkspaceShell shell;
-  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, project_root, false, false),
-         "phase4 registry fixture should open the project");
-  Expect(WorkspaceShellTestAccess::ScmProviders(shell).size() == 1 &&
-             WorkspaceShellTestAccess::ScmProviders(shell).front().id ==
-                 "phase4-registries.sample",
-         "opening a project should rebuild the shell SCM registry from plugin contributions");
-  Expect(WorkspaceShellTestAccess::AnnotationProviders(shell).size() == 1 &&
-             WorkspaceShellTestAccess::AnnotationProviders(shell).front().language_id ==
-                 "markdown",
-         "opening a project should rebuild the annotation registry from plugin contributions");
-  const auto& auth_providers = WorkspaceShellTestAccess::ContributedAuthProviders(shell);
-  Expect(auth_providers.size() == 1 && auth_providers.front().id == "phase4-registries.github" &&
-             auth_providers.front().label == "GitHub" &&
-             auth_providers.front().plugin_id == "phase4-registries",
-         "opening a project should record plugin-contributed auth providers on the host");
-}
-
 void TestWorkspaceShellPluginContributesVirtualDocument() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -8741,8 +8693,6 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellSavePipelineFormatterFailureLeavesBufferUnchanged);
   AddTest(tests, "WorkspaceShell/SavePipelineOverlappingSavesCoalesceCorrectly",
           TestWorkspaceShellSavePipelineOverlappingSavesCoalesceCorrectly);
-  AddTest(tests, "WorkspaceShell/Phase4RegistriesReloadWithPlugins",
-          TestWorkspaceShellPhase4RegistriesReloadWithPlugins);
   AddTest(tests, "WorkspaceShell/PluginContributesVirtualDocument",
           TestWorkspaceShellPluginContributesVirtualDocument);
   AddTest(tests, "WorkspaceShell/VirtualDocumentsOpenAndRefresh",

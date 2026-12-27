@@ -57,51 +57,6 @@ bool RunTests(
     std::vector<PluginHost::TestRunResult>* results,
     std::string* error_message);
 
-bool SnapshotScm(
-    std::string_view provider_id,
-    const std::filesystem::path& current_project_root,
-    const std::vector<runtime_types::ScmProviderRuntime>& scm_provider_runtimes,
-    const std::function<const runtime_types::PluginInstance*(lua_State*)>& find_plugin_by_state,
-    const std::function<std::filesystem::path(const std::filesystem::path&,
-                                              const std::filesystem::path&)>&
-        resolve_runtime_path,
-    PluginHost::ScmSnapshot* snapshot,
-    std::string* error_message);
-
-std::vector<PluginHost::AnnotationLine> QueryAnnotations(
-    std::string_view provider_id,
-    const std::filesystem::path& path,
-    std::string_view language_id,
-    std::size_t visible_start_line,
-    std::size_t visible_end_line,
-    const std::vector<runtime_types::AnnotationProviderRuntime>& annotation_provider_runtimes,
-    const std::function<const runtime_types::PluginInstance*(lua_State*)>& find_plugin_by_state,
-    const std::function<void(lua_State*, const std::filesystem::path&)>& push_buffer_context,
-    std::string* error_message);
-
-bool LoginAuthProvider(
-    std::string_view provider_id,
-    const std::vector<std::string>& scopes,
-    const std::vector<runtime_types::AuthProviderRuntime>& auth_provider_runtimes,
-    const std::function<const runtime_types::PluginInstance*(lua_State*)>& find_plugin_by_state,
-    PluginHost::AuthSessionData* session,
-    std::string* error_message);
-
-bool RefreshAuthSession(
-    std::string_view provider_id,
-    std::string_view session_id,
-    const std::vector<runtime_types::AuthProviderRuntime>& auth_provider_runtimes,
-    const std::function<const runtime_types::PluginInstance*(lua_State*)>& find_plugin_by_state,
-    PluginHost::AuthSessionData* session,
-    std::string* error_message);
-
-bool LogoutAuthSession(
-    std::string_view provider_id,
-    std::string_view session_id,
-    const std::vector<runtime_types::AuthProviderRuntime>& auth_provider_runtimes,
-    const std::function<const runtime_types::PluginInstance*(lua_State*)>& find_plugin_by_state,
-    std::string* error_message);
-
 bool ExecuteCommand(
     std::string_view name,
     const std::vector<std::string>& args,

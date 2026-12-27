@@ -125,35 +125,4 @@ struct TestProviderRuntime {
 #endif
 };
 
-struct ScmProviderRuntime {
-  std::string id;
-  std::string plugin_id;
-#if MICROIDE_HAS_LUA_PLUGINS
-  lua_State* state = nullptr;
-  int snapshot_ref = LUA_NOREF;
-#endif
-};
-
-struct AnnotationProviderRuntime {
-  std::string id;
-  std::string language_id;
-  std::string type;
-  std::string plugin_id;
-#if MICROIDE_HAS_LUA_PLUGINS
-  lua_State* state = nullptr;
-  int provide_ref = LUA_NOREF;
-#endif
-};
-
-struct AuthProviderRuntime {
-  std::string id;
-  std::string plugin_id;
-#if MICROIDE_HAS_LUA_PLUGINS
-  lua_State* state = nullptr;
-  int login_ref = LUA_NOREF;
-  int refresh_ref = LUA_NOREF;
-  int logout_ref = LUA_NOREF;
-#endif
-};
-
 }

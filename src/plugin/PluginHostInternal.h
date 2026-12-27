@@ -86,9 +86,6 @@ struct PluginHost::Impl {
   using CodeActionRuntime = runtime_types::CodeActionRuntime;
   using LanguageQueryRuntime = runtime_types::LanguageQueryRuntime;
   using TestProviderRuntime = runtime_types::TestProviderRuntime;
-  using ScmProviderRuntime = runtime_types::ScmProviderRuntime;
-  using AnnotationProviderRuntime = runtime_types::AnnotationProviderRuntime;
-  using AuthProviderRuntime = runtime_types::AuthProviderRuntime;
 
   Callbacks raw_callbacks{};
   Callbacks callbacks{};
@@ -362,12 +359,7 @@ struct PluginHost::Impl {
     std::vector<PluginHost::ContributedLanguageServer> language_servers;
     std::vector<PluginHost::ContributedDebugAdapter> debug_adapters;
     std::vector<PluginHost::ContributedLaunchConfig> launch_configs;
-    std::vector<PluginHost::ContributedTask> tasks;
-    std::vector<PluginHost::ContributedTool> tools;
     std::vector<PluginHost::ContributedTestProvider> test_providers;
-    std::vector<PluginHost::ContributedScmProvider> scm_providers;
-    std::vector<PluginHost::ContributedAnnotationProvider> annotation_providers;
-    std::vector<PluginHost::ContributedAuthProvider> auth_providers;
     std::vector<PluginHost::ContributedBracketSet> bracket_sets;
     std::vector<PluginHost::ContributedCommentMarkers> comment_markers;
     std::vector<PluginHost::ContributedIndentRules> indent_rules;
@@ -416,21 +408,11 @@ struct PluginHost::Impl {
   std::vector<PluginHost::ContributedLanguageServer> language_servers;
   std::vector<PluginHost::ContributedDebugAdapter> debug_adapters;
   std::vector<PluginHost::ContributedLaunchConfig> launch_configs;
-  std::vector<PluginHost::ContributedTask> tasks;
-  std::vector<PluginHost::ContributedTool> tools;
   std::unordered_set<std::string> language_server_ids;
   std::unordered_set<std::string> debug_adapter_ids;
   std::unordered_set<std::string> launch_config_ids;
-  std::unordered_set<std::string> task_ids;
-  std::unordered_set<std::string> tool_ids;
   std::vector<PluginHost::ContributedTestProvider> test_providers;
   std::vector<TestProviderRuntime> test_provider_runtimes;
-  std::vector<PluginHost::ContributedScmProvider> scm_providers;
-  std::vector<ScmProviderRuntime> scm_provider_runtimes;
-  std::vector<PluginHost::ContributedAnnotationProvider> annotation_providers;
-  std::vector<AnnotationProviderRuntime> annotation_provider_runtimes;
-  std::vector<PluginHost::ContributedAuthProvider> auth_providers;
-  std::vector<AuthProviderRuntime> auth_provider_runtimes;
   std::vector<PluginHost::ContributedBracketSet> bracket_sets;
   std::vector<PluginHost::ContributedCommentMarkers> comment_markers;
   std::vector<PluginHost::ContributedIndentRules> indent_rules;
@@ -555,12 +537,7 @@ struct PluginHost::Impl {
     snapshot.language_servers = language_servers;
     snapshot.debug_adapters = debug_adapters;
     snapshot.launch_configs = launch_configs;
-    snapshot.tasks = tasks;
-    snapshot.tools = tools;
     snapshot.test_providers = test_providers;
-    snapshot.scm_providers = scm_providers;
-    snapshot.annotation_providers = annotation_providers;
-    snapshot.auth_providers = auth_providers;
     snapshot.bracket_sets = bracket_sets;
     snapshot.comment_markers = comment_markers;
     snapshot.indent_rules = indent_rules;

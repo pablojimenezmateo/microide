@@ -109,12 +109,7 @@ void PushPluginContext(lua_State* state, void* host_upvalue, const ApiFns& fns) 
   PushBoundFn(state, host_upvalue, fns.debug_add_config, "addConfig");
   lua_setfield(state, -2, "debug");
 
-  PushAddOnlyModule(state, host_upvalue, "tasks", fns.task_add);
-  PushAddOnlyModule(state, host_upvalue, "tools", fns.tool_add);
   PushAddOnlyModule(state, host_upvalue, "tests", fns.test_provider_add);
-  PushAddOnlyModule(state, host_upvalue, "scm", fns.scm_provider_add);
-  PushAddOnlyModule(state, host_upvalue, "annotations", fns.annotation_provider_add);
-  PushAddOnlyModule(state, host_upvalue, "auth", fns.auth_provider_add);
   PushAddOnlyModule(state, host_upvalue, "brackets", fns.brackets_add);
   PushAddOnlyModule(state, host_upvalue, "comments", fns.comments_add);
   PushAddOnlyModule(state, host_upvalue, "indents", fns.indents_add);
