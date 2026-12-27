@@ -2,13 +2,16 @@
 
 #include "platform/FileIndexWatcher.h"
 #include "project/FileIndex.h"
+#include "util/CrashPoint.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -300,6 +303,48 @@ void TestFileIndexWatcherContractPollBackend() {
   RunWatcherContract(true);
 }
 
+template <int kErrno>
+int RefuseToOpenTheWatch(const char* site, std::string_view) {
+  return std::string_view(site) == "watch.opening" ? kErrno : 0;
+}
+
+template <int kErrno>
+int RefuseWatchesBelowTheRoot(const char* site, std::string_view directory) {
+  return std::string_view(site) == "watch.adding" && fs::path(directory).filename() == "sub" ? kErrno : 0;
+}
+
+struct ArmedHook {
+  explicit ArmedHook(util::CrashPointHook hook) { util::SetCrashPointHook(hook); }
+  ~ArmedHook() { util::SetCrashPointHook(nullptr); }
+  ArmedHook(const ArmedHook&) = delete;
+  ArmedHook& operator=(const ArmedHook&) = delete;
+};
+
+void TestARefusedNativeWatchPollsInstead() {
+  const ArmedHook refused(&RefuseToOpenTheWatch<EMFILE>);
+  WatcherContractFixture fixture(false);
+  const fs::path& root = fixture.temp.path();
+  WriteFile(root / "sub" / "a.txt", "alpha\n");
+  Expect(fixture.watcher.Watch(root), "a watch the system refuses still starts");
+  Expect(!fixture.watcher.IsNative(), "and says it polls");
+  Expect(fixture.WaitIndexed("sub/a.txt"), "the first population arrives by polling");
+  WriteFile(root / "sub" / "b.txt", "beta\n");
+  Expect(fixture.WaitIndexed("sub/b.txt"), "a file made later is found by polling");
+  fs::remove(root / "sub" / "a.txt");
+  Expect(fixture.WaitGone("sub/a.txt"), "and one deleted later is gone");
+}
+
+void TestAnExhaustedWatchLimitKeepsTheWholeIndexAndWatchesTheRest() {
+  const ArmedHook refused(&RefuseWatchesBelowTheRoot<ENOSPC>);
+  WatcherContractFixture fixture(false);
+  const fs::path& root = fixture.temp.path();
+  WriteFile(root / "sub" / "a.txt", "alpha\n");
+  Expect(fixture.watcher.Watch(root), "the watch starts");
+  Expect(fixture.WaitIndexed("sub/a.txt"), "a directory with no watch left for it is still indexed");
+  WriteFile(root / "b.txt", "beta\n");
+  Expect(fixture.WaitIndexed("b.txt"), "a watched directory is still followed");
+}
+
 }
 
 void RegisterFileIndexWatcherContractTests(std::vector<TestCase>& tests) {
@@ -309,6 +354,9 @@ void RegisterFileIndexWatcherContractTests(std::vector<TestCase>& tests) {
           TestFileIndexWatcherContractNativeBackend);
   AddTest(tests, "FileIndexWatcherContract/PollBackend",
           TestFileIndexWatcherContractPollBackend);
+  AddTest(tests, "FileIndexWatcherContract/ARefusedNativeWatchPollsInstead", TestARefusedNativeWatchPollsInstead);
+  AddTest(tests, "FileIndexWatcherContract/AnExhaustedWatchLimitKeepsTheWholeIndexAndWatchesTheRest",
+          TestAnExhaustedWatchLimitKeepsTheWholeIndexAndWatchesTheRest);
   AddTest(tests, "FileIndexWatcherContract/NativeBackendStartupWindow",
           [] { RunWatcherStartupWindowContract(false); });
   AddTest(tests, "FileIndexWatcherContract/PollBackendStartupWindow",

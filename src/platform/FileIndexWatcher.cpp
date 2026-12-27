@@ -1,5 +1,6 @@
 #include "platform/FileIndexWatcher.h"
 
+#include "util/CrashPoint.h"
 #include "util/DurableFile.h"
 
 #include "platform/DescriptorRetire.h"
@@ -518,6 +519,14 @@ struct FileIndexWatcher::Impl {
     return true;
   }
 
+  int WatchDirectory(const std::filesystem::path& dir) const {
+    if (const int code = util::FaultPoint("watch.adding", dir.native()); code != 0) {
+      errno = code;
+      return -1;
+    }
+    return inotify_add_watch(inotify_fd, dir.c_str(), kInotifyMask);
+  }
+
   bool AddSingleWatch(const std::filesystem::path& dir,
                       project::ProjectTraversalFilter* filter, bool& out_added) {
     out_added = false;
@@ -527,7 +536,7 @@ struct FileIndexWatcher::Impl {
     if (wd_to_path.size() >= kMaxIndexWatchEntries) {
       return false;
     }
-    const int wd = inotify_add_watch(inotify_fd, dir.c_str(), kInotifyMask);
+    const int wd = WatchDirectory(dir);
     if (wd < 0) {
       if (errno == ENOSPC) {
         return false;
@@ -555,7 +564,7 @@ struct FileIndexWatcher::Impl {
         return;
       }
       std::filesystem::path subdir = util::NormalizedPath(std::filesystem::path(subdir_text));
-      const int sub_wd = inotify_add_watch(inotify_fd, subdir.c_str(), kInotifyMask);
+      const int sub_wd = WatchDirectory(subdir);
       if (sub_wd < 0) {
         if (errno == ENOSPC) {
           watches_ok = false;
@@ -589,7 +598,9 @@ struct FileIndexWatcher::Impl {
   }
 
   bool StartNative() {
-    inotify_fd = inotify_init1(IN_CLOEXEC | IN_NONBLOCK);
+    if (util::FaultPoint("watch.opening", root.native()) == 0) {
+      inotify_fd = inotify_init1(IN_CLOEXEC | IN_NONBLOCK);
+    }
     if (inotify_fd < 0) {
       return false;
     }
@@ -859,7 +870,7 @@ struct FileIndexWatcher::Impl {
 
   void HandleWatchedDirectoryGone(const struct inotify_event& ev, const std::filesystem::path dir, DrainCycle& cycle) {
     const bool moved = (ev.mask & IN_MOVE_SELF) != 0 && inotify_fd >= 0;
-    const int standing = moved ? inotify_add_watch(inotify_fd, dir.c_str(), kInotifyMask) : -1;
+    const int standing = moved ? WatchDirectory(dir) : -1;
     if (standing == ev.wd && moved) {
       return;
     }
