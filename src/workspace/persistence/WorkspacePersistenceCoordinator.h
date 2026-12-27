@@ -120,7 +120,6 @@ class PersistenceCoordinator {
   ProjectWorkspaceState& CurrentProjectState();
   const ProjectWorkspaceState& CurrentProjectState() const;
 
-  void AdoptLegacyColorschemeOnce(std::string_view legacy_name);
   void TellSettingNotSaved(SaveReason reason, const std::filesystem::path& config_path) const;
   void StripTransientSettings(
       std::vector<std::pair<std::string, std::string>>& settings) const;

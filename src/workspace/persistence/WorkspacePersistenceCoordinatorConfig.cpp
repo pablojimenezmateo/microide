@@ -81,17 +81,6 @@ void PersistenceCoordinator::ReloadThemes() {
   ReapplyColorscheme();
 }
 
-void PersistenceCoordinator::AdoptLegacyColorschemeOnce(std::string_view legacy_name) {
-  if (settings_layer::Find(context_.user_settings, kColorschemeSetting) != nullptr) {
-    return;
-  }
-  const std::string adopted(theme_service_.CanonicalId(legacy_name.empty() ? render::kDefaultThemeId : legacy_name));
-  settings_layer::Upsert(context_.user_settings, kColorschemeSetting, adopted);
-  settings_store_.Reindex();
-  SaveUserConfig();
-  theme_service_.SelectAtStartup(adopted);
-}
-
 bool PersistenceCoordinator::ApplyUiScale(float scale,
                                           bool persist,
                                           bool log_feedback) {
@@ -185,7 +174,6 @@ bool PersistenceCoordinator::RestoreConfigState() {
 
   PersistedProjectConfigState persisted_state;
   if (!operations_.persistence_service->LoadProjectConfig(config_path, &persisted_state)) {
-    AdoptLegacyColorschemeOnce({});
     ReapplyColorscheme();
     settings_store_.Reindex();
     MaterializeCanonicalPreferences();
@@ -193,13 +181,7 @@ bool PersistenceCoordinator::RestoreConfigState() {
     return false;
   }
 
-  if (const std::string* layered = settings_layer::Find(persisted_state.settings, kColorschemeSetting)) {
-    if (persisted_state.legacy_colorscheme_name.empty()) {
-      persisted_state.legacy_colorscheme_name = *layered;
-    }
-    settings_layer::Erase(persisted_state.settings, kColorschemeSetting);
-  }
-  AdoptLegacyColorschemeOnce(persisted_state.legacy_colorscheme_name);
+  settings_layer::Erase(persisted_state.settings, kColorschemeSetting);
 
   auto& mutable_current = CurrentProjectState();
   mutable_current.settings.clear();
@@ -228,7 +210,6 @@ void PersistenceCoordinator::SaveConfigState(SaveReason reason) const {
     return;
   }
   PersistedProjectConfigState persisted{
-      .legacy_colorscheme_name = {},
       .settings = state.settings,
       .commit_draft = {},
       .branch_review = ToPersistedBranchReviewState(state.branch_review),

@@ -134,7 +134,6 @@ void TestPersistedStateUserAndProjectConfigRecordRoundTrip() {
          "user config disabled plugins should round-trip");
 
   PersistedProjectConfigState project{
-      .legacy_colorscheme_name = "sunrise",
       .settings = {{"editor.wrap", "word"}},
       .commit_draft = std::nullopt,
       .branch_review = {},
@@ -145,28 +144,8 @@ void TestPersistedStateUserAndProjectConfigRecordRoundTrip() {
   PersistedProjectConfigState decoded_project;
   Expect(DecodeProjectConfigRecord(encoded_project, &decoded_project),
          "project config record decode should succeed");
-  Expect(decoded_project.legacy_colorscheme_name.empty(),
-         "a project config no longer writes a colour scheme: the scheme is one global setting");
   Expect(decoded_project.settings.size() == 1 && decoded_project.settings[0].second == "word",
          "project config settings should round-trip");
-
-  constexpr std::uint16_t kLegacyColorschemeTag = 5;
-  constexpr std::uint16_t kLegacyProjectBaseColorTag = 6;
-  std::vector<std::byte> legacy_name;
-  microide::persistence::PrimitiveWriter name_writer(&legacy_name);
-  std::vector<std::byte> legacy_color;
-  microide::persistence::PrimitiveWriter color_writer(&legacy_color);
-  Expect(name_writer.WriteString("dukelight-tc") && color_writer.WriteU8(0x12) && color_writer.WriteU8(0x34) &&
-             color_writer.WriteU8(0x56) && color_writer.WriteU8(0x78),
-         "a scheme name and a project colour as older versions wrote them");
-  std::vector<std::byte> with_legacy = encoded_project;
-  Expect(microide::persistence::AppendTaggedRecord(kLegacyColorschemeTag, legacy_name, &with_legacy) &&
-             microide::persistence::AppendTaggedRecord(kLegacyProjectBaseColorTag, legacy_color, &with_legacy),
-         "an older project config carries both records");
-  PersistedProjectConfigState decoded_legacy;
-  Expect(DecodeProjectConfigRecord(with_legacy, &decoded_legacy) &&
-             decoded_legacy.legacy_colorscheme_name == "dukelight-tc" && decoded_legacy.settings == project.settings,
-         "an older scheme name is read for the one-time migration, its project colour is skipped, the rest loads");
 
   constexpr std::uint16_t kRetiredSidebarPolicyTag = 8;
   std::vector<std::byte> retired_policy;
@@ -286,7 +265,6 @@ void TestPersistedStateConfigRecordDropsOnlyTheInvalidSettingId() {
   Expect(bytes.find("has space") == std::string::npos, "an invalid id is not written");
 
   PersistedProjectConfigState project{
-      .legacy_colorscheme_name = {},
       .settings = {{"bad key", "1"}, {"editor.wrap", "word"}},
   };
   std::vector<std::byte> encoded_project;
@@ -1631,83 +1609,6 @@ void TestPersistedStateMruRecordRequiresSchema() {
          "mru decode should fail when the schema record is missing");
 }
 
-void TestPersistedStateProjectConfigMigratesLegacyEditorPrefTags() {
-  PersistedProjectConfigState base{
-      .legacy_colorscheme_name = {},
-      .settings = {},
-      .commit_draft = std::nullopt,
-      .branch_review = {},
-  };
-  std::vector<std::byte> encoded;
-  Expect(EncodeProjectConfigRecord(base, &encoded),
-         "legacy-tag base project config should encode");
-
-  std::vector<std::byte> payload;
-  microide::persistence::PrimitiveWriter writer(&payload);
-  Expect(writer.WriteU32(8), "legacy tab-size payload should encode");
-  Expect(microide::persistence::AppendTaggedRecord(2, payload, &encoded),
-         "legacy EditorTabSize tag should append");
-  payload.clear();
-  writer = microide::persistence::PrimitiveWriter(&payload);
-  Expect(writer.WriteU32(3), "legacy indent-width payload should encode");
-  Expect(microide::persistence::AppendTaggedRecord(3, payload, &encoded),
-         "legacy EditorIndentWidth tag should append");
-  payload.clear();
-  writer = microide::persistence::PrimitiveWriter(&payload);
-  Expect(writer.WriteBool(true), "legacy soft-tabs payload should encode");
-  Expect(microide::persistence::AppendTaggedRecord(4, payload, &encoded),
-         "legacy EditorSoftTabs tag should append");
-
-  PersistedProjectConfigState decoded;
-  Expect(DecodeProjectConfigRecord(encoded, &decoded),
-         "project config with legacy editor-pref tags should decode");
-  const auto find = [&](std::string_view id) -> const std::string* {
-    for (const auto& [key, value] : decoded.settings) {
-      if (key == id) {
-        return &value;
-      }
-    }
-    return nullptr;
-  };
-  const std::string* tab_size = find("editor.tab_size");
-  const std::string* indent_width = find("editor.indent_width");
-  const std::string* soft_tabs = find("editor.soft_tabs");
-  Expect(tab_size != nullptr && *tab_size == "8",
-         "legacy EditorTabSize should migrate into editor.tab_size");
-  Expect(indent_width != nullptr && *indent_width == "3",
-         "legacy EditorIndentWidth should migrate into editor.indent_width");
-  Expect(soft_tabs != nullptr && *soft_tabs == "true",
-         "legacy EditorSoftTabs should migrate into editor.soft_tabs");
-
-  PersistedProjectConfigState with_setting{
-      .legacy_colorscheme_name = {},
-      .settings = {{"editor.tab_size", "2"}},
-      .commit_draft = std::nullopt,
-      .branch_review = {},
-  };
-  std::vector<std::byte> encoded_with_setting;
-  Expect(EncodeProjectConfigRecord(with_setting, &encoded_with_setting),
-         "project config with modern setting should encode");
-  payload.clear();
-  writer = microide::persistence::PrimitiveWriter(&payload);
-  Expect(writer.WriteU32(8), "legacy tab-size payload should encode");
-  Expect(microide::persistence::AppendTaggedRecord(2, payload, &encoded_with_setting),
-         "legacy EditorTabSize tag should append after modern setting");
-  PersistedProjectConfigState decoded_with_setting;
-  Expect(DecodeProjectConfigRecord(encoded_with_setting, &decoded_with_setting),
-         "project config with both should decode");
-  int tab_size_entries = 0;
-  const std::string* resolved_tab_size = nullptr;
-  for (const auto& [key, value] : decoded_with_setting.settings) {
-    if (key == "editor.tab_size") {
-      ++tab_size_entries;
-      resolved_tab_size = &value;
-    }
-  }
-  Expect(tab_size_entries == 1 && resolved_tab_size != nullptr && *resolved_tab_size == "2",
-         "a modern editor.tab_size setting should win over the legacy tag");
-}
-
 void TestPersistenceServiceSkipsRewritingIdenticalState() {
   using microide::persistence::PersistedRecordReader;
   using microide::persistence::PersistedRecordWriter;
@@ -1829,8 +1730,6 @@ void RegisterPersistedStateRecordTests(std::vector<TestCase>& tests) {
           TestPersistedStateRetiredNotesSectionsTagIsIgnored);
   AddTest(tests, "PersistedStateRecord/PersistenceServiceSkipsRewritingIdenticalState",
           TestPersistenceServiceSkipsRewritingIdenticalState);
-  AddTest(tests, "PersistedStateRecord/ProjectConfigMigratesLegacyEditorPrefTags",
-          TestPersistedStateProjectConfigMigratesLegacyEditorPrefTags);
   AddTest(tests, "PersistedStateRecord/MruRoundTrip", TestPersistedStateMruRecordRoundTrip);
   AddTest(tests, "PersistedStateRecord/MruProjectIds", TestPersistedStateMruProjectIds);
   AddTest(tests, "PersistedStateRecord/WorkspaceSessionProjectIds", TestPersistedStateWorkspaceSessionProjectIds);

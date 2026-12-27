@@ -180,15 +180,6 @@ The picker (Select Theme…) previews each theme as the selection moves without
 choosing it: Escape puts back the theme painted before the picker opened, and
 only Enter changes the saved choice and the pair `toggle-theme` remembers.
 
-### Migration from project-local schemes
-
-Older versions saved the scheme in each project's config (tag 5) and a project
-colour (tag 6). On the first start with no user-level value, the front project's
-saved name, mapped, becomes the user-level value (`dark-soft` if there is none); the
-project records are never read for it again, and the next project save drops
-both tags. A user-level value already present wins. See the
-`persisted-state-format` spec.
-
 ## Code
 
 - `render/ThemeFile`: `ParseThemeFile`, `ParseHexColor`, the polarity.
