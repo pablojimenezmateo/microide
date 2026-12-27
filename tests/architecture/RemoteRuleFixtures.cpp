@@ -5,6 +5,7 @@
 
 #include <filesystem>
 #include <string>
+#include <string_view>
 
 namespace microide::tests::architecture {
 
@@ -200,7 +201,63 @@ void RunPhoneMethodListRuleFixtures() {
 
 }
 
+void RunWorkerRunNotesUnitsRuleFixtures() {
+  TemporaryDirectory dir;
+  const std::filesystem::path& root = dir.path();
+  Expect(!CheckWorkerRunNotesUnitsReadNoEnvironment(root).missing_targets.empty(),
+         "a tree without the notes units must report missing targets");
+  for (const std::string_view unit :
+       {"src/project/NoteChanges.cpp", "src/project/NoteHistory.cpp", "src/project/NoteHistoryGate.cpp",
+        "src/project/NoteReminderFiles.cpp", "src/project/NoteReminders.cpp", "src/project/NotesSyncPolicy.cpp",
+        "src/project/remote/NotesSyncLink.cpp", "src/project/remote/NotesHubConnection.cpp",
+        "src/project/remote/NotesHubRecord.cpp", "src/project/remote/MirrorPusher.cpp",
+        "src/project/remote/RecentlyDeleted.cpp"}) {
+    WriteFile(root / unit, "void F(const P& root, const P& path) { (void)notes::IsNote(path, root); }\n");
+  }
+  const auto library = root / "src/project/NotesLibrary.cpp";
+  const auto engine = root / "src/project/remote/MirrorSyncEngine.cpp";
+  const auto gate = root / "src/project/NoteHistoryGate.cpp";
+  const std::string library_text =
+      "const P& NotesRoot() {\n"
+      "  const char* a = std::getenv(\"XDG_DATA_HOME\");\n"
+      "  const char* b = std::getenv(\"HOME\");\n"
+      "  return Memo(a, b, platform::ResolveAppDirectory(kind, \"microide\"));\n"
+      "}\n"
+      "bool IsInNotes(const P& path) {\n  return Within(path, NotesRoot());\n}\n"
+      "bool IsNote(const P& path) { return IsNote(path, NotesRoot()); }\n"
+      "O NoteFolderOf(const P& note) { return NoteFolderOf(note, NotesRoot()); }\n"
+      "O NotesFolderOf(const P& folder) {\n  return NotesFolderOf(folder, NotesRoot());\n}\n"
+      "R TrashNote(const P& trash, const P& note) { return platform::MovePathToTrashFolder(trash, note, note); }\n";
+  const std::string engine_text = "void E::Trash() { Move(options_.policy.trash, item); }\n";
+  WriteFile(library, library_text);
+  WriteFile(engine, engine_text);
+  const auto check = [&root] { return CheckWorkerRunNotesUnitsReadNoEnvironment(root); };
+  Expect(check().violations.empty() && check().missing_targets.empty(),
+         "units handed their folders and the root's own definition must pass");
+
+  WriteFile(gate, "R G::WriteText(const P& path) { const P root = notes::NotesRoot(); return Keep(root, path); }\n");
+  Expect(check().violations.size() == 1, "a worker-run unit that asks for the notes root must be flagged");
+  WriteFile(gate, "R G::WriteText(const P& path) { return notes::IsNote(path) ? Keep(path) : R{}; }\n");
+  Expect(check().violations.size() == 1, "the overload that reads the root for itself must be flagged");
+  WriteFile(gate, "R G::WriteText(const P& path) { return Keep(notes_root_, path); }\n");
+
+  WriteFile(library, library_text + "R TrashNote(const P& note) { return platform::MovePathToTrash(note); }\n");
+  Expect(check().violations.size() == 1, "a trash move that resolves the trash folder on the worker must be flagged");
+  WriteFile(library, library_text + "bool Worker(const P& path) {\n  return Within(path, NotesRoot());\n}\n");
+  Expect(check().violations.size() == 1, "one more read of the root than the library's own must be flagged");
+  WriteFile(library, library_text);
+
+  WriteFile(engine, "void E::Trash() { Move(platform::SystemTrashFolder(), item); }\n");
+  Expect(check().violations.size() == 1, "an engine that resolves the trash folder on its queue must be flagged");
+  WriteFile(engine, engine_text);
+  WriteFile(library, "const P& NotesRoot() { return Memo(std::getenv(\"XDG_DATA_HOME\")); }\n");
+  Expect(check().violations.size() == 3, "an allowance that is no longer used must be lowered");
+  WriteFile(library, library_text);
+  Expect(check().violations.empty(), "the restored tree must pass");
+}
+
 void RunRemoteRuleFixtures() {
+  RunWorkerRunNotesUnitsRuleFixtures();
   RunMirrorEngineMutexRuleFixtures();
   RunRemoteProjectLoadRuleFixtures();
   RunNotesSyncRuleFixtures();

@@ -2,6 +2,8 @@
 
 #include "TestSupport.h"
 
+#include "platform/Trash.h"
+
 #include "project/remote/MirrorStore.h"
 #include "project/remote/MirrorSyncEngine.h"
 #include "project/remote/RemoteConnection.h"
@@ -61,6 +63,9 @@ struct MirrorSession {
   void Connect(remote::MirrorSyncEngine::Options options = {}) {
     engine.reset();
     options.hold_clock = hold_clock.Reader();
+    if (options.policy.trash.empty()) {
+      options.policy.trash = platform::SystemTrashFolder();
+    }
     client = StartServer();
     std::string error;
     connection = std::make_shared<remote::RemoteConnection>(client);

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <set>
 #include <string>
 #include <string_view>
@@ -293,4 +294,107 @@ RuleResult CheckThePhoneCallsOnlyItsListedMethods(const std::filesystem::path& r
   }
   return result;
 }
+namespace {
+
+bool IsIdentifierCharacter(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
+
+bool IsACallWithOneArgument(const std::string& text, std::size_t name_at, std::size_t open_paren) {
+  if (name_at > 0 && IsIdentifierCharacter(text[name_at - 1])) {
+    return false;
+  }
+  std::size_t depth = 0;
+  std::size_t commas = 0;
+  std::size_t close = std::string::npos;
+  for (std::size_t i = open_paren; i < text.size(); ++i) {
+    if (text[i] == '(' || text[i] == '{') {
+      ++depth;
+    } else if (text[i] == ')' || text[i] == '}') {
+      if (--depth == 0) {
+        close = i;
+        break;
+      }
+    } else if (text[i] == ',' && depth == 1) {
+      ++commas;
+    }
+  }
+  if (close == std::string::npos || commas != 0) {
+    return false;
+  }
+  const std::size_t after = text.find_first_not_of(" \n", close + 1);
+  return after == std::string::npos || text[after] != '{';
+}
+
+}
+
+RuleResult CheckWorkerRunNotesUnitsReadNoEnvironment(const std::filesystem::path& repo_root) {
+  RuleResult result;
+  result.label = "the notes units that run on workers are handed their folders and read no environment";
+  result.hard_fail = true;
+  static constexpr std::array<std::string_view, 13> kWorkerRunUnits = {
+      "src/project/NoteChanges.cpp",           "src/project/NoteHistory.cpp",
+      "src/project/NoteHistoryGate.cpp",       "src/project/NoteReminderFiles.cpp",
+      "src/project/NoteReminders.cpp",         "src/project/NotesLibrary.cpp",
+      "src/project/NotesSyncPolicy.cpp",       "src/project/remote/NotesSyncLink.cpp",
+      "src/project/remote/NotesHubConnection.cpp", "src/project/remote/NotesHubRecord.cpp",
+      "src/project/remote/MirrorSyncEngine.cpp",   "src/project/remote/MirrorPusher.cpp",
+      "src/project/remote/RecentlyDeleted.cpp",
+  };
+  static constexpr std::array<std::string_view, 7> kEnvironmentReads = {
+      "getenv(",               "NotesRoot()",          "SystemTrashFolder(", "MovePathToTrash(",
+      "ResolveUserDirectory(", "ResolveAppDirectory(", "EnvironmentPath(",
+  };
+  struct Allowed {
+    std::string_view unit;
+    std::string_view read;
+    std::size_t times;
+  };
+  static constexpr std::array<Allowed, 3> kResolvedOnTheCallersThread = {{
+      {"src/project/NotesLibrary.cpp", "getenv(", 2},
+      {"src/project/NotesLibrary.cpp", "NotesRoot()", 5},
+      {"src/project/NotesLibrary.cpp", "ResolveAppDirectory(", 1},
+  }};
+  static constexpr std::array<std::string_view, 4> kRootReadingOverloads = {"IsNote(", "NoteFolderOf(",
+                                                                            "NotesFolderOf(", "IsInNotes("};
+  for (const std::string_view unit : kWorkerRunUnits) {
+    const std::filesystem::path path = repo_root / unit;
+    if (!RequireRuleTarget(result, path)) {
+      continue;
+    }
+    const std::string text = ReadRuleTarget(result, path);
+    for (const std::string_view read : kEnvironmentReads) {
+      const std::vector<std::size_t> found = FindCodeLiteralOccurrences(text, read);
+      const auto allowance = std::find_if(kResolvedOnTheCallersThread.begin(), kResolvedOnTheCallersThread.end(),
+                                          [&](const Allowed& allowed) { return allowed.unit == unit && allowed.read == read; });
+      const std::size_t allowed = allowance != kResolvedOnTheCallersThread.end() ? allowance->times : 0;
+      if (found.size() > allowed) {
+        result.violations.push_back(Violation{
+            .path = path,
+            .line = LineNumberAt(text, found[allowed]),
+            .message = std::string(read) +
+                       " in a notes unit that runs on a worker: the environment is the shell thread's to read. "
+                       "Resolve the folder once where the session starts and pass it down."});
+      } else if (found.size() < allowed) {
+        result.violations.push_back(Violation{
+            .path = path,
+            .line = 0,
+            .message = std::string(read) + " is allowed " + std::to_string(allowed) + " times here and is found " +
+                       std::to_string(found.size()) + " times: lower the allowance."});
+      }
+    }
+    for (const std::string_view overload : kRootReadingOverloads) {
+      for (const std::size_t at : FindCodeLiteralOccurrences(text, overload)) {
+        if (IsACallWithOneArgument(text, at, at + overload.size() - 1)) {
+          result.violations.push_back(Violation{
+              .path = path,
+              .line = LineNumberAt(text, at),
+              .message = std::string(overload) +
+                         "path) asks the environment for the notes root; a unit that runs on a worker passes "
+                         "the root it was handed."});
+        }
+      }
+    }
+  }
+  return result;
+}
+
 }

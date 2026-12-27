@@ -1960,9 +1960,8 @@ void MirrorSyncEngine::RestoreNow(std::vector<RecentlyDeleted::Item> restores) {
 }
 
 void MirrorSyncEngine::TrashWhatCannotGoBack(const RecentlyDeleted::Item& item) {
-  const std::filesystem::path& trash = options_.policy.trash;
-  const platform::TrashOperationResult trashed = platform::MovePathToTrashFolder(
-      trash.empty() ? platform::SystemTrashFolder() : trash, item.aside, store_.tree() / item.path);
+  const platform::TrashOperationResult trashed =
+      platform::MovePathToTrashFolder(options_.policy.trash, item.aside, store_.tree() / item.path);
   SetError("the host deleted " + item.path + " and it cannot be put back here; " +
            (trashed.ok ? std::string("it is in the trash") : "it is kept at " + item.aside.string()));
 }
