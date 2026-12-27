@@ -10,4 +10,9 @@ std::filesystem::path ResolveUserPluginInstallRoot() {
   return config_root.empty() ? std::filesystem::path{} : config_root / "plugins";
 }
 
+std::filesystem::path ResolveUserPluginDataRoot() {
+  const std::filesystem::path data_root = platform::ResolveAppDirectory(platform::UserDirectoryKind::Data, "microide");
+  return data_root.empty() ? std::filesystem::path{} : data_root / "plugins";
+}
+
 }

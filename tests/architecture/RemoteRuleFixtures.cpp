@@ -231,6 +231,8 @@ void RunWorkerRunUnitsRuleFixtures() {
         "src/project/remote/MirrorPuller.cpp",
         "src/project/remote/MirrorTreeOps.cpp",
         "src/project/remote/HostCopies.cpp",
+        "src/plugin/PluginLifecycleLoadInterop.cpp",
+        "src/plugin/LuaRuntime.cpp",
         "src/project/remote/RemoteHostSession.cpp",
         "src/project/LocalTreeOps.cpp",
         "src/project/remote/MirrorTrace.cpp",

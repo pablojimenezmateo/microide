@@ -1182,9 +1182,6 @@
     return lifecycle_load_interop::InitializeState(plugin, &LuaOpenMicroide, error_message);
   }
 
-  bool LoadPluginDescriptor(PluginInstance* plugin, std::string* error_message) {
-    return lifecycle_load_interop::LoadPluginDescriptor(plugin, error_message);
-  }
 
   bool CallSetup(PluginInstance* plugin, std::string* error_message) {
     return lifecycle_callback_interop::CallSetup(
@@ -1264,6 +1261,7 @@
   }
 
   bool LoadPluginRoot(const std::filesystem::path& plugin_root,
+                      const std::filesystem::path& data_root,
                       const std::vector<std::string>& disabled_ids,
                       std::string* error_message) {
     return lifecycle_callback_interop::LoadPluginRoot(
@@ -1271,8 +1269,8 @@
         [this](PluginInstance* plugin, std::string* init_error) {
           return InitializeState(plugin, init_error);
         },
-        [this](PluginInstance* plugin, std::string* descriptor_error) {
-          return LoadPluginDescriptor(plugin, descriptor_error);
+        [&data_root](PluginInstance* plugin, std::string* descriptor_error) {
+          return lifecycle_load_interop::LoadPluginDescriptor(plugin, data_root, descriptor_error);
         },
         [this](PluginInstance* plugin, std::string* setup_error) {
           return CallSetup(plugin, setup_error);

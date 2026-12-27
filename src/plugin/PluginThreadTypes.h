@@ -26,6 +26,7 @@ struct PluginHostSnapshot {
   };
 
   std::filesystem::path project_root;
+  std::filesystem::path plugin_data_root;
   const platform::ProcessLauncher* project_launcher = &platform::LocalProcessLauncher();
   project::FileWriteGate* project_write_gate = &project::LocalFileWriteGate();
   ActiveBuffer active_buffer;

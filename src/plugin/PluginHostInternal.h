@@ -293,7 +293,8 @@ struct PluginHost::Impl {
     AdoptProject(snapshot);
     for (const auto& plugin_root : plugin_roots) {
       std::string error_message;
-      if (!LoadPluginRoot(plugin_root, snapshot.disabled_plugins, &error_message) && !error_message.empty()) {
+      if (!LoadPluginRoot(plugin_root, snapshot.plugin_data_root, snapshot.disabled_plugins, &error_message) &&
+          !error_message.empty()) {
         RecordError(std::move(error_message));
       }
     }
