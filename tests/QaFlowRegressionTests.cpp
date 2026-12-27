@@ -10800,6 +10800,37 @@ void TestScrollingADiffLeavesThePaneBesideItAlone() {
   }
 }
 
+void TestAConflictsOutlineFollowsItsWrappedRows() {
+  FlowFixture fixture("notes.txt", "notes\n");
+  const auto text = [](std::string_view side) {
+    return "before\nfirst " + std::string(side) + "\n" + std::string(side) + " " + std::string(300, 'w') + "\nafter\n";
+  };
+  WriteFile(fixture.root / "base.txt", text("base"));
+  WriteFile(fixture.root / "incoming.txt", text("incoming"));
+  WriteFile(fixture.root / "current.txt", text("current"));
+  WriteFile(fixture.root / "result.txt", text("current"));
+  Expect(TestAccess::OpenMergeEditor(fixture.shell, fixture.root / "base.txt", fixture.root / "incoming.txt",
+                                     fixture.root / "current.txt", fixture.root / "result.txt"),
+         "the merge editor opens");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "set-setting editor.wrap word"), "word wrap is on");
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the wrapped merge");
+  auto& merge = TestAccess::ActiveMerge(fixture.shell);
+  Expect(merge.conflicts.size() == 1, "one conflict");
+  const std::size_t lines = merge.conflicts[0].end_line - merge.conflicts[0].start_line;
+  const auto rows = [&]() {
+    const auto visual = workspace::MergeVisualConflicts(merge);
+    return visual[0].end_line - visual[0].start_line;
+  };
+  merge.result_viewport.MoveCursorTo(2, 100);
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {TextInputEvent("x")}), "the conflict has an edit");
+  const std::size_t wrapped_rows = rows();
+  Expect(lines == 2 && wrapped_rows > 3, "the second line of the conflict takes several rows");
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_RETURN)}),
+                      "the wrapped line split in one of its rows");
+  Expect(merge.conflicts[0].end_line - merge.conflicts[0].start_line == lines && rows() < wrapped_rows,
+         "the conflict keeps its lines and loses rows");
+}
+
 void TestAMergeTabsActionsRepaintWhatTheyChange() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -14481,6 +14512,7 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestAConflictWithWindowsLineEndingsOpensUnresolved);
   AddTest(tests, "QaFlowRegression/TheMergePanesScrollToTheEndOfTheLongestSide",
           TestTheMergePanesScrollToTheEndOfTheLongestSide);
+  AddTest(tests, "QaFlowRegression/AConflictsOutlineFollowsItsWrappedRows", TestAConflictsOutlineFollowsItsWrappedRows);
   AddTest(tests, "QaFlowRegression/TheMergeSidesIndentATabAsTheResultDoes", TestTheMergeSidesIndentATabAsTheResultDoes);
   AddTest(tests, "QaFlowRegression/TogglingTheMergeBasePaneKeepsTheToolbarAndEveryFrameFresh",
           TestTogglingTheMergeBasePaneKeepsTheToolbarAndEveryFrameFresh);

@@ -1428,7 +1428,7 @@ void WorkspaceShell::PrepareMergeFrontPaneUnits(FramePrepPass& pass, EditorPanes
       .Add(merge.conflicts.size());
   AddSurfaceLayout(surface_key, merge_surface);
   AddViewportLayout(surface_key, merge.result_viewport);
-  for (const MergeTrackedConflict& conflict : merge.conflicts) {
+  for (const MergeTrackedConflict& conflict : MergeVisualConflicts(merge)) {
     surface_key.Add(conflict.incoming_start_line)
         .Add(conflict.incoming_end_line)
         .Add(conflict.current_start_line)
