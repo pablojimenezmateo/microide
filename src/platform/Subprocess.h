@@ -45,4 +45,6 @@ SubprocessResult RunSubprocess(const std::vector<std::string>& argv,
 
 std::vector<char*> RawArguments(const std::vector<std::string>& argv);
 
+[[nodiscard]] int StartDetachedProcess(const std::vector<std::string>& argv);
+
 }

@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string_view>
+#include <thread>
 
 #include "util/PerformanceCounters.h"
 #include "util/PerformanceTrace.h"
@@ -24,6 +25,7 @@
 
 #include "util/PosixFd.h"
 #include "util/PosixPipe.h"
+#include "util/ThreadName.h"
 
 extern "C" char** environ;
 
@@ -270,6 +272,11 @@ std::string SearchPathIn(const std::vector<std::string>& environment) {
   return {};
 }
 
+void ReapChild(pid_t pid) {
+  while (waitpid(pid, nullptr, 0) < 0 && errno == EINTR) {
+  }
+}
+
 SubprocessResult RunSubprocessUninstrumented(const std::vector<std::string>& argv,
                                              const SubprocessOptions& options) {
   SubprocessResult result;
@@ -502,6 +509,40 @@ std::vector<char*> RawArguments(const std::vector<std::string>& argv) {
   }
   raw.push_back(nullptr);
   return raw;
+}
+
+int StartDetachedProcess(const std::vector<std::string>& argv) {
+  if (argv.empty()) {
+    return EINVAL;
+  }
+  const UniqueFd devnull(open("/dev/null", O_RDWR | O_CLOEXEC));
+  if (!devnull.IsValid()) {
+    return errno;
+  }
+  std::vector<char*> raw_argv = RawArguments(argv);
+  volatile int exec_error = 0;
+  const pid_t pid = StartChildSharingMemory([&] {
+    setsid();
+    for (const int stream : {STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO}) {
+      dup2(devnull.Get(), stream);
+    }
+    RestoreDefaultSignalsInChild();
+    RestoreInheritedOpenFileLimitInChild();
+    execvp(raw_argv[0], raw_argv.data());
+    exec_error = errno;
+  });
+  if (pid < 0) {
+    return errno;
+  }
+  if (exec_error != 0) {
+    ReapChild(pid);
+    return exec_error;
+  }
+  std::thread([pid]() {
+    util::NameCurrentThread("child-reap");
+    ReapChild(pid);
+  }).detach();
+  return 0;
 }
 
 }

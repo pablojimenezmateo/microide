@@ -48,19 +48,8 @@ bool IsAllowedUrlScheme(std::string_view url) {
 }
 
 HostIntegrationResult LaunchDesktopOpener(std::string argument) {
-  const SubprocessResult result =
-      LocalProcessLauncher().Run({"xdg-open", std::move(argument)},
-                                 SubprocessOptions{
-                                     .cwd = {},
-                                     .stdin_text = {},
-                                     .environment_overrides = {},
-                                     .capture_stdout = false,
-                                     .capture_stderr = true,
-                                     .silence_stderr = false,
-                                     .timeout_ms = 10000,
-                                 });
-  if (!result.success()) {
-    return Failure(result.stderr_text.empty() ? "xdg-open failed" : result.stderr_text);
+  if (const int error = StartDetachedProcess({"xdg-open", std::move(argument)}); error != 0) {
+    return Failure("xdg-open could not be started: " + std::generic_category().message(error));
   }
   return Success();
 }

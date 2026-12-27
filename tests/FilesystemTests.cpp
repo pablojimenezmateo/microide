@@ -10,6 +10,7 @@
 #include "platform/Trash.h"
 #include "util/StringUtil.h"
 
+#include <fcntl.h>
 #include <poll.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -29,6 +30,8 @@
 
 namespace microide::tests {
 namespace {
+
+namespace fs = std::filesystem;
 
 using microide::platform::CaptureTreeSnapshot;
 using microide::platform::DirectoryEntry;
@@ -552,6 +555,69 @@ void TestAMoveToAnotherFilesystemGivesUpTheOriginalOnlyOnceTheCopyIsOnDisk() {
   Expect(entries == 1, "with nothing else left beside it");
 }
 
+struct FakeDesktop {
+  TemporaryDirectory temp;
+  fs::path bin = temp.path() / "bin";
+  fs::path release = temp.path() / "release";
+  fs::path told = temp.path() / "told";
+  ScopedEnvVar path;
+  int release_fd = -1;
+  int told_fd = -1;
+
+  explicit FakeDesktop(const std::string& script)
+      : path("PATH", (temp.path() / "bin").string() + ":" + std::getenv("PATH")) {
+    WriteFile(bin / "xdg-open", "#!/bin/sh\ncd \"$(dirname \"$0\")\"\n" + script);
+    fs::permissions(bin / "xdg-open", fs::perms::owner_all);
+    Expect(::mkfifo(release.c_str(), 0600) == 0 && ::mkfifo(told.c_str(), 0600) == 0, "the fixture's pipes");
+    release_fd = ::open(release.c_str(), O_RDWR | O_CLOEXEC);
+    told_fd = ::open(told.c_str(), O_RDWR | O_CLOEXEC);
+    Expect(release_fd >= 0 && told_fd >= 0, "the fixture's pipes open");
+  }
+  ~FakeDesktop() {
+    ::close(release_fd);
+    ::close(told_fd);
+  }
+
+  void Release() const { Expect(::write(release_fd, "go\n", 3) == 3, "the program is let go on"); }
+  std::string Told() const {
+    std::string line;
+    pollfd ready{.fd = told_fd, .events = POLLIN, .revents = 0};
+    char c = 0;
+    while (::poll(&ready, 1, 5000) == 1 && ::read(told_fd, &c, 1) == 1 && c != '\n') {
+      line.push_back(c);
+    }
+    return line;
+  }
+};
+
+void TestOpeningAFileDoesNotWaitForTheProgramThatShowsIt() {
+  FakeDesktop desktop("read go < ../release\necho \"$1\" > ../told\n");
+  WriteFile(desktop.temp.path() / "shown.txt", "text\n");
+  const microide::platform::HostIntegrationResult opened =
+      microide::platform::OpenWithDesktop(desktop.temp.path() / "shown.txt");
+  Expect(opened.ok, "an opener that is itself the program counts as opened while it runs: " + opened.error_message);
+  if (!opened.ok) {
+    return;
+  }
+  desktop.Release();
+  Expect(desktop.Told() == (desktop.temp.path() / "shown.txt").string(), "and it runs on, with the file");
+}
+
+void TestAProgramOpenedForTheUserMayWriteToItsErrorStream() {
+  FakeDesktop desktop("(read go < ../release; echo warning >&2; echo alive > ../told) &\n");
+  WriteFile(desktop.temp.path() / "shown.txt", "text\n");
+  Expect(microide::platform::OpenWithDesktop(desktop.temp.path() / "shown.txt").ok, "the file is opened");
+  desktop.Release();
+  Expect(desktop.Told() == "alive", "a warning on its error stream does not end the program");
+}
+
+void TestOpeningWithNoOpenerInstalledFails() {
+  TemporaryDirectory empty;
+  WriteFile(empty.path() / "shown.txt", "text\n");
+  const ScopedEnvVar path("PATH", empty.path().string());
+  Expect(!microide::platform::OpenWithDesktop(empty.path() / "shown.txt").ok, "a desktop with no xdg-open says so");
+}
+
 void TestOpenUrlRejectsUnsafeSchemesAndOverlongInput() {
   Expect(!microide::platform::OpenUrl("").ok, "an empty URL is refused");
   Expect(!microide::platform::OpenUrl("javascript:alert(1)").ok,
@@ -646,6 +712,12 @@ void TestRetireDescriptorAsyncEventuallyCloses() {
 void RegisterFilesystemTests(std::vector<TestCase>& tests) {
   AddTest(tests, "Platform/RetireDescriptorAsyncEventuallyCloses",
           TestRetireDescriptorAsyncEventuallyCloses);
+  AddTest(tests, "Filesystem/OpeningAFileDoesNotWaitForTheProgramThatShowsIt",
+          TestOpeningAFileDoesNotWaitForTheProgramThatShowsIt);
+  AddTest(tests, "Filesystem/AProgramOpenedForTheUserMayWriteToItsErrorStream",
+          TestAProgramOpenedForTheUserMayWriteToItsErrorStream);
+  AddTest(tests, "Filesystem/OpeningWithNoOpenerInstalledFails",
+          TestOpeningWithNoOpenerInstalledFails);
   AddTest(tests, "Platform/OpenUrlRejectsUnsafeSchemesAndOverlongInput",
           TestOpenUrlRejectsUnsafeSchemesAndOverlongInput);
   AddTest(tests, "Platform/DesktopNotificationCommandSanitizesTerminalText",
