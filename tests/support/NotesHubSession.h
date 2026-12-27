@@ -1,6 +1,7 @@
 #pragma once
 
 #include "TestSupport.h"
+#include "support/HoldClock.h"
 #include "support/MirrorSession.h"
 
 #include "project/remote/MirrorStore.h"
@@ -38,6 +39,8 @@ struct NotesHubSession {
   std::unique_ptr<remote::MirrorStore> store;
   std::unique_ptr<remote::MirrorSyncEngine> engine;
 
+  HoldClock hold_clock;
+
   std::vector<std::string> ServerArgv() const {
     return {"env", "XDG_DATA_HOME=" + hub_data.string(), ServerBinary(), "serve-stdio"};
   }
@@ -53,6 +56,7 @@ struct NotesHubSession {
 
   void Connect(remote::MirrorSyncEngine::Options options = {}, remote::MirrorSyncEngine::Callbacks callbacks = {}) {
     engine.reset();
+    options.hold_clock = hold_clock.Reader();
     std::string error;
     if (served_as_project.has_value()) {
       client = remote::RemoteServerClient::Create();

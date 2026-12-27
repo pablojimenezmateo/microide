@@ -1154,8 +1154,7 @@ void MirrorSyncEngine::WriteReconciled(const std::string& path, Reconciled recon
 void MirrorSyncEngine::HoldMassDelete(Plan& plan, std::size_t previously_remote) {
   held_deletes_.HoldAMassDelete(
       plan, previously_remote, recently_deleted_,
-      {.min_rows = options_.mass_delete_min_rows, .fraction = options_.mass_delete_fraction},
-      std::chrono::steady_clock::now());
+      {.min_rows = options_.mass_delete_min_rows, .fraction = options_.mass_delete_fraction}, options_.hold_clock());
   PublishHeldDeletes();
 }
 
@@ -1165,11 +1164,11 @@ void MirrorSyncEngine::PublishHeldDeletes() {
 }
 
 void MirrorSyncEngine::OnRepositoryMoved(Plan& plan) {
-  held_deletes_.RepositoryMoved(plan, std::chrono::steady_clock::now());
+  held_deletes_.RepositoryMoved(plan, options_.hold_clock());
   PublishHeldDeletes();
 }
 
-bool MirrorSyncEngine::InBranchEvent() const { return held_deletes_.InBranchEvent(std::chrono::steady_clock::now()); }
+bool MirrorSyncEngine::InBranchEvent() const { return held_deletes_.InBranchEvent(options_.hold_clock()); }
 
 void MirrorSyncEngine::SetSyncing(bool syncing) {
   std::lock_guard lock(mutex_);
@@ -1905,7 +1904,7 @@ void MirrorSyncEngine::DeleteNow(const std::vector<std::string>& paths, bool und
         recently_deleted_.Keep({.path = path,
                                .aside = std::move(aside),
                                .entry = *held,
-                               .at = std::chrono::steady_clock::now(),
+                               .at = options_.hold_clock(),
                                .trashed = trash});
       }
     } else {

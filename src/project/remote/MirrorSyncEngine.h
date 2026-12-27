@@ -75,6 +75,7 @@ class MirrorSyncEngine {
     PushLimits push_limits;
     std::uint64_t max_file_bytes = RemoteWorkspace::kMaxStreamedObjectBytes;
     std::uint64_t object_store_budget = std::uint64_t{2} << 30;
+    std::function<HeldDeletes::TimePoint()> hold_clock = [] { return std::chrono::steady_clock::now(); };
   };
 
   enum class ContentState {
