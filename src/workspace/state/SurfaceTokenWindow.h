@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "editor/SyntaxHighlighter.h"
+#include "util/LargeBlockPool.h"
 
 namespace microide::workspace {
 
@@ -167,9 +168,9 @@ class SurfaceTokenWindow {
   }
 
   editor::SyntaxState initial_state_{};
-  std::vector<editor::SyntaxState> end_states_;
+  util::LargeVector<editor::SyntaxState> end_states_;
   std::size_t frontier_ = 0;
-  std::vector<std::vector<editor::SyntaxTokenKind>> tokens_;
+  util::LargeVector<std::vector<editor::SyntaxTokenKind>> tokens_;
   std::size_t window_start_ = 0;
   std::size_t window_end_ = 0;
   std::vector<std::vector<editor::SyntaxTokenKind>> pool_;

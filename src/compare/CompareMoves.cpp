@@ -52,7 +52,7 @@ bool IsAdded(const CompareRow& row) {
 }
 
 void MarkMovedLines(CompareModel& model) {
-  std::vector<CompareRow>& rows = model.rows;
+  util::LargeVector<CompareRow>& rows = model.rows;
   MoveScratch& scratch = Scratch();
   scratch.added.clear();
   for (std::uint32_t index = 0; index < rows.size(); ++index) {

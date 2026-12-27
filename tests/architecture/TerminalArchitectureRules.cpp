@@ -25,7 +25,7 @@ RuleResult CheckTerminalSessionTuSize(const std::filesystem::path& repo_root) {
   result.hard_fail = true;
   constexpr std::size_t kCap = 600;
   const std::filesystem::path path = repo_root / "src/terminal/TerminalSession.cpp";
-  const std::size_t lines = CountFileLines(path);
+  const std::size_t lines = CountCodeLines(ReadRuleTarget(result, path));
   if (lines > kCap) {
     result.violations.push_back(Violation{
         .path = path,
@@ -129,16 +129,18 @@ RuleResult CheckTerminalSessionHeaderSize(const std::filesystem::path& repo_root
   RuleResult result;
   result.label = "TerminalSession.h header size";
   result.hard_fail = true;
-  constexpr std::size_t kCap = 337;
+  constexpr std::size_t kCap = 318;
   const std::filesystem::path path = repo_root / "src/terminal/TerminalSession.h";
-  const std::size_t lines = CountFileLines(path);
+  const std::size_t lines = CountCodeLines(ReadRuleTarget(result, path));
   if (lines > kCap) {
     result.violations.push_back(Violation{
         .path = path,
         .line = 1,
-        .message = "TerminalSession.h should stay at or below " + std::to_string(kCap) +
-                   " code lines (comments and blank lines excluded); move internal helpers "
-                   "out of the public header",
+        .message = "TerminalSession.h has " + std::to_string(lines) + " code lines and the cap is " +
+                   std::to_string(kCap) +
+                   ". The cap only goes down: give new state and its steps a type of their own beside the "
+                   "session (as TerminalEscapeScan, TerminalHostMode and TerminalScreenState are), and lower "
+                   "the cap when the header shrinks",
     });
   }
   return result;
@@ -148,7 +150,7 @@ RuleResult CheckTerminalSessionPrivateMethodCount(const std::filesystem::path& r
   RuleResult result;
   result.label = "TerminalSession.h private method count";
   result.hard_fail = true;
-  constexpr std::size_t kCap = 66;
+  constexpr std::size_t kCap = 56;
   const std::filesystem::path path = repo_root / "src/terminal/TerminalSession.h";
   const std::string text = ReadRuleTarget(result, path);
   const SourcePattern locked_helper_pattern(R"((?:void|bool|std::size_t)\s+\w+Locked\s*\()");

@@ -48,4 +48,25 @@ inline void ReleaseFreedHeap() {
 #endif
 }
 
+class FreedHeapTally {
+ public:
+  static constexpr std::uint64_t kReleaseAfterBytes = 4ull * 1024 * 1024;
+
+  [[nodiscard]] bool NoteFreed(std::uint64_t bytes) {
+    pending_bytes_ += bytes;
+    if (pending_bytes_ < kReleaseAfterBytes) {
+      return false;
+    }
+    pending_bytes_ = 0;
+    ++releases_due_;
+    return true;
+  }
+
+  std::uint64_t releases_due() const { return releases_due_; }
+
+ private:
+  std::uint64_t pending_bytes_ = 0;
+  std::uint64_t releases_due_ = 0;
+};
+
 }

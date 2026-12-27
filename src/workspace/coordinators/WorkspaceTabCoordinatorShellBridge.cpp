@@ -7,6 +7,7 @@
 #include "workspace/coordinators/WorkspaceDirtyPromptCoordinator.h"
 #include "workspace/coordinators/WorkspacePathMutationCoordinator.h"
 #include "workspace/services/PromptSurfaceService.h"
+#include "workspace/services/ClosedTabHeapRelease.h"
 
 #include "workspace/SettingFlags.h"
 #include "workspace/WorkspaceUiText.h"
@@ -44,6 +45,15 @@ bool FileIsBigEnoughToAnnounceTheRead(const std::filesystem::path& path) {
   std::error_code error;
   const std::uintmax_t size = std::filesystem::file_size(path, error);
   return !error && size >= kAnnounceReadAboveBytes;
+}
+
+NotificationService::Request FileOpenInProgressNotification(const std::filesystem::path& path) {
+  return {
+      .tone = NotificationService::Tone::Info,
+      .key = std::string(kFileOpenInProgressNotificationKey),
+      .message = "Opening " + path.filename().string() + "…",
+      .sticky = true,
+  };
 }
 
 NotificationService::Request SaveFailureNotification(const std::filesystem::path& path, std::string_view reason) {
@@ -122,7 +132,11 @@ TabCoordinator WorkspaceShell::MakeTabCoordinator() {
               },
           .request_automatic_git_sidebar_refresh =
               [this]() { RequestAutomaticGitSidebarRefresh(); },
-          .tab_closed = [this](std::uint64_t stable_id) { MakePromptSurfaceService().OnTabClosed(stable_id); },
+          .tab_closed =
+              [this](std::uint64_t stable_id, std::uint64_t content_bytes) {
+                MakePromptSurfaceService().OnTabClosed(stable_id);
+                ReleaseHeapAfterClosedContent(glue_->closed_tab_heap, media_background_executor_, content_bytes);
+              },
           .request_external_change_banner =
               [this](const std::filesystem::path& path) {
                 SetEditorBanner(context_.current_project_state,
@@ -146,12 +160,7 @@ TabCoordinator WorkspaceShell::MakeTabCoordinator() {
           .begin_async_file_read =
               [this](const std::filesystem::path& path) {
                 if (FileIsBigEnoughToAnnounceTheRead(path)) {
-                  Notify(NotificationService::Request{
-                      .tone = NotificationService::Tone::Info,
-                      .key = std::string(kFileOpenInProgressNotificationKey),
-                      .message = "Opening " + path.filename().string() + "…",
-                      .sticky = true,
-                  });
+                  Notify(FileOpenInProgressNotification(path));
                 }
                 auto loaded = std::make_shared<editor::TextViewport>();
                 const EditorPreferenceSettings settings = ResolveEditorPreferenceSettings(

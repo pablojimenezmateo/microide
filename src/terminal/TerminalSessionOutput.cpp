@@ -27,11 +27,24 @@ constexpr std::size_t kMaxEscapeSequenceLength = 8192;
 
 }
 
-void TerminalSession::AbandonEscapeSequenceLocked() {
+struct TerminalSession::OutputScanner {
+  enum class ControlStringByte { Consumed, Reprocess };
+
+  TerminalSession& s;
+  TerminalEscapeScan& scan;
+
+  void Abandon();
+  void ConsumeGroundByte(unsigned char byte);
+  void ConsumeUtf8Byte(unsigned char byte);
+  void ConsumeAfterEscapeByte(unsigned char byte);
+  void ConsumeIntermediateByte(unsigned char byte);
+  void ConsumeCsiByte(unsigned char byte);
+  ControlStringByte ConsumeControlStringByte(unsigned char byte);
+};
+
+void TerminalSession::OutputScanner::Abandon() {
   util::AddPerformanceCounter(util::PerfCounterId::TerminalEscapeSequencesAborted);
-  escape_sequence_buffer_.clear();
-  escape_mode_ = EscapeMode::None;
-  osc_escape_pending_ = false;
+  scan.Enter(TerminalEscapeMode::None);
 }
 
 namespace {
@@ -42,8 +55,8 @@ constexpr std::string_view kShellExited = "[process exited · Enter starts a new
 }
 
 void TerminalSession::EmitProcessExitMarkerLocked() {
-  AbandonEscapeSequenceLocked();
-  pending_utf8_sequence_.clear();
+  OutputScanner{*this, escape_}.Abandon();
+  escape_.pending_utf8.clear();
   if (use_alternate_screen_) {
     SetAlternateScreenLocked(false, false);
   }
@@ -111,31 +124,32 @@ void TerminalSession::AppendOutputLocked(std::string_view data) {
     lines_.push_back(TerminalLine{});
   }
 
+  OutputScanner scanner{*this, escape_};
   for (std::size_t data_index = 0; data_index < data.size(); ++data_index) {
     const unsigned char byte = static_cast<unsigned char>(data[data_index]);
-    switch (escape_mode_) {
-      case EscapeMode::None:
-        if (byte >= 0x20 && byte < 0x7F && pending_utf8_sequence_.empty()) {
+    switch (escape_.mode) {
+      case TerminalEscapeMode::None:
+        if (byte >= 0x20 && byte < 0x7F && escape_.pending_utf8.empty()) {
           if (const std::size_t consumed = PutAsciiRunLocked(data.substr(data_index));
               consumed > 0) {
             data_index += consumed - 1;
             continue;
           }
         }
-        ConsumeGroundByteLocked(byte);
+        scanner.ConsumeGroundByte(byte);
         break;
-      case EscapeMode::AfterEscape:
-        ConsumeAfterEscapeByteLocked(byte);
+      case TerminalEscapeMode::AfterEscape:
+        scanner.ConsumeAfterEscapeByte(byte);
         break;
-      case EscapeMode::Intermediate:
-        ConsumeIntermediateByteLocked(byte);
+      case TerminalEscapeMode::Intermediate:
+        scanner.ConsumeIntermediateByte(byte);
         break;
-      case EscapeMode::Csi:
-        ConsumeCsiByteLocked(byte);
+      case TerminalEscapeMode::Csi:
+        scanner.ConsumeCsiByte(byte);
         break;
-      case EscapeMode::Osc:
-      case EscapeMode::StringPayload:
-        if (ConsumeControlStringByteLocked(byte) == ControlStringByte::Reprocess) {
+      case TerminalEscapeMode::Osc:
+      case TerminalEscapeMode::StringPayload:
+        if (scanner.ConsumeControlStringByte(byte) == OutputScanner::ControlStringByte::Reprocess) {
           --data_index;
         }
         break;
@@ -144,136 +158,6 @@ void TerminalSession::AppendOutputLocked(std::string_view data) {
 
   TrimScrollbackLocked();
   AdvanceSnapshotGenerationLocked();
-}
-
-void TerminalSession::EnterEscapeModeLocked(EscapeMode mode) {
-  escape_sequence_buffer_.clear();
-  escape_mode_ = mode;
-  osc_escape_pending_ = false;
-}
-
-void TerminalSession::ConsumeGroundByteLocked(unsigned char byte) {
-  if (byte == '\x1b') {
-    if (!pending_utf8_sequence_.empty()) {
-      PutGlyphLocked(util::kUtf8ReplacementChar);
-      pending_utf8_sequence_.clear();
-    }
-    EnterEscapeModeLocked(EscapeMode::AfterEscape);
-    return;
-  }
-  if (!pending_utf8_sequence_.empty() && byte < 0x80) {
-    PutGlyphLocked(util::kUtf8ReplacementChar);
-    pending_utf8_sequence_.clear();
-  }
-  switch (byte) {
-    case '\r':
-    case '\n':
-    case '\v':
-    case '\f':
-    case '\b':
-    case '\a':
-    case 0x0e:
-    case 0x0f:
-    case '\t':
-      ExecuteC0Locked(byte);
-      return;
-    case 0x7f:
-      return;
-    default:
-      break;
-  }
-  if (byte < 0x20) {
-    return;
-  }
-  if (byte < 0x80) {
-    const char glyph = static_cast<char>(byte);
-    PutGlyphLocked(std::string_view(&glyph, 1));
-    return;
-  }
-  ConsumeUtf8ByteLocked(byte);
-}
-
-void TerminalSession::ConsumeUtf8ByteLocked(unsigned char byte) {
-  if (!pending_utf8_sequence_.empty() && !util::IsUtf8ContinuationByte(byte)) {
-    PutGlyphLocked(util::kUtf8ReplacementChar);
-    pending_utf8_sequence_.clear();
-  }
-  if (pending_utf8_sequence_.empty()) {
-    const std::size_t sequence_length = util::Utf8SequenceLength(byte);
-    if (sequence_length == 0) {
-      PutGlyphLocked(util::kUtf8ReplacementChar);
-      return;
-    }
-    pending_utf8_sequence_.push_back(static_cast<char>(byte));
-    if (sequence_length == 1) {
-      PutGlyphLocked(pending_utf8_sequence_);
-      pending_utf8_sequence_.clear();
-    }
-    return;
-  }
-  pending_utf8_sequence_.push_back(static_cast<char>(byte));
-  const std::size_t sequence_length =
-      util::Utf8SequenceLength(static_cast<unsigned char>(pending_utf8_sequence_.front()));
-  if (sequence_length != 0 && pending_utf8_sequence_.size() >= sequence_length) {
-    PutGlyphLocked(pending_utf8_sequence_);
-    pending_utf8_sequence_.clear();
-  }
-}
-
-void TerminalSession::ConsumeAfterEscapeByteLocked(unsigned char byte) {
-  if (byte < 0x20 && !IsCanOrSub(byte)) {
-    ExecuteC0Locked(byte);
-    return;
-  }
-  if (byte >= 0x20 && byte <= 0x2f) {
-    EnterEscapeModeLocked(EscapeMode::Intermediate);
-    escape_sequence_buffer_.push_back(static_cast<char>(byte));
-    return;
-  }
-  switch (byte) {
-    case '[':
-      EnterEscapeModeLocked(EscapeMode::Csi);
-      escape_sequence_buffer_.push_back('[');
-      return;
-    case ']':
-      EnterEscapeModeLocked(EscapeMode::Osc);
-      escape_sequence_buffer_.push_back(']');
-      return;
-    case 'P':
-    case 'X':
-    case '^':
-    case '_':
-      EnterEscapeModeLocked(EscapeMode::StringPayload);
-      return;
-    case '7':
-      SaveCursorLocked();
-      break;
-    case '8':
-      RestoreCursorLocked();
-      break;
-    case 'H':
-      tab_stops_.Set(cursor_column_, columns_, true);
-      break;
-    case 'c':
-      FullResetLocked();
-      break;
-    case 'Z':
-      SendBytesLocked("\x1b[?1;2c");
-      break;
-    case 'D':
-      AdvanceCursorRowLocked();
-      break;
-    case 'E':
-      AdvanceCursorRowLocked();
-      cursor_column_ = 0;
-      break;
-    case 'M':
-      ReverseIndexLocked();
-      break;
-    default:
-      break;
-  }
-  EnterEscapeModeLocked(EscapeMode::None);
 }
 
 void TerminalSession::FullResetLocked() {
@@ -298,97 +182,221 @@ void TerminalSession::ReverseIndexLocked() {
   }
 }
 
-void TerminalSession::ConsumeIntermediateByteLocked(unsigned char byte) {
-  if (byte == 0x1b) {
-    EnterEscapeModeLocked(EscapeMode::AfterEscape);
+void TerminalSession::OutputScanner::ConsumeGroundByte(unsigned char byte) {
+  if (byte == '\x1b') {
+    if (!scan.pending_utf8.empty()) {
+      s.PutGlyphLocked(util::kUtf8ReplacementChar);
+      scan.pending_utf8.clear();
+    }
+    scan.Enter(TerminalEscapeMode::AfterEscape);
     return;
   }
-  if (IsCanOrSub(byte)) {
-    EnterEscapeModeLocked(EscapeMode::None);
+  if (!scan.pending_utf8.empty() && byte < 0x80) {
+    s.PutGlyphLocked(util::kUtf8ReplacementChar);
+    scan.pending_utf8.clear();
+  }
+  switch (byte) {
+    case '\r':
+    case '\n':
+    case '\v':
+    case '\f':
+    case '\b':
+    case '\a':
+    case 0x0e:
+    case 0x0f:
+    case '\t':
+      s.ExecuteC0Locked(byte);
+      return;
+    case 0x7f:
+      return;
+    default:
+      break;
+  }
+  if (byte < 0x20) {
+    return;
+  }
+  if (byte < 0x80) {
+    const char glyph = static_cast<char>(byte);
+    s.PutGlyphLocked(std::string_view(&glyph, 1));
+    return;
+  }
+  ConsumeUtf8Byte(byte);
+}
+
+void TerminalSession::OutputScanner::ConsumeUtf8Byte(unsigned char byte) {
+  if (!scan.pending_utf8.empty() && !util::IsUtf8ContinuationByte(byte)) {
+    s.PutGlyphLocked(util::kUtf8ReplacementChar);
+    scan.pending_utf8.clear();
+  }
+  if (scan.pending_utf8.empty()) {
+    const std::size_t sequence_length = util::Utf8SequenceLength(byte);
+    if (sequence_length == 0) {
+      s.PutGlyphLocked(util::kUtf8ReplacementChar);
+      return;
+    }
+    scan.pending_utf8.push_back(static_cast<char>(byte));
+    if (sequence_length == 1) {
+      s.PutGlyphLocked(scan.pending_utf8);
+      scan.pending_utf8.clear();
+    }
+    return;
+  }
+  scan.pending_utf8.push_back(static_cast<char>(byte));
+  const std::size_t sequence_length =
+      util::Utf8SequenceLength(static_cast<unsigned char>(scan.pending_utf8.front()));
+  if (sequence_length != 0 && scan.pending_utf8.size() >= sequence_length) {
+    s.PutGlyphLocked(scan.pending_utf8);
+    scan.pending_utf8.clear();
+  }
+}
+
+void TerminalSession::OutputScanner::ConsumeAfterEscapeByte(unsigned char byte) {
+  if (byte < 0x20 && !IsCanOrSub(byte)) {
+    s.ExecuteC0Locked(byte);
     return;
   }
   if (byte >= 0x20 && byte <= 0x2f) {
-    if (escape_sequence_buffer_.size() > kMaxEscapeSequenceLength) {
-      AbandonEscapeSequenceLocked();
-      return;
-    }
-    escape_sequence_buffer_.push_back(static_cast<char>(byte));
+    scan.Enter(TerminalEscapeMode::Intermediate);
+    scan.sequence.push_back(static_cast<char>(byte));
     return;
   }
-  if (escape_sequence_buffer_.size() == 1) {
-    const bool graphics = byte == '0';
-    if (escape_sequence_buffer_.front() == '(') {
-      charsets_.g0_dec_graphics = graphics;
-    } else if (escape_sequence_buffer_.front() == ')') {
-      charsets_.g1_dec_graphics = graphics;
-    }
+  switch (byte) {
+    case '[':
+      scan.Enter(TerminalEscapeMode::Csi);
+      scan.sequence.push_back('[');
+      return;
+    case ']':
+      scan.Enter(TerminalEscapeMode::Osc);
+      scan.sequence.push_back(']');
+      return;
+    case 'P':
+    case 'X':
+    case '^':
+    case '_':
+      scan.Enter(TerminalEscapeMode::StringPayload);
+      return;
+    case '7':
+      s.SaveCursorLocked();
+      break;
+    case '8':
+      s.RestoreCursorLocked();
+      break;
+    case 'H':
+      s.tab_stops_.Set(s.cursor_column_, s.columns_, true);
+      break;
+    case 'c':
+      s.FullResetLocked();
+      break;
+    case 'Z':
+      s.SendBytesLocked("\x1b[?1;2c");
+      break;
+    case 'D':
+      s.AdvanceCursorRowLocked();
+      break;
+    case 'E':
+      s.AdvanceCursorRowLocked();
+      s.cursor_column_ = 0;
+      break;
+    case 'M':
+      s.ReverseIndexLocked();
+      break;
+    default:
+      break;
   }
-  EnterEscapeModeLocked(EscapeMode::None);
+  scan.Enter(TerminalEscapeMode::None);
 }
 
-void TerminalSession::ConsumeCsiByteLocked(unsigned char byte) {
+void TerminalSession::OutputScanner::ConsumeIntermediateByte(unsigned char byte) {
   if (byte == 0x1b) {
-    EnterEscapeModeLocked(EscapeMode::AfterEscape);
+    scan.Enter(TerminalEscapeMode::AfterEscape);
     return;
   }
   if (IsCanOrSub(byte)) {
-    EnterEscapeModeLocked(EscapeMode::None);
+    scan.Enter(TerminalEscapeMode::None);
+    return;
+  }
+  if (byte >= 0x20 && byte <= 0x2f) {
+    if (scan.sequence.size() > kMaxEscapeSequenceLength) {
+      Abandon();
+      return;
+    }
+    scan.sequence.push_back(static_cast<char>(byte));
+    return;
+  }
+  if (scan.sequence.size() == 1) {
+    const bool graphics = byte == '0';
+    if (scan.sequence.front() == '(') {
+      s.charsets_.g0_dec_graphics = graphics;
+    } else if (scan.sequence.front() == ')') {
+      s.charsets_.g1_dec_graphics = graphics;
+    }
+  }
+  scan.Enter(TerminalEscapeMode::None);
+}
+
+void TerminalSession::OutputScanner::ConsumeCsiByte(unsigned char byte) {
+  if (byte == 0x1b) {
+    scan.Enter(TerminalEscapeMode::AfterEscape);
+    return;
+  }
+  if (IsCanOrSub(byte)) {
+    scan.Enter(TerminalEscapeMode::None);
     return;
   }
   if (byte < 0x20) {
-    ExecuteC0Locked(byte);
+    s.ExecuteC0Locked(byte);
     return;
   }
-  escape_sequence_buffer_.push_back(static_cast<char>(byte));
+  scan.sequence.push_back(static_cast<char>(byte));
   if (byte >= '@' && byte <= '~') {
-    HandleEscapeSequenceLocked(escape_sequence_buffer_);
-    EnterEscapeModeLocked(EscapeMode::None);
-  } else if (escape_sequence_buffer_.size() > kMaxEscapeSequenceLength) {
-    AbandonEscapeSequenceLocked();
+    s.HandleEscapeSequenceLocked(scan.sequence);
+    scan.Enter(TerminalEscapeMode::None);
+  } else if (scan.sequence.size() > kMaxEscapeSequenceLength) {
+    Abandon();
   }
 }
 
-TerminalSession::ControlStringByte TerminalSession::ConsumeControlStringByteLocked(
+TerminalSession::OutputScanner::ControlStringByte TerminalSession::OutputScanner::ConsumeControlStringByte(
     unsigned char byte) {
-  const bool osc = escape_mode_ == EscapeMode::Osc;
-  const auto finish = [this, osc](EscapeMode next) {
+  const bool osc = scan.mode == TerminalEscapeMode::Osc;
+  const auto finish = [this, osc](TerminalEscapeMode next) {
     if (osc) {
-      HandleOscSequenceLocked(escape_sequence_buffer_);
+      s.HandleOscSequenceLocked(scan.sequence);
     }
-    EnterEscapeModeLocked(next);
+    scan.Enter(next);
   };
   if (IsCanOrSub(byte)) {
-    EnterEscapeModeLocked(EscapeMode::None);
+    scan.Enter(TerminalEscapeMode::None);
     return ControlStringByte::Consumed;
   }
-  if (osc_escape_pending_) {
-    osc_escape_pending_ = false;
+  if (scan.osc_escape_pending) {
+    scan.osc_escape_pending = false;
     if (byte == '\\') {
-      finish(EscapeMode::None);
+      finish(TerminalEscapeMode::None);
       return ControlStringByte::Consumed;
     }
-    finish(EscapeMode::AfterEscape);
+    finish(TerminalEscapeMode::AfterEscape);
     return ControlStringByte::Reprocess;
   }
   if (byte == '\a') {
-    finish(EscapeMode::None);
+    finish(TerminalEscapeMode::None);
     return ControlStringByte::Consumed;
   }
   if (byte == '\x1b') {
-    osc_escape_pending_ = true;
+    scan.osc_escape_pending = true;
     return ControlStringByte::Consumed;
   }
   if (!osc) {
     return ControlStringByte::Consumed;
   }
-  if (escape_sequence_buffer_.size() > kMaxEscapeSequenceLength) {
+  if (scan.sequence.size() > kMaxEscapeSequenceLength) {
     util::AddPerformanceCounter(util::PerfCounterId::TerminalEscapeSequencesAborted);
-    oversized_osc52_dropped_ =
-        oversized_osc52_dropped_ || std::string_view(escape_sequence_buffer_).starts_with("]52;");
-    EnterEscapeModeLocked(EscapeMode::StringPayload);
+    s.oversized_osc52_dropped_ =
+        s.oversized_osc52_dropped_ || std::string_view(scan.sequence).starts_with("]52;");
+    scan.Enter(TerminalEscapeMode::StringPayload);
     return ControlStringByte::Consumed;
   }
-  escape_sequence_buffer_.push_back(static_cast<char>(byte));
+  scan.sequence.push_back(static_cast<char>(byte));
   return ControlStringByte::Consumed;
 }
 

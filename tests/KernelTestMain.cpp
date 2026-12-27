@@ -62,6 +62,7 @@ void RegisterInlineVectorTests(std::vector<TestCase>& tests);
 void RegisterMemoTests(std::vector<TestCase>& tests);
 void RegisterSmallVectorTests(std::vector<TestCase>& tests);
 void RegisterFlatDedupSetTests(std::vector<TestCase>& tests);
+void RegisterLargeBlockPoolTests(std::vector<TestCase>& tests);
 void RegisterParseTests(std::vector<TestCase>& tests);
 void RegisterRevisionTests(std::vector<TestCase>& tests);
 void RegisterJsonValueTests(std::vector<TestCase>& tests);
@@ -190,6 +191,7 @@ void RegisterKernelTests(std::vector<TestCase>& tests) {
   RegisterMemoTests(tests);
   RegisterSmallVectorTests(tests);
   RegisterFlatDedupSetTests(tests);
+  RegisterLargeBlockPoolTests(tests);
   RegisterParseTests(tests);
   RegisterRevisionTests(tests);
   RegisterJsonValueTests(tests);

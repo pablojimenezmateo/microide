@@ -24,6 +24,7 @@
 #include "editor/SyntaxHighlighter.h"
 #include "editor/TextBuffer.h"
 #include "editor/TextLayout.h"
+#include "editor/DocumentSpliceLog.h"
 #include "editor/TextLayoutCache.h"
 #include "editor/TextViewportMemberPolicies.h"
 #include "editor/TextViewportUndoHistory.h"
@@ -385,6 +386,7 @@ class TextViewport {
     std::size_t column = 0;
   };
   LineCaret CaretForLine(std::size_t line_index) const;
+  LineCaret CaretAtVisualColumn(std::size_t caret_visual) const;
 
   const LayoutLine& VisibleLineLayoutRef(std::size_t line_index) const;
   bool VisibleLineLruIsConsistentForTesting() const {
@@ -397,6 +399,8 @@ class TextViewport {
   const LayoutLine& VisibleWrappedRowLayoutRef(std::size_t visual_row_index) const;
   LineCaret CaretForWrappedRow(std::size_t visual_row_index,
                                std::size_t cursor_visual_row) const;
+  LineCaret CaretOnWrappedRow(std::size_t visual_row_index, const TextPosition& caret,
+                              WrapRowAffinity affinity, std::size_t caret_visual) const;
 
   LayoutLine VisibleWrappedRowLayout(std::size_t visual_row_index) const;
   LayoutLine VisibleWrappedRowLayout(std::size_t visual_row_index,
@@ -552,14 +556,15 @@ class TextViewport {
     last_applied_edit_ = TextViewportUndoHistory::BuildAppliedEdit(entry, forward);
     last_applied_edit_line_span_ = TextViewportUndoHistory::BuildAppliedEditLineSpan(entry, forward);
     last_applied_edit_base_revision_ = base_revision;
-    last_applied_line_moves_ = last_applied_edit_.has_value()
+    last_applied_line_moves_ = last_applied_edit_.has_value() && entry.site_line_moves.empty()
                                    ? std::vector<AppliedLineMove>()
-                                   : TextViewportUndoHistory::BuildAppliedLineMoves(entry, forward);
+                                   : TextViewportUndoHistory::LineMovesOf(entry, forward);
     last_applied_edit_revision_ = document_ != nullptr ? document_->content_revision : 0;
   }
-  void SetLastAppliedEditFromSites(const HistoryEntry& aggregate, std::size_t edited_sites,
-                                   std::span<const detail::MultiCaretRemapSite> sites_bottom_last,
-                                   std::uint64_t base_revision);
+  static ReversibleLineMoves LineMovesOfSites(std::span<const detail::MultiCaretRemapSite> sites_bottom_last);
+  void RecordLineMovesOfSites(HistoryEntry& aggregate, std::size_t edited_sites,
+                              std::span<const detail::MultiCaretRemapSite> sites_bottom_last,
+                              std::uint64_t base_revision);
   void ClearLastAppliedEdit() {
     last_applied_edit_.reset();
     last_applied_line_moves_.clear();
@@ -586,6 +591,7 @@ class TextViewport {
     bool placeholder = true;
     bool dirty = false;
     std::uint64_t content_revision = NextDocumentRevisionBase();
+    DocumentSpliceLog splice_log;
     std::uint64_t load_generation = 0;
     std::uint32_t saves_in_flight = 0;
     std::shared_ptr<LastOwnWrite> own_write = std::make_shared<LastOwnWrite>();
@@ -802,6 +808,9 @@ class TextViewport {
     }
   }
   void EnsureWrappedRowLayouts() const;
+  bool OwesItsOwnLayoutSplices() const;
+  void FollowSharedDocumentWrappedRows() const;
+  void FollowSharedDocumentLineWidths() const;
   WrappedRowLayout WrappedRowAt(std::size_t visual_row_index) const;
   std::size_t WrappedRowCount() const;
   std::size_t LineVisualWidthFromWrappedRows(std::size_t line_index) const;
@@ -835,9 +844,11 @@ class TextViewport {
   std::size_t CaretVisualRow(const TextPosition& caret,
                              WrapRowAffinity affinity,
                              std::optional<std::size_t> caret_visual) const;
+  LineCaret CaretOnOwnWrappedRow(std::size_t visual_row_index, std::size_t caret_line,
+                                 std::size_t caret_visual) const;
   std::size_t ResolveSoftWrapCursorColumnForTargetRow(std::size_t preferred_column,
                                                       std::size_t target_row) const;
-  WrapRowAffinity AffinityForRowLanding(std::size_t row_index, std::size_t visual_column) const;
+  WrapRowAffinity AffinityForRowLanding(std::size_t row_index, const TextPosition& landed) const;
   struct ViewLineBounds {
     std::size_t first = 0;
     std::size_t last = 0;
@@ -938,6 +949,7 @@ class TextViewport {
   mutable bool last_highlight_state_exact_ = true;
   mutable std::uint64_t highlight_state_content_revision_ = 0;
   mutable std::uint64_t highlight_state_syntax_revision_ = 0;
+  mutable std::uint64_t initial_highlight_state_head_revision_ = 0;
   mutable std::size_t highlight_queries_ = 0;
   mutable std::size_t highlight_hits_ = 0;
   mutable std::size_t highlight_state_advances_ = 0;
@@ -945,6 +957,8 @@ class TextViewport {
   std::optional<TextPosition> selection_anchor_;
   mutable bool caret_bounds_reported_ = false;
   std::vector<SelectionRange> expand_selection_history_;
+  std::uint64_t expand_selection_history_revision_ = 0;
+  bool ExpandSelectionHistoryEndsAt(const SelectionRange& current) const;
   std::optional<AppliedEdit> last_applied_edit_;
   std::uint64_t last_applied_edit_base_revision_ = 0;
   std::uint64_t last_applied_edit_revision_ = 0;

@@ -338,6 +338,28 @@ void RunPaintedScrollbarRuleFixtures() {
          "a scan with no translation units must report a violation, not pass vacuously");
 }
 
+void RunTerminalSessionHeaderSizeFixtures() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path();
+  const RuleResult absent = CheckTerminalSessionHeaderSize(root);
+  Expect(!absent.missing_targets.empty() && absent.violations.empty(),
+         "a session header that is not where the rule looks is a missing target, not a header of no lines");
+
+  const std::filesystem::path header = root / "src/terminal/TerminalSession.h";
+  const auto header_of = [](std::size_t members) {
+    std::string text = "class TerminalSession {\n";
+    for (std::size_t member = 0; member < members; ++member) {
+      text += "  int member_" + std::to_string(member) + " = 0;\n";
+    }
+    return text + "};\n";
+  };
+  WriteFile(header, header_of(40));
+  const RuleResult small = CheckTerminalSessionHeaderSize(root);
+  Expect(small.violations.empty() && small.missing_targets.empty(), "a header under the cap passes");
+  WriteFile(header, header_of(400));
+  Expect(!CheckTerminalSessionHeaderSize(root).violations.empty(), "a header over the cap is a violation");
+}
+
 void RunMissingRuleTargetFixtures() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path();
@@ -1086,6 +1108,7 @@ void RunAllRuleFixtures() {
   RunWheelFocusRuleFixtures();
   RunQueuedModifiersRuleFixtures();
   RunMissingRuleTargetFixtures();
+  RunTerminalSessionHeaderSizeFixtures();
   RunPerfCounterProducerRuleFixtures();
   RunEditorGroupsSplitTreeRuleFixtures();
   RunOutputRevealRuleFixtures();

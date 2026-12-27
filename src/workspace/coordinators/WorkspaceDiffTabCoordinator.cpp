@@ -63,7 +63,7 @@ CompareTabLoadRequest CompareLoadRequestFor(const CompareTabState& compare, cons
   return CompareTabLoadRequest{
       .path = compare.path,
       .root = project.root,
-      .launcher = &project.launcher(),
+      .launcher = project.shared_launcher(),
       .left_path = compare.left_path,
       .left_ref = compare.commit_hash,
       .left_held = CompareLeftSideIsHeld(compare) ? compare.left_content : nullptr,

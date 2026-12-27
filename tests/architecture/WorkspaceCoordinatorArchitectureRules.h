@@ -23,13 +23,14 @@ RuleResult CheckNoFallbackEditorViewportSymbols(const std::filesystem::path& rep
 RuleResult CheckCoordinatorOperationsAreCalled(const std::filesystem::path& repo_root);
 RuleResult CheckRedrawHooksAreRequestFrame(const std::filesystem::path& repo_root);
 RuleResult CheckGitGathersRunOnTheGatherWorker(const std::filesystem::path& repo_root);
+RuleResult CheckReadWorkerStepsOwnWhatTheyTouch(const std::filesystem::path& repo_root);
 RuleResult CheckFactoryHooksDoNotForwardToServices(const std::filesystem::path& repo_root);
 RuleResult CheckFactoryHooksDoNotForwardToServicesAtCap(const std::filesystem::path& repo_root,
                                                         std::size_t cap);
 std::size_t CountServiceForwardingHooks(const std::filesystem::path& repo_root,
                                         std::vector<Violation>* where);
 
-inline constexpr std::size_t kMaxServiceForwardingHooks = 39;
+inline constexpr std::size_t kMaxServiceForwardingHooks = 38;
 
 RuleResult CheckWorkspaceGitCallsRatchetDown(const std::filesystem::path& repo_root);
 RuleResult CheckWorkspaceGitCallsRatchetDownAtCap(const std::filesystem::path& repo_root, std::size_t cap);

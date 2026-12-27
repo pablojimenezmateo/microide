@@ -293,7 +293,11 @@ std::size_t NextUtf8Boundary(std::string_view text, std::size_t offset) {
   if (offset >= text.size()) {
     return text.size();
   }
-  return std::min(text.size(), offset + Utf8SequenceLength(text, offset));
+  std::size_t next = std::min(text.size(), offset + Utf8SequenceLength(text, offset));
+  while (next < text.size() && IsUtf8ContinuationByte(static_cast<unsigned char>(text[next]))) {
+    ++next;
+  }
+  return next;
 }
 
 std::size_t Utf8ByteBudgetPrefixLength(std::string_view text, std::size_t max_bytes) {
@@ -1043,27 +1047,6 @@ LineShape MeasureLines(std::string_view content) {
   }
   shape.last_line_size = content.size() - line_start;
   return shape;
-}
-
-void SplitLineViewsInto(std::string_view content, std::vector<std::string_view>& lines) {
-  lines.clear();
-  std::size_t line_start = 0;
-  for (std::size_t i = 0; i < content.size(); ++i) {
-    if (content[i] != '\r' && content[i] != '\n') {
-      continue;
-    }
-    lines.push_back(content.substr(line_start, i - line_start));
-    if (content[i] == '\r' && i + 1 < content.size() && content[i + 1] == '\n') {
-      ++i;
-    }
-    line_start = i + 1;
-  }
-  if (line_start <= content.size()) {
-    lines.push_back(content.substr(line_start));
-  }
-  if (lines.empty()) {
-    lines.emplace_back();
-  }
 }
 
 std::vector<std::string_view> SplitLineViews(std::string_view content) {

@@ -153,7 +153,8 @@ Shell and coordinators
 - The shell is a thin orchestrator: `WorkspaceShell.h` <= 400 and `WorkspaceShell.cpp` <= 600 code lines, `WorkspaceShellMembers.inc` under a cap that ratchets DOWN (read it from the test, never from memory), companion TUs capped at 45. New behavior lands on a service. `CheckShellFileSize`, `CheckWorkspaceShellCompanionTuCount`
 - `Make*Service()`/`Make*Coordinator()` results are bound by reference and never captured by value into a lambda. `CheckShellGlueIsBoundByReference`, `CheckFactoryResultsAreNotCapturedByValue`
 - No `platform::RunSubprocess` and no synchronous subprocess wait in workspace code; dispatch through `ProjectBackgroundExecutor`. `CheckNoSynchronousSubprocessInWorkspace`, `CheckNoSynchronousSubprocessWaitInWorkspace`
-- A git gather (`run_off_shell_thread`) runs on `file_io_.gathers`, never on a file reader: closing or leaving a project cancels that project's gathers without waiting, and close flushes only true file reads. `CheckGitGathersRunOnTheGatherWorker`
+- A git gather (`run_off_shell_thread`) runs on `file_io_.gathers`, never on a file reader: closing or leaving a project cancels that project's gathers without waiting. `CheckGitGathersRunOnTheGatherWorker`
+- Closing or leaving a project cancels its file reads and waits for none: a read's `on_worker` step captures values and shared pointers only (no `this`, reference or address; a launcher as `shared_launcher()`), and only a save in flight is waited for. `CheckReadWorkerStepsOwnWhatTheyTouch`
 - `project::` git entry points called from `src/workspace` outside the git worker units are counted against a cap that ratchets DOWN; a diff reads git through `git/CompareTabLoad` on the reader thread. `CheckWorkspaceGitCallsRatchetDown`
 - Overlays hide through `DismissOverlay` / `HideOverlay(state)`, never a bare `overlay.visible = false`. `CheckOverlayDismissalIsCentralized`
 - A coordinator calls the services it uses through a `Services` struct of references, not through one-line `Make*` hooks that only forward to a service; the count of such hooks ratchets DOWN (read the cap from the test). A hook stays only as a test seam a test actually fakes. `CheckFactoryHooksDoNotForwardToServices`
@@ -206,6 +207,7 @@ User-visible text
 
 Design system (vocabulary and component catalog: `guidelines/ui-shell.md` § Design system)
 - UI sizes are the tokens of `workspace/UiMetrics.h`, or expressions of them; a named literal size elsewhere in `src/workspace` counts against a cap that ratchets DOWN (read it from the test). `CheckChromeSizeConstantsRatchetDown`
+- A spacing written inline is a gap token or a sum of them; an inline `8`, `12`, `14`, `16` or `18` operand in `src/workspace` counts against a cap that ratchets DOWN (read it from the test). `CheckInlineSpacingRatchetsDown`
 - Colours are `render::Theme` roles, and a state colour is a tone through `render/TonePaint.h`; `SDL_Color` literals in `src/workspace` are capped. `CheckChromeColorLiteralsRatchetDown`
 - A mark is a drawn glyph, never a typed character: none of `◆ ◐ ● ○ ◌ ✓ ✕ × ■ ▸ ▾ ⌄ ⌃ ‹ ↑ ↓ ⋯ ⇅` in a `src/workspace` string literal (exempt: `control/` protocol text, `WindowTitleText.h`). `CheckMarksAreDrawnNotTyped`
 - A text action is the one filled primary of its surface (`DrawPrimaryAction`) or a plain text action (`DrawTextAction`), a toggle shows "on" as a neutral fill (`DrawTextToggle`), and nothing is a bordered box: the bordered style is deleted and no site may draw one again. `CheckNoBorderedButtons`
@@ -241,6 +243,7 @@ same change when an invariant moves.
 - `guidelines/architecture.md`: handbook summary of subsystem boundaries
 - `guidelines/host-services.md`: service and integration rules
 - `guidelines/ui-shell.md`: shell composition and render-path rules
+- `guidelines/android-ui.md`: the Android app's design system: colour roles, type roles, size tokens, the control catalogue and its checks
 - `guidelines/cpp.md`: C++ ownership and implementation guidance
 - `guidelines/plugins.md`: plugin extension rules and boundaries
 - `guidelines/performance.md`: profiling and performance expectations

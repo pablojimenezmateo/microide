@@ -106,7 +106,7 @@
   bool ConsumePostRenderSettleFrame();
   void RequestActiveHighlightPrefetch();
   void OnFramePresented();
-  util::InlineVector<SDL_FRect, 6> FloatingChromeRects() const;
+  util::InlineVector<SDL_FRect, 8> FloatingChromeRects(FloatingSurfaces which) const;
   RenderInvalidation ConsumePendingRenderInvalidation();
   void RequestQuit(bool forced = false);
   bool ConsumeQuitRequested();
@@ -356,7 +356,7 @@
   void RefreshPluginSurfacesForReactivation();
   bool ReloadPluginsIfPluginAssetsChanged(bool force_check);
   bool ReloadProjectIfFilesChanged();
-  void ApplyProjectChangeBatch(const project::ProjectChangeBatch& batch);
+  bool ApplyProjectChangeBatch(const project::ProjectChangeBatch& batch);
   void RefreshProjectFileViews();
   void ApplyExternalFileChange(const std::filesystem::path& normalized_path,
                                std::set<std::filesystem::path>& dirty_external_paths,

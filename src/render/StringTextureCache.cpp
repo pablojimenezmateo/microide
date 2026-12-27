@@ -67,37 +67,16 @@ const StringTextureCache::Entry* StringTextureCache::Insert(std::string_view tex
   const Entry entry{.texture = texture, .width = width, .height = height};
   const std::size_t entry_bytes = EntryByteCost(width, height);
 
-  Map::node_type recycled;
-  if (!entries_.empty() &&
-      (entries_.size() + 1 > kMaxEntries || bytes_ + entry_bytes > kMaxBytes)) {
-    if (const auto victim_it = EvictOldest(); victim_it != entries_.end()) {
-      recycled = entries_.extract(victim_it);
+  Map::iterator map_it = entries_.find(KeyView{.text = text, .color = color});
+  if (map_it != entries_.end()) {
+    LruUnlink(map_it->second);
+    bytes_ -= EntryByteCost(map_it->second.entry.width, map_it->second.entry.height);
+    if (map_it->second.entry.texture != nullptr && map_it->second.entry.texture != texture) {
+      SDL_DestroyTexture(map_it->second.entry.texture);
     }
-  }
-
-  Map::iterator map_it;
-  if (!recycled.empty()) {
-    ReserveRoundedKeyCapacity(recycled.key().text, text.size());
-    recycled.key().text.assign(text);
-    recycled.key().color = color;
-    recycled.mapped() = Node{.entry = entry};
-    util::AddPerformanceCounter(util::PerfCounterId::RenderTextTextureCacheRecycled);
-    map_it = entries_.insert(std::move(recycled)).position;
+    map_it->second.entry = entry;
   } else {
-    Key key;
-    ReserveRoundedKeyCapacity(key.text, text.size());
-    key.text.assign(text);
-    key.color = color;
-    const auto [it, inserted] = entries_.emplace(std::move(key), Node{.entry = entry});
-    map_it = it;
-    if (!inserted) {
-      LruUnlink(map_it->second);
-      bytes_ -= EntryByteCost(map_it->second.entry.width, map_it->second.entry.height);
-      if (map_it->second.entry.texture != nullptr) {
-        SDL_DestroyTexture(map_it->second.entry.texture);
-      }
-      map_it->second = Node{.entry = entry};
-    }
+    map_it = InsertNewKey(text, color, entry, entry_bytes);
   }
   bytes_ += entry_bytes;
   map_it->second.key = &map_it->first;
@@ -112,6 +91,30 @@ const StringTextureCache::Entry* StringTextureCache::Insert(std::string_view tex
   }
 
   return &map_it->second.entry;
+}
+
+StringTextureCache::Map::iterator StringTextureCache::InsertNewKey(std::string_view text, SDL_Color color,
+                                                                   const Entry& entry, std::size_t entry_bytes) {
+  Map::node_type recycled;
+  if (!entries_.empty() &&
+      (entries_.size() + 1 > kMaxEntries || bytes_ + entry_bytes > kMaxBytes)) {
+    if (const auto victim_it = EvictOldest(); victim_it != entries_.end()) {
+      recycled = entries_.extract(victim_it);
+    }
+  }
+  if (!recycled.empty()) {
+    ReserveRoundedKeyCapacity(recycled.key().text, text.size());
+    recycled.key().text.assign(text);
+    recycled.key().color = color;
+    recycled.mapped() = Node{.entry = entry};
+    util::AddPerformanceCounter(util::PerfCounterId::RenderTextTextureCacheRecycled);
+    return entries_.insert(std::move(recycled)).position;
+  }
+  Key key;
+  ReserveRoundedKeyCapacity(key.text, text.size());
+  key.text.assign(text);
+  key.color = color;
+  return entries_.emplace(std::move(key), Node{.entry = entry}).first;
 }
 
 StringTextureCache::Map::iterator StringTextureCache::EvictOldest() {

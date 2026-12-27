@@ -27,13 +27,17 @@ inline SDL_Rect NarrowToCurrentClip(SDL_Renderer* renderer, const SDL_Rect& clip
   return narrowed;
 }
 
+inline SDL_Rect WholePixelsCovering(const SDL_FRect& pane) {
+  const int left = static_cast<int>(std::floor(pane.x));
+  const int top = static_cast<int>(std::floor(pane.y));
+  return SDL_Rect{left, top, std::max(0, static_cast<int>(std::ceil(pane.x + pane.w)) - left),
+                  std::max(0, static_cast<int>(std::ceil(pane.y + pane.h)) - top)};
+}
+
 class ScopedRenderClip {
  public:
   ScopedRenderClip(SDL_Renderer* renderer, const SDL_FRect& pane)
-      : ScopedRenderClip(renderer, SDL_Rect{static_cast<int>(std::floor(pane.x)),
-                                            static_cast<int>(std::floor(pane.y)),
-                                            static_cast<int>(std::ceil(pane.w)),
-                                            static_cast<int>(std::ceil(pane.h))}) {}
+      : ScopedRenderClip(renderer, WholePixelsCovering(pane)) {}
   ScopedRenderClip(SDL_Renderer* renderer, const SDL_Rect& clip) : renderer_(renderer) {
     had_clip_ = SDL_RenderClipEnabled(renderer_);
     if (had_clip_) {

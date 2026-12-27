@@ -33,11 +33,11 @@ bool ChangesTreeListing(const project::DirectoryTree& tree, const project::Proje
 
 }
 
-void WorkspaceShell::ApplyProjectChangeBatch(const project::ProjectChangeBatch& batch) {
+bool WorkspaceShell::ApplyProjectChangeBatch(const project::ProjectChangeBatch& batch) {
   util::PerformanceTrace::Scope perf_scope("WorkspaceShell::ApplyProjectChangeBatch");
   if (batch.generation != 0 &&
       batch.generation <= last_applied_project_change_generation_) {
-    return;
+    return false;
   }
   if (batch.generation != 0) {
     last_applied_project_change_generation_ = batch.generation;
@@ -51,7 +51,8 @@ void WorkspaceShell::ApplyProjectChangeBatch(const project::ProjectChangeBatch& 
     RequestPreparedFrame();
   }
 
-  if (batch.tree_rescan_requested || !batch.file_changes.empty()) {
+  const bool file_views_refreshed = batch.tree_rescan_requested || !batch.file_changes.empty();
+  if (file_views_refreshed) {
     if (ChangesTreeListing(context_.current_project_state.directory_tree, batch)) {
       context_.current_project_state.directory_tree.Refresh();
     }
@@ -144,6 +145,7 @@ void WorkspaceShell::ApplyProjectChangeBatch(const project::ProjectChangeBatch& 
   if (repository_changed || !batch.file_changes.empty() || batch.tree_rescan_requested) {
     RequestAutomaticGitSidebarRefresh();
   }
+  return file_views_refreshed;
 }
 
 void WorkspaceShell::RefreshProjectFileViews() {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -74,6 +75,7 @@ class WorkspaceLanguageContract {
       bool smart_indent_enabled) const;
 
   std::shared_ptr<const compare::DiffSyntax> ResolveDiffSyntax(std::string_view language_id) const;
+  std::shared_ptr<const compare::DiffSyntax> ResolveDiffSyntaxOfPath(const std::filesystem::path& path) const;
 
   static std::string SettingsFingerprint(const SettingGetter& get_setting);
 

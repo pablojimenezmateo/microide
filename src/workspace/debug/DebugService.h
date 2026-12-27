@@ -144,8 +144,9 @@ class DebugService {
   void NoteBreakpointsMoved(const std::filesystem::path& path);
   ProjectWorkspaceState& CurrentProjectState();
   const ProjectWorkspaceState& CurrentProjectState() const;
-  DebugSession::Callbacks BuildSessionCallbacks(int session_id, std::string session_label);
-  void WireBreakpointCallbacks(int session_id, DebugSession::Callbacks& callbacks);
+  DebugSession::Callbacks BuildSessionCallbacks(int session_id, std::string session_label,
+                                                const std::string& adapter_type);
+  void WireBreakpointCallbacks(int session_id, const std::string& adapter_type, DebugSession::Callbacks& callbacks);
   bool IsActiveSession(int session_id) const;
   int LaunchSession(const LaunchConfig& config, const std::string& cwd);
   template <typename Model>

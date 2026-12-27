@@ -204,25 +204,6 @@ void ApplyBranchReviewMarkersToEveryTab(std::vector<EditorGroup>& groups,
 
 namespace {
 
-void WriteBackMovedLineNotes(const CompareTabState& compare_tab, compare::BranchReviewStateService& review_service) {
-  std::vector<compare::BranchReviewLineNotePlacement> placements;
-  review_service.ResolveLineNotes({.target = compare_tab.branch_target, .path = compare_tab.path, .model = &compare_tab.model},
-                                  &placements, nullptr);
-  for (const compare::BranchReviewLineNotePlacement& placed : placements) {
-    if (placed.hunk >= compare_tab.model.hunks.size()) {
-      continue;
-    }
-    const compare::BranchReviewHunkIdentity current = compare::ComputeBranchReviewHunkIdentity(
-        compare_tab.model, static_cast<int>(placed.hunk),
-        compare::NormalizeReviewPath(compare_tab.branch_target.repository_root, compare_tab.path));
-    if (current == placed.stored_hunk && placed.span == placed.stored_span) {
-      continue;
-    }
-    review_service.MoveLineNote(compare_tab.branch_target, compare_tab.path, placed.stored_hunk, placed.stored_span,
-                                current, placed.span);
-  }
-}
-
 bool ReviewMarkersAreCurrent(const CompareTabState& compare_tab,
                              const compare::BranchReviewStateService& review_service) {
   return compare_tab.review_markers_valid &&
@@ -254,7 +235,8 @@ std::size_t CountReviewedFiles(const CompareTabState& compare_tab,
 void RefreshBranchReviewMarks(CompareTabState& compare_tab, compare::BranchReviewStateService& review_service) {
   if (CompareTabTakesReviewMarks(compare_tab) && !ReviewMarkersAreCurrent(compare_tab, review_service)) {
     review_service.ReconcileFileMark(compare_tab.branch_target, compare_tab.path, compare_tab.model);
-    WriteBackMovedLineNotes(compare_tab, review_service);
+    review_service.PlaceNotes(
+        {.target = compare_tab.branch_target, .path = compare_tab.path, .model = &compare_tab.model});
   }
   ApplyBranchReviewPresentationMarkers(compare_tab, review_service);
 }
@@ -330,10 +312,11 @@ void ApplyBranchReviewPresentationMarkers(
              line_note.text);
   }
   for (const compare::BranchReviewNote& detached : compare_tab.review_detached_notes) {
-    mix_note(~std::uint64_t{1} - static_cast<std::uint64_t>(detached.hunk_identity.has_value()
-                                                                ? detached.hunk_identity->new_start
-                                                                : 0),
-             detached.text);
+    const std::uint64_t base_line =
+        detached.hunk_identity.has_value() ? static_cast<std::uint64_t>(detached.hunk_identity->old_start) : 0;
+    const std::uint64_t new_line =
+        detached.hunk_identity.has_value() ? static_cast<std::uint64_t>(detached.hunk_identity->new_start) : 0;
+    mix_note(~std::uint64_t{1} - ((base_line << 32) ^ new_line), detached.text);
   }
   if (std::exchange(compare_tab.review_notes_fingerprint, fingerprint) != fingerprint) {
     RebuildPresentationForNotes(compare_tab);
@@ -660,8 +643,8 @@ std::size_t CompareTabModelRowForRightLine(const CompareTabState& compare_tab,
   }
 
   const int target_line = static_cast<int>(right_line_index + 1);
-  const std::vector<compare::CompareRow>& rows = compare_tab.model.rows;
-  const std::vector<std::uint32_t>& line_rows = compare_tab.right_line_rows;
+  const util::LargeVector<compare::CompareRow>& rows = compare_tab.model.rows;
+  const util::LargeVector<std::uint32_t>& line_rows = compare_tab.right_line_rows;
   const bool index_describes_rows =
       !line_rows.empty() && line_rows.back() < rows.size() &&
       rows[line_rows.back()].right_line == static_cast<int>(line_rows.size());

@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "util/StartupTrace.h"
@@ -416,7 +417,7 @@ void LspClient::Impl::DoInitializeBlocking() {
       outbound_queued_bytes_ = 0;
       initialized_send_failed = true;
     } else {
-      initialized.store(true, std::memory_order_release);
+      BecomeInitialized();
       if (settings.IsObject()) {
         JsonObject config_params;
         config_params["settings"] = settings;
@@ -445,7 +446,7 @@ void LspClient::Impl::DoInitializeBlocking() {
     IoMain();
   });
   Wake();
-  PostActionsAwaitingInitialize();
+  main_mailbox.WakeIfQueued();
 
   bool is_indexing = false;
   {
@@ -461,20 +462,16 @@ void LspClient::Impl::DoInitializeBlocking() {
   TraceLifecycle("initialized", is_indexing ? "indexing" : "ready");
 }
 
-void LspClient::Impl::PostActionsAwaitingInitialize() {
-  std::unordered_map<std::string, std::function<void()>> actions;
-  {
-    std::lock_guard lock(mutex);
-    actions.swap(once_initialized);
+void LspClient::Impl::BecomeInitialized() {
+  std::lock_guard lock(mutex);
+  if (!once_initialized.empty()) {
+    main_mailbox.PostWithoutWake([actions = std::exchange(once_initialized, {})] {
+      for (const auto& [key, action] : actions) {
+        action();
+      }
+    });
   }
-  if (actions.empty()) {
-    return;
-  }
-  main_mailbox.Post([actions = std::move(actions)] {
-    for (const auto& [key, action] : actions) {
-      action();
-    }
-  });
+  initialized.store(true, std::memory_order_release);
 }
 
 void LspClient::Impl::DoShutdown() {

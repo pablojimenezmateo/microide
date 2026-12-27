@@ -137,7 +137,7 @@ void TerminalSession::HandleOscSequenceLocked(std::string_view sequence) {
   const std::string_view payload = body.substr(separator + 1);
 
   if (command == "0" || command == "1" || command == "2") {
-    program_title_ = SanitizeOscTitle(payload);
+    AssignSanitizedOscTitle(program_title_, payload);
     return;
   }
 

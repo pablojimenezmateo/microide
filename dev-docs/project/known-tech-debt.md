@@ -23,183 +23,45 @@ TD-462 (won't-do) and TD-463 (resolved) moved on 2026-12-09 to
 TD-459, 474, 475 and 479 (resolved) moved on 2026-12-22 to
 `guidelines/tech-debt/archive/2026-12-22-resolved-debt-ledger.md`.
 
-### TD-2026-12-05-460 — on CI's qa-asan, Go to File's index of a freshly opened big project can stay empty.
+### TD-2026-12-11-464 — 103 spacings written as a bare number in an expression are off the token grid.
 
-The `big-repo` QA scenario (a `--shared` clone of this repository opened with
-`project-open`) failed on qa-deep run 47526024237 (main at b5b430e88), first try and
-retry: the tree listed `src` at once, but Go to File found nothing for 50 s, and the
-overlay's index said `{files: 0, version: 2, truncated: false, scansSuperseded: 0}`.
-The scenario's own comment records two earlier CI failures of the same shape; the
-three runs before it on main passed it in 4-7 s, and the same commit's ASan build
-passes it locally in 14 s. Version 2 is the deferred `SetRoot` plus one applied
-initial batch, so an initial batch with no created files was applied -- the native
-setup walk (`watch::NativeSetupWalk`, 2.3 s into the run in the log) listed nothing,
-or a walk stopped part-way (`stop_native_setup`, which publishes nothing) was
-followed by one that did. The app log has no `FileIndexWatcher` warning (watch
-exhaustion keeps listing files anyway: `CollectTrackedCreations` collects whether or
-not a watch was added). Since the commit after this entry, the overlay's index dump also carries the
-index's own file count (`indexFiles`; `files` is the finder's cache), how many
-initial batches the index applied since its root was set (`initialBuilds`) and how
-many files the last one listed (`lastInitialFiles`), and the watcher starts so far
-(`watcherStarts`): `initialBuilds: 0` is a walk that never published (stopped, or a
-restarted watcher's generation guard dropped it); `initialBuilds >= 1,
-lastInitialFiles: 0` is a walk that listed nothing. Read those at the next sighting.
+`CheckInlineSpacingRatchetsDown` counts an `8`, `12`, `14`, `16` or `18` float
+literal used as the operand of `+`, `-` or `*` in `src/workspace` and holds the
+count at its cap, 103 (`kMaxInlineOffGridSpacings`); the rule's violation list names
+every site. The ones that were an on-grid inset counted twice are gone and changed
+no pixel: a text field's text width (`TextFieldTextWidth`, nine fields), and the
+status-bar hover, the editor's inline-control hover and the compare row rect
+(`2.0f * ui::kGapS` / `kGapM`).
 
-### TD-2026-12-09-461 — after work on huge files the allocator keeps a gigabyte the editor has freed.
+What is left moves pixels when it moves, and each is a judgment the 4A.4 policy
+states only in general ("each 8 and 12 becomes 6 or 10, each 16 becomes 10 or a
+sum of tokens; a glyph's own extent is not a gap and stays"):
 
-Soak 141660795954 (editing, 2a79282e5): a run over 50 MB files and diffs of them
-ended at 2.19 GB resident, 1.94 GB above its baseline. The `status` query's heap
-figures at that moment: 981 MB in use, 1097 MB free -- memory the editor had given
-back and glibc's malloc kept (freed chunks below the top of the main heap are not
-returned, and the dynamic mmap threshold, raised to 32 MB by the first big buffers
-freed, sends every later buffer under that size to the heap instead of to its own
-mapping). The open views accounted for 341 MB of what was in use.
+- compare and merge geometry, 25 sites in eight files (`shell/WorkspaceShellCompare.cpp`,
+  `shell/WorkspaceShellMerge.cpp`, `render/WorkspaceShellRenderCompare.cpp`,
+  `render/WorkspaceShellRenderMerge.cpp`, `WorkspaceLayoutMergeAndChrome.cpp`, the
+  two mouse coordinators, `services/EditorBlameOverlayService.cpp`): the pane inset
+  of 8, the 8 under the header row and the 16 that is both insets are one layout
+  written in three places (layout, hit test, paint). They move together, behind
+  named constants in one header, or not at all;
+- the menu bar and its popups, 16 (`shell/WorkspaceShellMenu.cpp`,
+  `render/WorkspaceShellRenderPrimitives.h` `WindowDragRegion`, `MenuPopupPaint.cpp`,
+  `WorkspaceLayout.cpp`): the bar's edge inset of 8 against the content inset of 10;
+- the tab strips, 9 (`services/TabStripService.cpp`): the 8 and 12 before the
+  overflow and new-tab buttons;
+- the settings overlay, 16 (`render/WorkspaceShellRenderSettingsOverlay.cpp`,
+  `render/RenderViewModelBuilder.h`, `RenderViewModelBuilderSettings.cpp`): row text
+  at 12, the footer at 14, the empty label at 18 -- `workspace-surfaces-redesign`
+  rebuilt this surface and kept them;
+- the debug pane's columns, 5; the hover popup's buttons, 4 (`+ 18.0f` is the
+  button's padding around its label); the picker rows, 7 (`OverlayPaint.cpp`,
+  `RenderViewModelBuilder.cpp`); the prompt dialog's 16 inset, 3; and eighteen
+  single ones, some of which are a glyph's extent and only need a name
+  (`DrawCheckGlyph`, the fold hit strip of 18, the drag ghost's offset of 14).
 
-It is not a leak, and the soak's oracle no longer files it as one (a leak is judged
-on what is still held). It is resident memory the user pays for until the process
-ends. Not decided, because each remedy costs speed, which ranks first:
-
-- `util::ReleaseFreedHeap()` (malloc_trim) after a tab that held a big buffer or a
-  diff's tables closes: it holds each arena's lock while it walks its free chunks, so
-  a trim of a gigabyte on any thread can stall a main-thread allocation for as long
-  (unmeasured; the server and the mirror already trim, off the main thread);
-- a fixed `M_MMAP_THRESHOLD` (1 MB, say): buffers above it always get their own
-  mapping and go back on free, at a fresh mapping's page faults on every such
-  allocation -- the diff's per-key 50 MB serialization (TD-2026-12-05-459) would pay
-  them each key.
-
-Measure both on the huge-diff scenario before choosing; the `status` query's
-`heap.free` is the figure to bring down.
-
-### TD-2026-12-11-464 — spacing written as a bare number in an expression is not on the token grid yet.
-
-The design-system pass (openspec `workspace-chrome-redesign`, task 4A.4) moved every
-named spacing constant in `src/workspace` onto the four gap tokens of
-`workspace/UiMetrics.h`, and `CheckChromeSizeConstantsRatchetDown` counts the named
-literal sizes that are left. It does not see a size written inline: about 150
-expressions such as `rect.w - 8.0f` or `x + 12.0f` remain, most of them in
-`render/WorkspaceShellRenderSettingsOverlay.cpp`, `render/WorkspaceShellHoverPopup.cpp`,
-`render/WorkspaceShellRenderPrimitives.h`, `services/TabStripService.cpp` and the
-compare and merge render units.
-
-Find them with
-`grep -rnE "[-+*] *(8|12|14|16|18)\.0f\b" src/workspace`. Each is a judgment (a gap
-becomes `kGapM` or `kGapL`; a glyph's own extent is not a gap and stays), so they
-were not swept mechanically. The surfaces that `workspace-surfaces-redesign`
-rebuilds (settings, hover cards, tabs, pickers, dialogs) take theirs with them; what
-is left after that change is this entry's work, together with a rule that counts a
-bare off-grid literal in a layout or render unit.
-
-### TD-2026-12-12-465 — the inline blame line is rebuilt, with copies, on every prepared frame.
-
-`EditorBlameOverlayService::EditorOverlayForFrame` caches per prepared frame only.
-With `editor.blame.inline.enabled` on (the default) and the active file tracked by
-git, every frame that prepares the editor (a caret blink, a keystroke, a hover)
-copies a `GitBlameSnapshot` out of `GitBlameService::Snapshot` (four strings per
-line), rebuilds the caret line's `EditorBlameLine` (a truncated text, the commit,
-author and summary copied again, a formatted date) and copies the whole overlay
-into `SetVisibleOverlay`. `GitBlameService::Request` itself is allocation-free in
-steady state (thread-local key scratch, a validation skip).
-
-The fix: `GitBlameService` publishes a revision bumped whenever a file cache
-changes (a result applied, an invalidation, a clear), and the overlay service keys
-its overlay on that revision, the request window, the caret lines, the pane rect
-and the metrics generation, rebuilding only when one moves; `SetVisibleOverlay`
-takes the cached overlay by reference. Measure first with a perf scenario that
-opens a tracked file with blame on and blinks the caret; there is none today (the
-harness fixtures are not git repositories, so `BlameableBuffer` rejects them).
-
-### TD-2026-12-15-467 — a theme switch paints the whole window twice.
-
-After `colorscheme <name>` (or `toggle-theme`) the frame that applies the switch
-repaints the whole window, and leaves a second whole-window damage rect queued, so
-the next frame repaints all of it again. Measured on main at 55f740059 and with the
-terminal palette batch alike, at 1280x720: the switch and its two frames take
-0.2-0.4 ms on the test canvas, the same with an empty terminal and with 100,001
-lines of coloured scrollback (no cell is touched; only what is on screen paints).
-It only happens on a switch, so it costs one frame per switch and nothing at idle.
-
-The fix: find who queues the second rect. Break on `RenderInvalidation::Add` for a
-window-sized rect during the frame after `ApplyColorscheme`. The likely source is
-a surface whose fingerprint reads the theme only when its prepared snapshot is
-rebuilt one frame late. Then make the switch derive its damage in the one frame.
-`ATerminalsSixteenColoursFollowTheTheme` is the harness to extend: render, consume
-the invalidation, and expect none left.
-
-### TD-2026-12-15-468 — a terminal title change makes 22 small allocations of our own.
-
-A program that animates its terminal title (an agent's spinner, ten times a
-second) costs, per title change, measured with heaptrack over 400 changes against
-none on a plain terminal tab (the harness's own strings reused):
-- 9: the bottom panel's tab list is rebuilt, every tab's label string and the
-  vectors, for one changed title (`TabStripService::ComputeVisibleBottomPanelTabs`
-  / `BuildBottomPanelTabs`);
-- 4: `TerminalSession::Title()` returns a copy of the title each time it is read;
-- 2: the OSC parse (`SanitizeOscTitle`) builds a new string;
-- the rest is the git metadata poll that lands in those frames, and the frame's
-  damage bookkeeping.
-The perf counter's 49.5 per change in `ATitleThatChangesTenTimesASecondRepaintsOnlyItsRow`
-also counts that test's own strings and vectors. SDL's draw queue is not counted
-(about 90 mallocs per change in the software renderer the tests use).
-
-A title change of unchanged length could reuse its buffers: `Title()` copying into
-a caller's buffer or handing a view under the lock (4), the tab list patched in
-place by tab rather than rebuilt (9), and the sanitize writing into the session's
-existing title (2). Not worth doing until terminal title churn shows in a profile.
-
-
-### TD-2026-12-15-469 — a line comment whose change is gone shows at the top of the diff with its stored line.
-
-A line comment finds its change by position, by text, or by the base lines the
-change covers (batch R, "a comment whose code changed stays visible"). When none
-of the three finds a change, as when the agent deletes every line of an addition
-the comment was on, the comment is detached: it shows at the top of the file's
-diff as "line N: text", editable and deletable, and is sent with N, its stored
-new-side line. After lines were added above it, N names different code.
-
-The fix: place a detached line comment at the place its change was, by mapping
-its stored base line (`old_start`) through the current model's rows to the
-new-side line there. Draw it under that row and send it with that line. A line
-comment would then need an anchor that is not a hunk. `ResolveLineNotes` and the
-presentation's line-note anchors are where it goes, and
-`ReviewSession/ACommentWhoseCodeChangedStaysWhereItIsSent` is the harness: add an
-addition-deleted case.
-
-### TD-2026-12-15-470 — sending review comments uses the place each comment had when its diff last loaded.
-
-`NotesAsReferences` reads each comment's stored change and lines. A comment's
-place is written back only when its file's diff is placed again (a load, a
-reload, a rerun of the review). A file changed outside the IDE whose diff has
-not been reloaded since sends its old line. In the normal loop this does not
-show: an open review tab reloads on the file change, and the review's files are
-all open. It does show for a file past the review's tab cap, or after its tab
-was closed.
-
-The fix: place a file's comments against its current diff before sending, off
-the shell thread through the git reader (`CompareTabLoad`'s path), and send once
-every file in scope is placed. Or refuse to send a file whose diff is older than
-the worktree and say so. Harness: `ACommentWhoseCodeChangedStaysWhereItIsSent`
-with the tab closed before the outside edit.
-
-### TD-2026-12-15-471 — the hero video's last caption names the control channel over a debug console.
-
-The hero video (`tools/capture-media/record-hero.sh`) ends on "JSONL control
-channel for agents" while its bottom panel shows the debug console ("[debug]
-session ended"), not a shell running `microide control-send` as `shot-control`
-does. The fix: the video's control scene runs `control-send` in the terminal
-panel before that caption shows; then re-capture the video.
-
-### TD-2026-12-16-472 — the TerminalSession.h size cap guards nothing: every feature that touched the header raised it.
-
-`CheckTerminalSessionHeaderSize` (`tests/architecture/TerminalArchitectureRules.cpp`)
-caps `src/terminal/TerminalSession.h` at a code-line count, and each feature
-that added a member raised it by what it added: 300 in the ledger's day, then
-307, 309, 311, 314, ... 335, and 337 for the terminal start failure
-(`start_failure()`). A cap that moves with every change bounds nothing. The
-fix is what the rule's own message says: move the internal helpers out of the
-public header (the escape parser's states and `Consume*Locked` steps, the
-host-mirror state the 2026-11 ledger already named), then set the cap at the
-result and keep it there.
+The count comes down by surface: one surface per change, its layout, hit test and
+paint together, checked on screen (`tools/run-checks.sh qa`, and the media
+regenerated where a screenshot shows it), the cap lowered to the new count.
 
 ### TD-2026-12-20-478 — a hung name lookup holds a phone's connection attempt past its budget and its cancel.
 
@@ -322,15 +184,76 @@ three things, and two of them are worth a cut each:
 The engine keeps the queue, the pass and the table's one writer
 (`CheckMirrorEngineHoldsItsMutexOverNoBlockingWork` stays on the engine).
 
-### TD-2026-12-23-482 — the exception filters of the breakpoints panel are shared by all adapters.
+### TD-2026-12-27-485 — what the soak still does not reach on purpose.
 
-Which filters are on, and whether an adapter's defaults were taken over, is one record
-per project (`enabled_exception_filters`, `exception_filters_seeded`). The defaults of the
-first adapter that announces filters are used; a second adapter in the same project, for
-another language, starts with its own default filters off, and a filter both know by the
-same id is one switch.
+Left from the 2026-12-27 coverage round (`tools/qa/README.md` names what was added):
 
-To fix it, keep the choice per adapter type, in the panel and in the persisted record.
+- **Older rows of a host terminal** (`TerminalSessionHostHistory.cpp`: `RequestOlderHostHistory`,
+  `PrependHostHistory`, `FillHostGap`). They run when a terminal on the host holds more rows than
+  the attach sent (500 by default) and the user scrolls to its top. The `remote` profile opens host
+  terminals but never does the three steps in a row. Needed: a remote step that prints a few
+  thousand numbered lines, cuts the link, and scrolls to the top after the reattach, with an oracle
+  that the first line printed is reached (the host kept it) and no row is shown twice.
+- **A pull cut mid-transfer.** The link cut and server kill of the `remote` profile land between
+  operations far more often than inside one. A fault that stops the host's server (`SIGSTOP`, as
+  `HostStall` does) once a large file's transfer has started, then kills it, would aim at
+  `MirrorSyncEngine::ApplyFetched`'s partial paths; `RemoteConvergence` already judges the result.
+- **A second notes client that speaks the sync protocol.** `apply_to_notes_hub` writes the hub's
+  files as another machine's sync would leave them; it does not hold a session, so the hub's
+  per-client state (`NotesHubRecord`, the tombstone and conflict-copy paths of `NotesSyncPolicy`
+  that need two tables) is reached only by `remote.py`'s NC group in the qa-remote lane. Needed: a
+  second headless app (`--control`) with its own notes folder linked to the same hub.
+
+### TD-2026-12-27-484 — product functions that only tests call.
+
+The soak's function coverage (2026-12-27, `tools/soak/codecov.py`) lists these as never
+called, and no code under `src/` calls them: each is reached only through a test or the
+test access. The first three are how eleven tests each find a rect the product computes
+another way, so those tests check geometry the app does not use.
+
+| function | lines | tests that use it |
+| --- | --- | --- |
+| `WorkspaceShell::CurrentEditorLineRangeRect` (`shell/WorkspaceShellRedraw.cpp`) | 53 | 11 uses through `ActiveEditorLineRangeRect` |
+| `WorkspaceShell::CurrentMergeConflictRect` (`shell/WorkspaceShellMerge.cpp`) | 50 | 2, one test of `WorkspaceShellSessionTests.cpp` |
+| `TabStripService::ComputeVisibleTerminalTabs` (`services/TabStripService.cpp`) | 39 | 11 uses through `TerminalTabRect` / `ActiveTerminalTabRect`, with a header height of its own (28) |
+| `PluginHost::QueryDefinition`, `QueryReferences`, the synchronous ones (`plugin/PluginHostPublicApi.inc`) | 40 | 5; the app asks through the `Async` pair |
+| `SidebarViews` (`registries/WorkspaceSidebarRegistry.cpp`) | 21 | 2; the app lists through `OrderedSidebarViews` / `RailSidebarViews` |
+| `TerminalSelectionContainsCell` (`terminal/TerminalSelection.cpp`) | 16 | 7 |
+| `DocumentSnapshot::FromLines` (`editor/DocumentSnapshot.cpp`) | 15 | 3, as a fixture builder |
+
+To fix it, move each test to what the product reads (the prepared frame's rects, the
+strip's own cache, the asynchronous query) and delete the function; `FromLines` moves to
+the tests' support. `util::Sha256FileHex` and `DiagnosticsStore::SnapshotForOwner`, which
+had only a test of themselves, were deleted on 2026-12-27.
+
+### TD-2026-12-27-486 — the text of a big document stays in the main heap after its tab closes.
+
+A document's tables are `util::LargeVector`s and go back to the system when content
+closes (`guidelines/performance.md` § Memory The Allocator Keeps). Its text is not: a
+`std::string` of 2 to 32 MB is a chunk of the main arena once glibc's mmap threshold has
+risen, and a freed one below the top of the heap stays resident. A round of diffs of 50,
+16, 8, 4 and 2 MB files, closed, leaves 273 to 311 MB resident where the process started
+at 168 MB (704 to 723 MB before the pool; 176 to 203 MB with the `malloc_trim` the pool
+replaced, which could hold the shell thread past a frame). 350 MB of such strings are
+allocated per round, by site: `TextViewport::SerializeDocumentText` from
+`DiffTabCoordinator::StartCompareModelBuild` (220 MB: the whole right side again for
+every rebuild after an edit), `util::ReadClassified`, `ReadFileCompareInput`, and
+`CanonicalizeLineEndingsToLf` in `TextViewport::LoadContent`.
+
+To fix it, give content text one owning type whose buffer comes from
+`util::LargeBlockPool` (a `basic_string` with `LargeBlockAllocator`), from the file read
+through `compare::CompareTextBuffer` and the serialized document, with no copy at a
+boundary; a rebuild that serializes only what changed would remove most of the volume.
+
+### TD-2026-12-27-487 — closing a huge diff frees its buffers on the shell thread.
+
+The tab's content is destroyed inside the close: the buffers over 32 MB are unmapped by
+the `free` that the shell thread makes. On a 50 MB diff the longest such call is 7.4 ms
+(median of 20 closes, 10.7 ms worst, on a loaded machine) and the calls over 0.2 ms sum
+to 15 ms (26 ms worst); it was 46 ms before the tables moved to the pool.
+
+To fix it, move the closed tab's content out of the tab and destroy it on the media
+executor, before the pool's release that the close already posts there.
 
 ## Guardrails — rejected experiments, do not retry
 

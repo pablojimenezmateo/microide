@@ -1,12 +1,12 @@
 package dev.pjimenez.microide.ui
 
-import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
 import dev.pjimenez.microide.bridge.KeptTwice
 import dev.pjimenez.microide.bridge.NotesState
 import dev.pjimenez.microide.bridge.NotesStatus
 import dev.pjimenez.microide.ui.theme.Line
 import dev.pjimenez.microide.ui.theme.Page
+import dev.pjimenez.microide.ui.theme.Question
 import dev.pjimenez.microide.ui.theme.SectionTitle
 import dev.pjimenez.microide.ui.theme.TextAction
 import dev.pjimenez.microide.ui.theme.Tone
@@ -97,9 +97,5 @@ private fun HeldDeletes(held: Int, actions: NotesActions) {
     if (held == 0) {
         return
     }
-    Line(heldDeletesQuestion(held), Tone.Warning)
-    Row {
-        TextAction("Delete Them", onClick = actions.deleteHeld)
-        TextAction("Keep Them", onClick = actions.keepHeld)
-    }
+    Question(heldDeletesQuestion(held), "Delete them", onConfirm = actions.deleteHeld, onKeep = actions.keepHeld)
 }

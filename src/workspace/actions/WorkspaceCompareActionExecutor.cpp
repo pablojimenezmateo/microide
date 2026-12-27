@@ -76,20 +76,8 @@ Outcome StepChange(const ActionCall& call, const CompareTabState&) {
 Outcome SendReviewComments(const ActionCall& call) {
   const std::filesystem::path scope =
       call.args.empty() ? call.context.ReviewCommentMenuScope() : std::filesystem::path(call.args.front());
-  std::string notes = call.context.ReviewComments(scope);
-  if (notes.empty()) {
-    return Outcome::Rejected("No unsent review comments" +
-                             (scope.empty() ? std::string() : " under " + scope.filename().string()));
-  }
-  if (call.id == Id::CopyBranchReviewNotes) {
-    if (!call.context.WriteClipboardText(notes)) {
-      return Outcome::Rejected("Could not copy the review comments");
-    }
-  } else if (!call.context.TypeIntoActiveTerminal(std::move(notes))) {
-    return Outcome::Rejected("No terminal is running to take the notes");
-  }
-  call.context.MarkReviewCommentsSent(scope);
-  return Outcome::Handled();
+  return Outcome::HandledUnless(call.context.SendReviewComments(
+      scope, call.id == Id::CopyBranchReviewNotes ? ReviewCommentsTo::Clipboard : ReviewCommentsTo::Terminal));
 }
 
 Outcome EditReviewNote(const ActionCall& call) {

@@ -33,6 +33,9 @@ SHARED_ROOT = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "
 HOST_NAME = "qa-local"
 # What a fault can be: the ssh link (its ControlMaster), the host's server, or nothing.
 FAULTS = ("link", "server")
+# A fault that lasts until it is taken back: the host's server stopped where it
+# stands (it answers nothing and closes nothing), and set going again.
+HELD_FAULTS = {"stall": signal.SIGSTOP, "resume": signal.SIGCONT}
 
 
 SCRATCH_PREFIX = "mqa-ssh-"
@@ -285,6 +288,60 @@ def roaming_session_text(files: list[str], counter: int, own_name: str = "") -> 
     return json.dumps(session(named[:3]))
 
 
+def roaming_review_text(files: list[str], counter: int) -> str:
+    """What another machine left on the host as its branch reviews (the editor's
+    `state/put`, key `review`; RoamingReview.cpp is the format), by `counter`:
+    a review with files and hunks marked reviewed and notes on a hunk and on
+    lines; rows that are no review (paths no client may be sent to, a hunk of
+    three numbers, a note without text, refs that are not text); more targets
+    than a repository keeps; a text that is not JSON at all.
+
+    >>> import json
+    >>> target = json.loads(roaming_review_text(["a.txt", "b.txt"], 0))["targets"][0]
+    >>> target["base"], target["files"][0], target["hunks"][0]["hunk"]
+    ('main', {'path': 'a.txt', 'diff': '1700000000', 'at': 1700000000000}, {'lines': [1, 2, 1, 3], 'hash': '77'})
+    >>> [sorted(note) for note in target["notes"]]
+    [['at', 'hunk', 'path', 'text'], ['at', 'lines', 'path', 'sent', 'text'], ['at', 'path', 'text']]
+    >>> [row.get("base") for row in json.loads(roaming_review_text(["a.txt"], 1))["targets"]]
+    ['main', '', 7, 'main']
+    >>> len(json.loads(roaming_review_text(["a.txt"], 2))["targets"])
+    400
+    >>> roaming_review_text(["a.txt"], 3)
+    '{"version": 1, "targets": [{"bas'
+    """
+    named = [name for name in files if name] or ["README.md"]
+    at = 1_700_000_000_000 + counter
+
+    def target(base: str = "main", head: str = "HEAD", paths: list[str] | None = None) -> dict:
+        paths = named[:3] if paths is None else paths
+        first = paths[0] if paths else ""
+        return {"base": base, "head": head, "changed_at": at,
+                "files": [{"path": path, "diff": str(1_700_000_000 + counter + index), "at": at}
+                          for index, path in enumerate(paths)],
+                "hunks": [{"path": first, "hunk": {"lines": [1, 2, 1, 3], "hash": "77"}, "at": at}],
+                "notes": [{"path": first, "hunk": {"lines": [1, 2, 1, 3], "hash": "77"},
+                           "text": f"from the other machine {counter}", "at": at},
+                          {"path": first, "lines": {"side": "new", "offset": 1, "count": 2, "hash": "5"},
+                           "text": "on two lines", "at": at, "sent": at},
+                          {"path": first, "text": "on the file", "at": at}]}
+
+    kind = counter % 4
+    if kind == 1:
+        broken = target(paths=["../../etc/passwd", "/etc/passwd", *named[:1]])
+        broken["hunks"] = [{"path": named[0], "hunk": {"lines": [1, 2, 3], "hash": "77"}, "at": at},
+                           {"path": named[0], "hunk": {"lines": [1, 2, 1, 3], "hash": "not a number"}}]
+        broken["notes"] = [{"path": named[0], "text": ""}, {"path": named[0]}, "no row",
+                           {"path": named[0], "text": "kept", "lines": {"side": "both", "offset": 1, "count": 1,
+                                                                        "hash": "5"}}]
+        return json.dumps({"version": 1, "targets": [broken, target(base=""), {"base": 7, "head": "HEAD"},
+                                                      target()]})
+    if kind == 2:
+        return json.dumps({"version": 1, "targets": [target(base=f"branch-{index}") for index in range(400)]})
+    if kind == 3:
+        return json.dumps({"version": 1, "targets": [target()]})[:32]
+    return json.dumps({"version": 1, "targets": [target()]})
+
+
 class LoopbackHost:
     """Start with `start()`, end with `stop()` (or use it as a context manager)."""
 
@@ -315,6 +372,8 @@ class LoopbackHost:
             raise RuntimeError(f"the loopback host did not start: {result.stderr.strip()[-400:]}")
 
     def stop(self) -> None:
+        # A server left stalled answers no stop request either.
+        self.fault("resume")
         subprocess.run(["bash", str(SCRIPT), "stop"], env=self._env(), capture_output=True, timeout=60)
         # `microide-server stop` returns once the server has the request, not once
         # it has exited: killed before it returns from its listener, a coverage
@@ -338,31 +397,40 @@ class LoopbackHost:
         return f"remote-open {self.name}:{self.root}"
 
     def leave_session(self, files: list[str], counter: int) -> int:
-        """Another machine was here: its open files (roaming_session_text) put
-        where the host's server keeps each workspace's, for the editor's next
-        connection to be offered. How many were written -- none before the
-        editor has left its own, which is what makes the workspace's directory
-        (named by the server, after a hash of the root)."""
+        """Another machine was here: its open files (roaming_session_text) and
+        its branch reviews (roaming_review_text) put where the host's server
+        keeps each workspace's, for the editor's next connection to be offered
+        the one and to take over the other. How many sessions were written --
+        none before the editor has left its own, which is what makes the
+        workspace's directory (named by the server, after a hash of the root)."""
         text = roaming_session_text(files, counter)
+        review = roaming_review_text(files, counter)
         written = 0
         for held in self.home.rglob("workspace-state/*/session"):
             try:
                 held.write_text(text)
+                held.with_name("review").write_text(review)
                 written += 1
             except OSError:
                 pass
         return written
 
     def fault(self, kind: str) -> int:
-        """Cuts the link or kills the host's server; how many processes it killed."""
+        """Cuts the link, kills the host's server, or stops it answering (`stall`,
+        until `resume`: every process of it stopped where it stands, as a host
+        that hangs or a network that drops packets without a reset); how many
+        processes it signalled."""
         if kind == "link":
             # The editor's ssh processes for this host: an ssh whose command line
             # names this host's config file, which nothing else on the machine
             # does -- but the app's own does too (its remote.ssh_command setting),
             # so only a process that IS ssh.
             return self._kill_matching(str(self.ssh_config), program="ssh")
+        server = str(self.home / ".local" / "share" / "microide" / "server")
         if kind == "server":
-            return self._kill_matching(str(self.home / ".local" / "share" / "microide" / "server"))
+            return self._kill_matching(server)
+        if kind in HELD_FAULTS:
+            return self._signal_matching(server, HELD_FAULTS[kind])
         return 0
 
     @staticmethod
@@ -384,16 +452,24 @@ class LoopbackHost:
                 found.append(int(entry.name))
         return found
 
+    def server_pids(self) -> list[int]:
+        """The host's server processes of this run: one per attached session."""
+        return self._matching(str(self.home / ".local" / "share" / "microide" / "server"))
+
     @staticmethod
-    def _kill_matching(needle: str, program: str | None = None) -> int:
-        killed = 0
+    def _signal_matching(needle: str, signal_number: int, program: str | None = None) -> int:
+        signalled = 0
         for pid in LoopbackHost._matching(needle, program):
             try:
-                os.kill(pid, signal.SIGKILL)
-                killed += 1
+                os.kill(pid, signal_number)
+                signalled += 1
             except (ProcessLookupError, PermissionError):
                 pass
-        return killed
+        return signalled
+
+    @staticmethod
+    def _kill_matching(needle: str, program: str | None = None) -> int:
+        return LoopbackHost._signal_matching(needle, signal.SIGKILL, program)
 
     @staticmethod
     def _wait_gone(needle: str, timeout_s: float) -> bool:

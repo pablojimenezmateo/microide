@@ -987,6 +987,18 @@ Tests added:
   `DebugStateBackwardCompatNoWatch` (a watch-free record decodes with breakpoints
   intact). `DebugStateRecordFuzz` exercises the new tag (no target change).
 
+## Exception filters are kept per adapter type (2026-12-27)
+
+`DebugBreakpointsModel` holds one `ExceptionFilterChoice` per adapter type (the
+launch config's `type`): the enabled filter ids, each filter's condition and whether
+that adapter's defaults were taken. The panel shows the choice of the adapter that
+announced its filters last (`ShownAdapter`); toggles and conditions change that one.
+A session asks for the choice of its own adapter (`EnabledFilterOptions(adapter)`),
+so two adapters in one project no longer share a switch for a filter both call the
+same, and the second one to start gets its own defaults. Persisted as
+`DebugStateTag::ExceptionFilterChoice` (10); tags 6, 7 and 9, the one shared choice,
+are retired and skipped on load.
+
 ## Phase 7 — what shipped (2026-06-17)
 
 Three additive features (multi-session deferred to Phase 8). Files added:

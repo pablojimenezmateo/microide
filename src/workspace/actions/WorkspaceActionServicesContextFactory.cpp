@@ -533,6 +533,8 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
           .run_all_discovered_tests =
               [this](std::string* error_message) { return RunAllDiscoveredTests(error_message); },
           .run_off_shell_thread = run_off_shell_thread,
+          .diff_syntax_of_path =
+              std::bind_front(&WorkspaceLanguageContract::ResolveDiffSyntaxOfPath, &language_contract_),
           .open_conflict_review = [make_review]() { return make_review().OpenConflictReview(); },
           .open_branch_review = [make_review](const std::string& ref) { return make_review().OpenBranchReview(ref); },
           .open_commit_review = [make_review](const std::string& ref) { return make_review().OpenCommitReview(ref); },

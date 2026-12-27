@@ -139,7 +139,7 @@ void LifecycleCoordinator::Shutdown() {
   services_.persistence.SaveWorkspaceSession();
   services_.recents.FlushPendingSave();
   services_.persistence_store.FlushPendingWrites();
-  services_.remote_hosts.PersistMirrors();
+  services_.remote_hosts.SettleForQuit();
   operations_.shutdown_project_search_runtime();
   services_.control_channel.Stop();
   operations_.stop_debug_sessions();
@@ -414,7 +414,7 @@ void WorkspaceShell::Shutdown() {
 
 void WorkspaceShell::RequestQuit(bool forced) {
   MakeEditorTabService().WriteModifiedNotes();
-  SettleTabIoBeforeTeardown(save_formatter_service_, file_io_, context_.current_project_state.root);
+  SettleTabIoBeforeLeavingAProject(save_formatter_service_, file_io_, context_.current_project_state.root);
   if (forced && context_.prompts.dirty_visible) {
     DismissDirtyPrompt(false);
   }

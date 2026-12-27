@@ -68,6 +68,11 @@ class TextLayoutCache {
                                   std::uint64_t base_revision,
                                   std::uint64_t content_revision,
                                   std::size_t edit_column = kNoEditColumn) const;
+  std::uint64_t wrapped_rows_content_revision() const {
+    return wrapped_row_layouts_trivial_ ? 0 : wrapped_row_layouts_content_revision_;
+  }
+  std::uint64_t line_widths_content_revision() const { return cached_max_visual_columns_content_revision_; }
+
   struct LineSplice {
     std::size_t start_line = 0;
     std::size_t removed_count = 0;

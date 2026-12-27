@@ -27,6 +27,7 @@ import faulthandler
 import fnmatch
 import json
 import os
+import random
 import shutil
 import sys
 import tempfile
@@ -37,6 +38,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import app_bundle  # noqa: E402
+import findings as fnd  # noqa: E402
 import microide_qa as q  # noqa: E402
 import monkey as m  # noqa: E402
 import scenarios as s  # noqa: E402
@@ -125,25 +127,9 @@ def run_scenario(name: str, args: argparse.Namespace,
     out = out or args.out
     started = time.monotonic()
     try:
-        project = fixture("taskflow", out / "fixtures")
-        env = s.SCENARIO_ENV.get(name, {})
-        plugins = s.SCENARIO_PLUGINS.get(name, ())
-        with q.App.launch(project=project, binary=args.binary, shots=out / name,
-                          extra_env=env, plugins=plugins) as app:
-            app.replay_header = {"fixture": "taskflow", "scenario": name, "env": env,
-                                 "plugins": list(plugins)}
-            app.check("start")
-            try:
-                s.SCENARIOS[name](app)
-            except q.QaFailure as failure:
-                app.expect(False, f"{name}: {failure}")
-            except Exception as error:  # a scenario bug is still a finding, not a dead suite
-                app.expect(False, f"{name}: the scenario raised {type(error).__name__}: "
-                                  f"{traceback.format_exc(limit=4)}")
-            app.check(f"end of {name}")
-            coverage = command_coverage(app)
-            lines = report_lines(f"{name} ({time.monotonic() - started:.0f}s)", app)
-            return name, lines, len(app.findings), {finding.kind for finding in app.findings}, coverage
+        app, coverage = play_scenario(name, args.binary, out / name, out / "fixtures", {}, 0)
+        lines = report_lines(f"{name} ({time.monotonic() - started:.0f}s)", app)
+        return name, lines, len(app.findings), {finding.kind for finding in app.findings}, coverage
     except Exception as error:
         # Startup/fixture/final-oracle errors are not expectation failures and
         # must not kill the pool or become eligible for a flaky-test retry.
@@ -153,6 +139,106 @@ def run_scenario(name: str, args: argparse.Namespace,
         return name, [f"  FAIL  {name} ({time.monotonic() - started:.0f}s): driver error",
                       f"        {type(error).__name__}: {error}",
                       f"        evidence: {evidence}"], 1, {"driver"}, {}
+
+
+# The monkey profile whose steps are whole scenarios of the suite, each on a
+# fresh app: what the soak runs as its `flows` job. The suite's expectations are
+# its oracle, beside the standing ones every launch has (the redraw verifier,
+# the log, a crash); on a sanitizer, recorded or coverage build they judge code
+# no random walk reaches (a cold start from a spec, a debug session's steps).
+FLOWS_PROFILE = "flows"
+
+
+def flow_names(seed: int, count: int, backend: str | None = None) -> list[str]:
+    """The scenarios a flows run of `seed` plays, in order: `count` of those the
+    backend supports, drawn without repeats.
+
+    >>> flow_names(7, 3) == flow_names(7, 3), len(flow_names(7, 3)), len(set(flow_names(7, 5)))
+    (True, 3, 5)
+    >>> flow_names(1, 10**6) == flow_names(1, 10**6 + 1) and set(flow_names(1, 10**6)) <= set(s.SCENARIOS)
+    True
+    >>> sorted(set(s.SCENARIOS) - set(flow_names(1, 10**6, "wayland"))) == sorted(s.UNSUPPORTED["wayland"])
+    True
+    """
+    unsupported = s.UNSUPPORTED.get(q.BACKEND if backend is None else backend, {})
+    names = [name for name in s.SCENARIOS if name not in unsupported]
+    return random.Random(seed).sample(names, min(count, len(names)))
+
+
+def play_scenario(name: str, binary: Path, shots: Path, fixtures: Path, signatures: dict[str, dict],
+                  step: int) -> tuple[q.App, dict]:
+    """One scenario on its own display, fixture and XDG tree, its findings booked
+    into `signatures` as a monkey run books its own (fnd.book). A scenario that
+    cannot finish is a finding of it, with the evidence of any other."""
+    project = fixture("taskflow", fixtures)
+    env = s.SCENARIO_ENV.get(name, {})
+    plugins = s.SCENARIO_PLUGINS.get(name, ())
+    with q.App.launch(project=project, binary=binary, shots=shots, extra_env=env, plugins=plugins) as app:
+        app.replay_header = {"fixture": "taskflow", "scenario": name, "env": env, "plugins": list(plugins),
+                             "profile": FLOWS_PROFILE}
+        app.check("start")
+        try:
+            s.SCENARIOS[name](app)
+        except q.QaFailure as failure:
+            app.expect(False, f"{name}: {failure}")
+        except Exception as error:  # noqa: BLE001 - a scenario bug is a finding, not a dead job
+            app.expect(False, f"{name}: the scenario raised {type(error).__name__}: "
+                              f"{traceback.format_exc(limit=4)}")
+        app.check(f"end of {name}")
+        fnd.book(app, 0, signatures, step=step, state=name)
+        if app.findings:
+            app.save_run_logs(shots / "run-logs")
+        return app, command_coverage(app)
+
+
+def cmd_flows(args: argparse.Namespace) -> int:
+    """`monkey --profile flows`: each seed plays `--steps` scenarios and leaves
+    the summary a monkey seed leaves (seed-N/findings.json), so the soak books
+    its findings, keeps their evidence and replays them as any other job's."""
+    start, _, end = args.seeds.partition("-") if args.seeds else (str(args.seed), "", "")
+    seeds = range(int(start), int(end or start) + 1)
+    failures = 0
+    print(f"monkey: profile {FLOWS_PROFILE}, seeds {seeds.start}-{seeds.stop - 1}, {args.steps} scenario(s) "
+          f"-> {args.out}")
+    for seed in seeds:
+        seed_dir = args.out / f"seed-{seed}"
+        seed_dir.mkdir(parents=True, exist_ok=True)
+        deadline = time.monotonic() + args.time_budget if args.time_budget else None
+        signatures: dict[str, dict] = {}
+        played: list[str] = []
+        commands: dict[str, int] = {}
+        for name in flow_names(seed, args.steps):
+            if deadline is not None and time.monotonic() > deadline:
+                break
+            before = len(signatures)
+            _, coverage = play_scenario(name, args.binary, seed_dir / name, args.out / "fixtures", signatures,
+                                        len(played))
+            played.append(name)
+            for command, count in (coverage.get("commands") or {}).items():
+                commands[command] = commands.get(command, 0) + count
+            print(f"  {'FAIL' if len(signatures) > before else 'ok  '}  {name}", flush=True)
+            for entry in list(signatures.values())[before:]:
+                print(f"        {entry['signature']}  {entry['label']}")
+            q.finish_recordings(seed_dir / name / "rr", keep=len(signatures) > before)
+        summary = {"seed": seed, "profile": FLOWS_PROFILE, "steps": len(played), "states": 0, "new_states": 0,
+                   "new_transitions": 0, "relaunches": 0, "commands": commands,
+                   "header": {"fixture": "taskflow", "profile": FLOWS_PROFILE, "seed": seed, "scenarios": played},
+                   "findings": list(signatures.values()), "resources": {}}
+        (seed_dir / "findings.json").write_text(json.dumps(summary, indent=1))
+        failures += 1 if signatures else 0
+        print(f"        {len(played)} scenario(s), {len(signatures)} distinct finding(s)")
+    print(f"monkey: {len(seeds) - failures}/{len(seeds)} seeds clean")
+    return 1 if failures else 0
+
+
+def replay_scenario(record: dict, binary: Path, out: Path) -> tuple[q.App, list[dict]]:
+    """A flows finding's replay: its scenario again, from the start. The record's
+    actions are the scenario's own inputs, which only the scenario can pace."""
+    signatures: dict[str, dict] = {}
+    app, _ = play_scenario(record["scenario"], binary, out / "replay", out / "fixtures", signatures, 0)
+    app.replay_completed = True
+    app.divergence = mm.Divergence()
+    return app, list(signatures.values())
 
 
 def command_coverage(app: q.App) -> dict:
@@ -347,6 +433,8 @@ def open_remote(app: q.App, host: rh.LoopbackHost, timeout: float = 120.0) -> Pa
 
 
 def cmd_monkey(args: argparse.Namespace) -> int:
+    if args.profile == FLOWS_PROFILE:
+        return cmd_flows(args)
     start, _, end = args.seeds.partition("-") if args.seeds else (str(args.seed), "", "")
     seeds = range(int(start), int(end or start) + 1)
     command_profile = args.profile in m.COMMAND_PROFILES
@@ -453,6 +541,8 @@ def replay_record(record: dict, binary: Path, out: Path, actions: list | None = 
     """Re-runs a replay record (the monkey's replay.json) on a fresh fixture and
     returns the App's findings, its findings' signatures and whether it ran to the
     end. The minimiser (tools/soak/minimize.py) calls this per candidate."""
+    if record.get("scenario"):
+        return replay_scenario(record, binary, out)
     actions = record.get("actions", []) if actions is None else actions
     kind = record.get("fixture", "taskflow")
     project = fixture(kind, out / "fixtures")
@@ -611,7 +701,7 @@ def main() -> int:
     monkey.add_argument("--seeds", help="a range like 1-8 (overrides --seed)")
     monkey.add_argument("--steps", type=int, default=300)
     monkey.add_argument("--rounds", type=int, help="commands per seed (commands/editor profiles)")
-    monkey.add_argument("--profile", choices=m.ALL_PROFILES, default="default")
+    monkey.add_argument("--profile", choices=(*m.ALL_PROFILES, FLOWS_PROFILE), default="default")
     monkey.add_argument("--size", default="1440x900", help="window (and screen) size, WxH")
     monkey.add_argument("--min-logical", metavar="WxH",
                         help="keep the window at least this many layout units (pixels / ui.scale): a "

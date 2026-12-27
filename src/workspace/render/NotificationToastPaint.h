@@ -13,6 +13,7 @@ namespace microide::workspace {
 
 void PrepareNotificationToastsFrame(PreparedFrameState& frame, SDL_Renderer* renderer,
                                     const NotificationsViewModel& toasts, const render::Theme& theme,
+                                    const render::TextRenderer& text_renderer,
                                     const std::function<void(const SDL_FRect&)>& damage);
 
 void PaintNotificationToasts(SDL_Renderer* renderer, const PreparedFrameState& frame, const render::Theme& theme,

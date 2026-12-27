@@ -55,25 +55,9 @@ class EditorRowYLayout {
     return y;
   }
 
-  float GapHeightBelow(std::size_t row) const {
-    const std::uint32_t target = scroll_line_ + static_cast<std::uint32_t>(row);
-    for (const RowGap& gap : gaps_) {
-      if (gap.placement == RowGapPlacement::Below && gap.visual_row == target) {
-        return gap.height;
-      }
-    }
-    return 0.0f;
-  }
+  float GapHeightBelow(std::size_t row) const { return GapHeight(row, RowGapPlacement::Below); }
 
-  float GapAbove(std::size_t row) const {
-    const std::uint32_t target = scroll_line_ + static_cast<std::uint32_t>(row);
-    for (const RowGap& gap : gaps_) {
-      if (gap.placement == RowGapPlacement::Above && gap.visual_row == target) {
-        return gap.height;
-      }
-    }
-    return 0.0f;
-  }
+  float GapAbove(std::size_t row) const { return GapHeight(row, RowGapPlacement::Above); }
 
   struct HitResult {
     std::size_t row = 0;
@@ -82,6 +66,17 @@ class EditorRowYLayout {
   HitResult HitTest(float y, std::size_t visible_rows) const;
 
  private:
+  float GapHeight(std::size_t row, RowGapPlacement placement) const {
+    const std::uint32_t target = scroll_line_ + static_cast<std::uint32_t>(row);
+    float height = 0.0f;
+    for (const RowGap& gap : gaps_) {
+      if (gap.placement == placement && gap.visual_row == target) {
+        height += gap.height;
+      }
+    }
+    return height;
+  }
+
   float first_line_y_;
   float line_height_;
   std::uint32_t scroll_line_;

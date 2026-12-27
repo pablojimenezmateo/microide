@@ -212,6 +212,21 @@ void TestFilesOpenedBeforeTheServerIsReadyGetTheirOverlays() {
   }
 }
 
+void TestAServerSeenReadyHasPostedWhatWaitedForIt() {
+  PythonProject project(kAllProviders);
+  Expect(WorkspaceShellTestAccess::OpenFileInNewTab(project.shell, project.first), "the file opens");
+  WorkspaceShellTestAccess::OnFramePresented(project.shell);
+  const LspClient* const client = project.Manager().FindStartedServer("python");
+  Expect(client != nullptr && client->PendingRequestCount() == 0, "nothing is under way before initialize");
+
+  project.server.AnswerInitialize();
+  Expect(WaitUntil([&] { return project.ServerIsReady(); }, std::chrono::seconds(20), std::chrono::milliseconds(0)),
+         "the server becomes ready");
+  Expect(client->PendingRequestCount() == 1, "the overlays of the waiting file are posted when the server is ready");
+  project.LetEverythingSentArrive();
+  project.ExpectOverlaysAskedOnce(project.first, 1, "after initialize");
+}
+
 void TestARestartedServerGetsTheShownFileAndItsOverlays() {
   PythonProject project(kAllProviders);
   Expect(WorkspaceShellTestAccess::OpenFileInNewTab(project.shell, project.first), "the file opens");
@@ -505,6 +520,8 @@ return ide.plugin({
 void RegisterLspServerReadinessTests(std::vector<TestCase>& tests) {
   AddTest(tests, "LspServerReadiness/FilesOpenedBeforeTheServerIsReadyGetTheirOverlays",
           TestFilesOpenedBeforeTheServerIsReadyGetTheirOverlays);
+  AddTest(tests, "LspServerReadiness/AServerSeenReadyHasPostedWhatWaitedForIt",
+          TestAServerSeenReadyHasPostedWhatWaitedForIt);
   AddTest(tests, "LspServerReadiness/ARestartedServerGetsTheShownFileAndItsOverlays",
           TestARestartedServerGetsTheShownFileAndItsOverlays);
   AddTest(tests, "LspServerReadiness/AServerIsNotAskedForOverlaysItDoesNotOffer",
