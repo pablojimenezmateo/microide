@@ -263,6 +263,10 @@ A host terminal whose link drops SHALL be detached only once the link has been d
 - **WHEN** a frame that replaces every row of the view arrives after the client wrote lines of its own into the scrollback (an earlier outage's line, the reattach mark), on the primary screen or while a full-screen program runs
 - **THEN** those lines stay, in their order, directly above the rows the host sent, and a rule standing for host lines not received is dropped with the rows it stood for
 
+#### Scenario: The whole screen sent again says anew which lines are not received
+- **WHEN** the scrollback held a rule for host lines not received yet, and a frame that replaces every row of the view arrives
+- **THEN** the old rule SHALL go with the host rows around it, because that frame describes the host's scrollback again from its first line: a line still withheld comes as a rule of that frame, so one rule stands and not two, and a line it carries is shown itself
+
 #### Scenario: The terminal is gone on return
 - **WHEN** a detached terminal's server restarted while the link was down
 - **THEN** the outage's line comes first, then the line saying the shell ended and Enter starts a new one

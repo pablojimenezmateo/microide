@@ -1115,6 +1115,41 @@ void TestAWholeScreenSentLaterKeepsWhatTheClientWrote() {
          "and leaves them where they are:\n" + TextOf(mirror.client));
 }
 
+void TestAWholeScreenSentLaterSaysAgainWhichLinesAreNotReceived() {
+  Mirror mirror(3, 20);
+  const auto rules = [&mirror] {
+    std::size_t count = 0;
+    for (const TerminalLine& line : mirror.client.SnapshotLines()) {
+      count += LineText(line).find("lines not received yet") != std::string::npos ? 1 : 0;
+    }
+    return count;
+  };
+  Expect(mirror.Sync(), "sync");
+  mirror.Write("kept\r\n");
+  Expect(mirror.Sync(), "the first line arrives in full");
+  for (int i = 0; i < 30; ++i) {
+    mirror.Write("flood " + std::to_string(i) + "\r\n");
+  }
+  Expect(mirror.Sync(0), "a frame with no credit withholds the scrolled lines");
+  Expect(rules() == 1, "a rule stands for the lines not received:\n" + TextOf(mirror.client));
+
+  mirror.builder.Reset();
+  Expect(mirror.Sync(0) && mirror.frame.has(TerminalHostFrame::kReset),
+         "the host sends its whole screen again, still with no credit for the lines above it");
+  Expect(rules() == 1, "the one rule is the one this frame sent, the old one went with its rows:\n" +
+                           TextOf(mirror.client));
+
+  mirror.builder.Reset();
+  Expect(mirror.Sync() && mirror.frame.has(TerminalHostFrame::kReset), "and again, with credit");
+  Expect(rules() == 0, "no rule is left: the frame carried the lines themselves:\n" + TextOf(mirror.client));
+  mirror.ExpectSame("every line the rule stood for is there");
+  mirror.channel->history_source = &mirror.host;
+  mirror.client.RequestHostGapFill(0, mirror.client.SnapshotLines().size());
+  Expect(mirror.channel->history_requests == 0,
+         "and no row asks the host for the lines of a rule that is gone, asked " +
+             std::to_string(mirror.channel->history_requests));
+}
+
 void TestAWholeScreenSentToAFullScreenProgramKeepsWhatTheClientWrote() {
   Mirror mirror(4, 100);
   WriteNumberedLines(mirror, 12);
@@ -1237,6 +1272,8 @@ void RegisterTerminalHostTests(std::vector<TestCase>& tests) {
   AddTest(tests, "TerminalHost/ALinkLostAgainBeforeAnyFrameIsOneOutage", TestALinkLostAgainBeforeAnyFrameIsOneOutage);
   AddTest(tests, "TerminalHost/AWholeScreenSentLaterKeepsWhatTheClientWrote",
           TestAWholeScreenSentLaterKeepsWhatTheClientWrote);
+  AddTest(tests, "TerminalHost/AWholeScreenSentLaterSaysAgainWhichLinesAreNotReceived",
+          TestAWholeScreenSentLaterSaysAgainWhichLinesAreNotReceived);
   AddTest(tests, "TerminalHost/AWholeScreenSentToAFullScreenProgramKeepsWhatTheClientWrote",
           TestAWholeScreenSentToAFullScreenProgramKeepsWhatTheClientWrote);
   AddTest(tests, "TerminalHost/ATerminalTheHostRefusedAtOnceIsNotRunning",
