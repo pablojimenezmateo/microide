@@ -296,11 +296,18 @@ def book(app, since: int, signatures: dict[str, dict], *, step: int, state: str)
     report's findings share a directory, so a repeated one gives it up only
     when no first sighting is in it: removed under a new finding, the kill
     report then wrote into nothing and the job died with every finding it
-    had (soak 66baa621cacb)."""
+    had (soak 66baa621cacb).
+
+    When rr gave up it took the app with it, and what a scenario then waited for
+    in vain says nothing about the app: only the lost recorder is kept (soak
+    1a2d5e973e01)."""
     kept = app.findings[:since]
+    fresh = app.findings[since:]
+    if any(finding.kind == "recorder" for finding in fresh):
+        fresh = [finding for finding in fresh if finding.kind != "expect"]
     given_up: set[Path] = set()
     ui = app.last_ui or {}
-    for finding in app.findings[since:]:
+    for finding in fresh:
         context = paint_context(finding.detail, ui.get("surfaces"), ui.get("elements"))
         # A crash is keyed on the stack the app printed on its way down
         # (App.crash_stack, resolved): "microide exited (-6)" was one

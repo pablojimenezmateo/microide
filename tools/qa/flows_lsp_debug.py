@@ -17,6 +17,11 @@ from flows_common import open_file, read, step, write
 
 
 def _require(app: q.App, tool: str) -> bool:
+    # gdb traces the program it debugs, and rr stops the whole recording, the
+    # app with it, at a ptrace it cannot record (soak 660a0f10f81d: gdb read the
+    # shadow stack's registers).
+    if tool == "gdb" and app.recording:
+        return False
     if shutil.which(tool):
         return True
     if os.environ.get("MQA_ALLOW_MISSING_TOOLS") != "1":

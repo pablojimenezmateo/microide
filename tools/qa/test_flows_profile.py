@@ -3,13 +3,17 @@ booked and replayed as a monkey run's."""
 import argparse
 import contextlib
 import json
+import os
 import re
+import signal
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 import findings as fnd
+import flows_lsp_debug
+import flows_resilience
 import microide_qa as q
 import remote
 import run
@@ -53,12 +57,37 @@ class BookTest(unittest.TestCase):
                              (4, "tab-reopen", str(first), 3))
             self.assertEqual(entry["signature"], fnd.signature("expect", "the tab is open"))
 
+    def test_what_a_scenario_missed_after_the_recorder_was_lost_is_not_booked(self) -> None:
+        app = _App([q.Finding("expect", "before this scenario"), q.Finding("log", "QA-STALE frame=3"),
+                    q.Finding("expect", "timed out waiting for the stop"), q.Finding("recorder", "rr stopped recording")])
+        signatures: dict[str, dict] = {}
+        fnd.book(app, 1, signatures, step=0, state="dbg")
+        self.assertEqual([entry["kind"] for entry in signatures.values()], ["log", "recorder"])
+        self.assertEqual([finding.kind for finding in app.findings], ["expect", "log", "recorder"])
+
     def test_findings_before_since_are_kept_and_not_booked(self) -> None:
         app = _App([q.Finding("expect", "old"), q.Finding("expect", "new")])
         signatures: dict[str, dict] = {}
         fnd.book(app, 1, signatures, step=0, state="")
         self.assertEqual([entry["detail"] for entry in signatures.values()], ["new"])
         self.assertEqual([finding.detail for finding in app.findings], ["old", "new"])
+
+
+class RecordedFlowTest(unittest.TestCase):
+    def test_no_debugger_runs_under_the_recorder(self) -> None:
+        with mock.patch.object(flows_lsp_debug.shutil, "which", return_value="/usr/bin/tool"):
+            for recording, tool, runs in ((True, "gdb", False), (True, "clangd", True), (False, "gdb", True)):
+                app = mock.Mock(recording=recording)
+                self.assertIs(flows_lsp_debug._require(app, tool), runs, (recording, tool))
+                app.expect.assert_not_called()
+
+    def test_a_signal_goes_to_the_app_and_not_to_its_recorder(self) -> None:
+        app = mock.Mock(pid=200)
+        app.proc.pid, app.proc.returncode = 100, 0
+        with mock.patch.object(os, "kill") as kill:
+            flows_resilience._signal_and_relaunch(app, signal.SIGHUP, "SIGHUP")
+        kill.assert_called_once_with(200, signal.SIGHUP)
+        app.proc.send_signal.assert_not_called()
 
 
 class FlowsRunTest(unittest.TestCase):

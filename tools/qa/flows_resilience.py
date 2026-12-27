@@ -40,7 +40,9 @@ def _signal_and_relaunch(app: q.App, signo: int, label: str) -> None:
     closing terminal does), expects it to EXIT on its own, then starts it again."""
     import os
     import signal as _signal
-    app.proc.send_signal(signo)
+    # Not app.proc: recorded, that is rr, which keeps a SIGHUP to itself (soak
+    # 3823b3f9969d).
+    os.kill(app.pid, signo)
     try:
         app.proc.wait(timeout=10 * q.SLOW_FACTOR)
     except Exception:
