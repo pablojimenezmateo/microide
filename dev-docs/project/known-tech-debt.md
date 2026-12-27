@@ -171,22 +171,6 @@ place by tab rather than rebuilt (9), and the sanitize writing into the session'
 existing title (2). Not worth doing until terminal title churn shows in a profile.
 
 
-### TD-2026-12-15-470 — sending review comments uses the place each comment had when its diff last loaded.
-
-`NotesAsReferences` reads each comment's stored change and lines. A comment's
-place is written back only when its file's diff is placed again (a load, a
-reload, a rerun of the review). A file changed outside the IDE whose diff has
-not been reloaded since sends its old line. In the normal loop this does not
-show: an open review tab reloads on the file change, and the review's files are
-all open. It does show for a file past the review's tab cap, or after its tab
-was closed.
-
-The fix: place a file's comments against its current diff before sending, off
-the shell thread through the git reader (`CompareTabLoad`'s path), and send once
-every file in scope is placed. Or refuse to send a file whose diff is older than
-the worktree and say so. Harness: `ACommentWhoseCodeChangedStaysWhereItIsSent`
-with the tab closed before the outside edit.
-
 ### TD-2026-12-15-471 — the hero video's last caption names the control channel over a debug console.
 
 The hero video (`tools/capture-media/record-hero.sh`) ends on "JSONL control

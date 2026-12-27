@@ -204,25 +204,6 @@ void ApplyBranchReviewMarkersToEveryTab(std::vector<EditorGroup>& groups,
 
 namespace {
 
-void WriteBackMovedLineNotes(const CompareTabState& compare_tab, compare::BranchReviewStateService& review_service) {
-  std::vector<compare::BranchReviewLineNotePlacement> placements;
-  review_service.ResolveLineNotes({.target = compare_tab.branch_target, .path = compare_tab.path, .model = &compare_tab.model},
-                                  &placements, nullptr);
-  for (const compare::BranchReviewLineNotePlacement& placed : placements) {
-    if (placed.hunk >= compare_tab.model.hunks.size()) {
-      continue;
-    }
-    const compare::BranchReviewHunkIdentity current = compare::ComputeBranchReviewHunkIdentity(
-        compare_tab.model, static_cast<int>(placed.hunk),
-        compare::NormalizeReviewPath(compare_tab.branch_target.repository_root, compare_tab.path));
-    if (current == placed.stored_hunk && placed.span == placed.stored_span) {
-      continue;
-    }
-    review_service.MoveLineNote(compare_tab.branch_target, compare_tab.path, placed.stored_hunk, placed.stored_span,
-                                current, placed.span);
-  }
-}
-
 bool ReviewMarkersAreCurrent(const CompareTabState& compare_tab,
                              const compare::BranchReviewStateService& review_service) {
   return compare_tab.review_markers_valid &&
@@ -254,8 +235,7 @@ std::size_t CountReviewedFiles(const CompareTabState& compare_tab,
 void RefreshBranchReviewMarks(CompareTabState& compare_tab, compare::BranchReviewStateService& review_service) {
   if (CompareTabTakesReviewMarks(compare_tab) && !ReviewMarkersAreCurrent(compare_tab, review_service)) {
     review_service.ReconcileFileMark(compare_tab.branch_target, compare_tab.path, compare_tab.model);
-    WriteBackMovedLineNotes(compare_tab, review_service);
-    review_service.PlaceNotesOfGoneChanges(
+    review_service.PlaceNotes(
         {.target = compare_tab.branch_target, .path = compare_tab.path, .model = &compare_tab.model});
   }
   ApplyBranchReviewPresentationMarkers(compare_tab, review_service);

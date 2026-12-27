@@ -898,8 +898,7 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
 
                      Expect(service.MarkNotesSent(target) == 3, "all three are sent");
                      at = resolve(grown);
-                     service.MoveLineNote(target, path, at->stored_hunk, at->stored_span,
-                                          ComputeBranchReviewHunkIdentity(grown, 0, path), at->span);
+                     service.PlaceNotes({.target = target, .path = path, .model = &grown});
                      Expect(service.NoteCount(target) == 0, "writing a found place back keeps it sent");
                      at = resolve(grown);
                      Expect(at.has_value() && at->stored_span == at->span, "and stores the place it was found at");

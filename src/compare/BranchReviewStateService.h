@@ -70,11 +70,9 @@ class BranchReviewStateService {
                    std::string_view text);
   void DeleteLineNote(const BranchReviewTargetIdentity& target, const std::filesystem::path& path,
                       const BranchReviewHunkIdentity& hunk_identity, const BranchReviewLineSpan& lines);
-  void MoveLineNote(const BranchReviewTargetIdentity& target, const std::filesystem::path& path,
-                    const BranchReviewHunkIdentity& from_hunk, const BranchReviewLineSpan& from_lines,
-                    const BranchReviewHunkIdentity& to_hunk, const BranchReviewLineSpan& to_lines);
-
-  void PlaceNotesOfGoneChanges(const BranchReviewStateQueryInput& input);
+  void PlaceNotes(const BranchReviewStateQueryInput& input);
+  std::vector<std::filesystem::path> PathsOfNotesToPlace(const BranchReviewTargetIdentity& target,
+                                                        const std::filesystem::path& scope) const;
 
   void ClearTarget(const BranchReviewTargetIdentity& target);
   void PruneForRepository(const std::filesystem::path& repository_root,
