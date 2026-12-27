@@ -908,7 +908,7 @@ void MirrorSyncEngine::SyncNow(std::optional<UntrackedFiles> swept) {
   removed_on_host_.Clear();
   DropRefusedHostPaths(manifest->rows, nullptr);
   if (options_.policy.follow_host_renames) {
-    FollowHostRenames(manifest->rows, RemovedFromHost(store_, manifest->rows, nullptr));
+    FollowHostRenames(manifest->rows, RemovedInListing(store_, manifest->rows, manifest->held_unlisted));
   }
   Plan plan;
   const std::size_t previously_remote = store_.tally().remote;
@@ -1075,7 +1075,7 @@ void MirrorSyncEngine::ApplyWatchDelta(RemoteWorkspace::WatchDelta delta) {
     }
     DropRefusedHostPaths(delta.rows, &delta.deleted);
     if (options_.policy.follow_host_renames) {
-      FollowHostRenames(delta.rows, RemovedFromHost(store_, delta.rows, &delta.deleted));
+      FollowHostRenames(delta.rows, RemovedInDelta(store_, delta.deleted));
     }
     const std::size_t previously_remote = store_.tally().remote;
     for (ManifestRow& row : delta.rows) {
