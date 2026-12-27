@@ -84,19 +84,14 @@ void ForRowsOfLine(std::span<const RowRef> rows, std::size_t line, Fold&& fold) 
 
 template <typename Fold>
 void ForRangeLines(std::span<const RowRef> rows, const editor::SelectionRange& range, Fold&& fold) {
-  if (rows.empty()) {
-    return;
-  }
   const bool forward = range.start.line < range.end.line ||
                        (range.start.line == range.end.line && range.start.column <= range.end.column);
   const editor::TextPosition& start = forward ? range.start : range.end;
   const editor::TextPosition& end = forward ? range.end : range.start;
-  const std::size_t first = std::max(start.line, rows.front().line);
-  const std::size_t last = std::min(end.line, rows.back().line);
-  for (std::size_t line = first; line <= last; ++line) {
-    const std::uint64_t from = line == start.line ? start.column : 0;
-    const std::uint64_t to = line == end.line ? end.column : ~std::uint64_t{0};
-    ForRowsOfLine(rows, line, [&](std::size_t row) { fold(row, from, to); });
+  for (auto it = std::ranges::lower_bound(rows, start.line, {}, &RowRef::line);
+       it != rows.end() && it->line <= end.line; ++it) {
+    fold(it->row, it->line == start.line ? start.column : std::uint64_t{0},
+         it->line == end.line ? end.column : ~std::uint64_t{0});
   }
 }
 
