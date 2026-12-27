@@ -60,6 +60,10 @@ std::optional<std::size_t> HoveredTextColumn(const HoverRow& hover, float x) {
   return text_column < hover.text.size() ? std::optional<std::size_t>(text_column) : std::nullopt;
 }
 
+HoveredText DescribedText(const HoverRow& hover) {
+  return {.viewport = hover.viewport, .content_revision = hover.viewport->content_revision(), .line = hover.row.line};
+}
+
 SDL_FRect RectOfText(const HoverRow& hover, std::size_t start, std::size_t end) {
   const std::size_t tab_size = hover.viewport->tab_size();
   return hover.row.RectOfColumns(editor::TextLayout::VisualColumnForTextColumn(hover.text, start, tab_size),
@@ -146,6 +150,7 @@ std::optional<EditorHoverTarget> WorkspaceShell::PluginHoverTarget(const HoverRo
       .diagnostic = std::nullopt,
       .plugin_hover = std::move(answer.text),
       .markdown = std::move(answer.markdown),
+      .text = DescribedText(hover),
   };
 }
 
@@ -216,7 +221,25 @@ std::optional<EditorHoverTarget> WorkspaceShell::DebugValueHoverTarget(const Hov
       .diagnostic = std::nullopt,
       .plugin_hover = std::nullopt,
       .debug_value = DebugHoverValue{.value = hover.value, .type = hover.type},
+      .text = DescribedText(hovered),
   };
+}
+
+bool WorkspaceShell::HoverCardStillApplies(const EditorHoverTarget& target) const {
+  if (target.kind == EditorHoverTarget::Kind::Blame) {
+    return true;
+  }
+  const float x = target.anchor_rect.x + target.anchor_rect.w * 0.5f;
+  const float y = target.anchor_rect.y + target.anchor_rect.h * 0.5f;
+  const std::optional<HoverRow> row = HoverRowAtPosition(x, y);
+  if (!row.has_value()) {
+    return false;
+  }
+  if (target.kind == EditorHoverTarget::Kind::Diagnostic) {
+    const auto standing = DiagnosticHoverTarget(*row, x, y);
+    return standing.has_value() && standing->diagnostic == target.diagnostic;
+  }
+  return DescribedText(*row) == target.text;
 }
 
 std::optional<EditorHoverTarget> WorkspaceShell::EditorHoverTargetAtPosition(

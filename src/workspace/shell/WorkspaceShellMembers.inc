@@ -687,6 +687,7 @@
   std::optional<HoverRow> HoverRowAtPosition(float x, float y) const;
   std::optional<EditorHoverTarget> DiagnosticHoverTarget(const HoverRow& hover, float x, float y) const;
   std::optional<EditorHoverTarget> PluginHoverTarget(const HoverRow& hover, float x) const;
+  bool HoverCardStillApplies(const EditorHoverTarget& target) const;
   std::optional<EditorHoverTarget> DebugValueHoverTarget(const HoverRow& hovered, float x) const;
   std::optional<editor::CodeLensDecoration> CodeLensAtPosition(float x, float y) const;
   std::optional<editor::CodeLensDecoration> AboveLensAtPosition(float x, float y) const;

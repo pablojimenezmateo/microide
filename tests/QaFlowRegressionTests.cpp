@@ -4695,6 +4695,51 @@ void TestTheHoverCardFollowsARepublishedDiagnosticUnderAStillPointer() {
          "the card follows the diagnostic republished under a still pointer");
 }
 
+void TestAHoverCardUnderThePointerClosesWhenWhatItDescribesIsGone() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  for (const bool another_file : {false, true}) {
+    FlowFixture fixture("hover.cpp", "int alpha = 1;\nint beta = 2;\n");
+    WriteFile(fixture.root / "other.txt", "plain\n");
+    (void)TestAccess::PublishDiagnostics(
+        fixture.shell, "qa", fixture.file,
+        {editor::Diagnostic{.range = editor::SelectionRange{.start = {.line = 0, .column = 4},
+                                                            .end = {.line = 0, .column = 9}},
+                            .severity = editor::DiagnosticSeverity::Warning,
+                            .message = "about alpha"}});
+    const auto render = [&] {
+      TestAccess::RequestPreparedFrame(fixture.shell);
+      fixture.shell.Render(fixture.canvas.renderer(), fixture.width, fixture.height);
+      (void)fixture.shell.ConsumePendingRenderInvalidation();
+    };
+    render();
+    const editor::EditorViewMetrics metrics = TestAccess::ActiveEditorMetrics(fixture.shell);
+    (void)DispatchEvents(fixture.shell,
+                         {MouseMotionEvent(metrics.text_x + TestAccess::TextCharWidth(fixture.shell) * 6.0f,
+                                           metrics.first_line_y + metrics.line_height - 1.5f)});
+    render();
+    const std::optional<SDL_FRect> card = TestAccess::ActiveEditorHoverPopupRect(fixture.shell);
+    Expect(card.has_value(), "the diagnostic's card opens");
+    if (!card.has_value()) {
+      return;
+    }
+    (void)DispatchEvents(fixture.shell, {MouseMotionEvent(card->x + card->w * 0.5f, card->y + card->h * 0.5f)});
+    render();
+    Expect(TestAccess::ActiveEditorDiagnosticHoverMessage(fixture.shell) == std::optional<std::string>("about alpha"),
+           "the pointer may move onto the card, to reach its button");
+    if (another_file) {
+      Expect(TestAccess::OpenFileInNewTab(fixture.shell, fixture.root / "other.txt"), "another file comes to the front");
+    } else {
+      (void)TestAccess::PublishDiagnostics(fixture.shell, "qa", fixture.file, {});
+    }
+    render();
+    Expect(!TestAccess::ActiveEditorDiagnosticHoverMessage(fixture.shell).has_value(),
+           another_file ? "the card of one file is not shown over another"
+                        : "the card of a diagnostic that was withdrawn closes");
+  }
+}
+
 void TestATransientStatusMessageDamagesOnlyItsSlot() {
   using workspace::StatusTone;
   FlowFixture fixture("notes.txt", "notes\n");
@@ -14277,6 +14322,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/AnImePreeditRepaintsAsItChanges", TestAnImePreeditRepaintsAsItChanges);
   AddTest(tests, "QaFlowRegression/ADiagnosticInAnotherFileRepaintsNoEditorPane",
           TestADiagnosticInAnotherFileRepaintsNoEditorPane);
+  AddTest(tests, "QaFlowRegression/AHoverCardUnderThePointerClosesWhenWhatItDescribesIsGone",
+          TestAHoverCardUnderThePointerClosesWhenWhatItDescribesIsGone);
   AddTest(tests, "QaFlowRegression/TheHoverCardFollowsARepublishedDiagnosticUnderAStillPointer",
           TestTheHoverCardFollowsARepublishedDiagnosticUnderAStillPointer);
   AddTest(tests, "QaFlowRegression/EditorRowsRepaintWhatChangedWithNoDamageRequest",
