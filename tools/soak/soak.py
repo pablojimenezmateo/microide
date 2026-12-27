@@ -587,6 +587,14 @@ def pace_env(slow: float, build: str) -> dict[str, str]:
     """
     known = BUILDS.get(build)
     return {"MQA_SLOW_FACTOR": str(slow), "MQA_COMPUTE_FACTOR": str(known.compute if known else 1.0)}
+
+
+def driver_env(slow: float, build: str) -> dict[str, str]:
+    """The environment of every run of a driver snapshot: ours, the pace, and the
+    repository a flow clones, since the snapshot is none (soak 44f33f3643b1)."""
+    return {**os.environ, **pace_env(slow, build), "MQA_REPOSITORY": str(WORKTREE)}
+
+
 # Profiles that are not recorded: none now. rr stops a recording, app and all,
 # at a system call it does not implement, and upstream rr does not implement
 # tee(2), which this machine's coreutils (cat, head, seq, yes) call: the
@@ -951,7 +959,7 @@ def start_job(job_type: JobType, state: dict[str, Any], rng: random.Random) -> J
             # A real-size cell stays one: without this a run's own resizes and
             # `ui-scale 999999` took most cells tiny within minutes.
             command += ["--min-logical", f"{TINY_LOGICAL[0]}x{TINY_LOGICAL[1]}"]
-    env = {**os.environ, **pace_env(slow, build.name), **build.env, **dict(job_type.env),
+    env = {**driver_env(slow, build.name), **build.env, **dict(job_type.env),
            # driver.log as it stands when the job dies: block-buffered, a job the
            # hard timeout killed left it empty -- even its first line -- and
            # its finding said nothing (soak dd0052b5e422, fe426d7e7bf9, a4d46bd5fdb4).
@@ -1129,7 +1137,7 @@ def hunt_finding(sig: str, state: dict[str, Any], log, runs: int = HUNT_RUNS, mo
         command = ["nice", "-n", "19", "ionice", "-c3", sys.executable, str(driver / "tools" / "qa" / "run.py"),
                    "--binary", good["binary"], "--out", str(out), "replay", str(replay), "--paced",
                    *(["--rr", mode] if mode in recording.RR_MODES else [])]
-        env = {**os.environ, **pace_env(slow, "default")}
+        env = driver_env(slow, "default")
         env.pop("MQA_RR", None)
         with contextlib.suppress(subprocess.TimeoutExpired):
             subprocess.run(command, cwd=driver, env=env, capture_output=True, text=True, timeout=3000)
@@ -1936,7 +1944,7 @@ def check_finding(sig: str, state: dict[str, Any], log, runs: int | None = None,
         # zero from replays that never ran is not one.
         log(f"  {sig}: no {meta.get('build', 'default')} binary to replay it with; left unmeasured")
         return
-    env = {**os.environ, **pace_env(meta.get("slow", 1), meta.get("build", "default"))}
+    env = driver_env(meta.get("slow", 1), meta.get("build", "default"))
     minimize = minimize_command(state, replay, sig, binary, bundle)
     runs = runs or check_runs(meta["finding"])
     result = run_check_replays(minimize, runs, jobs, timeout=5400, env=env, yields=yields)

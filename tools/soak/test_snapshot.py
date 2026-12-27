@@ -1,6 +1,7 @@
 """Jobs run the driver from a snapshot of the worktree (snapshot_driver), so
 everything the driver reads from the repository has to be in it. The TSan
 suppressions were not: every TSan job died at startup, silently, for four days."""
+import importlib
 import os
 import re
 import sys
@@ -44,6 +45,17 @@ class SnapshotTests(unittest.TestCase):
         self.assertIn("plugins", named, "the driver's paths are written another way: update this test")
         missing = {path: source for path, source in named.items() if not covered(q.REPO / path)}
         self.assertEqual(missing, {}, "the driver reads these and soak.DRIVER_PATHS does not copy them")
+
+    def test_the_repository_a_flow_clones_is_the_worktree_not_the_snapshot(self):
+        named = soak.driver_env(1.0, "default")["MQA_REPOSITORY"]
+        self.assertEqual(named, str(soak.WORKTREE))
+        with mock.patch.dict(os.environ, {"MQA_REPOSITORY": named}):
+            flows = importlib.reload(importlib.import_module("flows_resilience"))
+        self.addCleanup(importlib.reload, flows)
+        with mock.patch.object(flows.subprocess, "run", side_effect=StopIteration) as run, \
+                self.assertRaises(StopIteration):
+            flows.flow_big_repo(mock.Mock(work=Path("/nowhere")))
+        self.assertIn(named, run.call_args.args[0])
 
     def test_the_driver_itself_is_in_the_snapshot(self):
         for path in (q.CAPTURE, Path(q.__file__), HERE / "minimize.py"):

@@ -4,6 +4,7 @@ killed mid-session, a project much bigger than the fixture.
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import time
@@ -110,7 +111,8 @@ def flow_crash_restore_external_change(app: q.App) -> None:
                "the restored text is kept, unsaved")
 
 
-REPO = Path(__file__).resolve().parents[2]
+# The soak runs the driver from a snapshot that is no repository, and names one.
+REPOSITORY = Path(os.environ.get("MQA_REPOSITORY") or Path(__file__).resolve().parents[2])
 
 
 def _timed(app: q.App, predicate, budget: float, label: str) -> float | None:
@@ -135,7 +137,7 @@ def flow_big_repo(app: q.App) -> None:
     lists it, Go to File finds a deep file, Find in Files lists hits, and the git
     view takes 300 changed files and Stage All -- each within a budget."""
     clone = app.work / "big-repo"
-    subprocess.run(["git", "clone", "-q", "--shared", str(REPO), str(clone)], check=True)
+    subprocess.run(["git", "clone", "-q", "--shared", str(REPOSITORY), str(clone)], check=True)
     app.send("project-open", str(clone))
     app.send("sidebar-show", "tree")
     _timed(app, lambda: any(e["name"] == "row:tree/src" for e in app.elements("row")), 3.0,
