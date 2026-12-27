@@ -511,9 +511,32 @@ file, a line is typed and saved in the editor; the user must be told which file
 the host did not take (the notice and the project's `blocked` count), the typed
 text must be in the mirror, the host's file must be what it was, and once the
 host takes writes again the save must arrive (by itself, or at the latest by
-the row's Retry) and no longer count as blocked. Both are real faults of the
-host, not fault points in the app, and both are recorded
-(`{"external": "remote-fault", "target": "stall" | "refuse:<file>"}`).
+the row's Retry) and no longer count as blocked. **A pull is cut inside a
+file's transfer** (`PullCut`, `pullcut`): the host rewrites `qa-pull-cut.bin`
+(24 MiB, every 64 KiB block naming the fault's number and its own), and once
+the project owes the download the host's server is stopped where it stands
+and killed; the mirror's file must be the old content or the new, whole, at
+the cut and at every look after it -- never a part or a mix, which the
+verdict locates by byte -- and the new content must arrive once the link is
+back. **A conflict is settled by its rows** (`ConflictRows`,
+`conflict:<local|remote|merge>:<file>`): while the two are apart the file is
+rewritten on the host and typed into and saved in the editor; once they meet
+the app must raise the conflict (a side taken silently is a data finding),
+and the oracle then does what a person does in the Host Conflicts section -- ticks
+the file's row and presses Keep Local, Take Remote or Merge. Both sides must
+end with the chosen text and the conflict gone; Merge must open the merge and
+take neither side before anything is resolved. **A host terminal's history
+is paged back** (`HostHistory`, `history`): a program in a new host terminal
+prints 1500 numbered lines, the app is killed once its session is written and
+started again on its saved workspace (a connection
+that only broke resumes where it was and has nothing to page; a terminal
+attached afresh is given the last 500 rows), and the terminal is wheeled up
+until its first line is there or nothing more
+comes; it must then hold every line once, in order. The last two work by the
+pointer, so they are left while a question, an overlay or a menu is in front.
+All five are made on the
+real host, not at fault points in the app, and all are recorded
+(`{"external": "remote-fault", "target": "stall" | "refuse:<file>" | "pullcut" | "conflict:<way>:<file>" | "history"}`).
 
 **The notes hub** (`NotesConvergence`). The `remote` profile also links the
 app's notes to its host (`notes.sync_host`), so the host is the notes hub. A
