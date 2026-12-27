@@ -10,7 +10,7 @@ namespace microide::compare {
 
 namespace {
 
-bool IsWordByte(unsigned char byte) {
+bool IsProseWordByte(unsigned char byte) {
   return (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') ||
          (byte >= '0' && byte <= '9') || byte == '_' || byte >= 0x80;
 }
@@ -139,8 +139,8 @@ void SplitWords(std::string_view text, std::vector<std::string_view>& words) {
       continue;
     }
     const std::size_t start = index;
-    if (IsWordByte(byte)) {
-      while (index < text.size() && IsWordByte(static_cast<unsigned char>(text[index]))) {
+    if (IsProseWordByte(byte)) {
+      while (index < text.size() && IsProseWordByte(static_cast<unsigned char>(text[index]))) {
         ++index;
       }
     } else {

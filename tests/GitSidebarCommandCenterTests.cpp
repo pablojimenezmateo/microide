@@ -468,7 +468,7 @@ void TestGitDiscardPreviewSummaryMentionsUntrackedPolicy() {
       .provider_id = {},
       .provider_label = {},
   };
-  const std::string summary = BuildGitDiscardPreviewSummary(entry, "fixture");
+  const std::string summary = BuildGitDiscardPreviewSummary(entry);
   Expect(summary.find("untracked") != std::string::npos,
          "discard preview should identify untracked removal");
   Expect(summary.find("trash") != std::string::npos,

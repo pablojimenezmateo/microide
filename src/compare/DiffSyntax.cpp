@@ -20,7 +20,7 @@ const std::shared_ptr<const DiffSyntax>& GenericDiffSyntax() {
 
 namespace {
 
-bool IsWordByte(unsigned char byte) {
+bool IsIdentifierByte(unsigned char byte) {
   return (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') ||
          (byte >= '0' && byte <= '9') || byte == '_' || byte == '$' || byte >= 0x80;
 }
@@ -29,7 +29,7 @@ std::size_t WordTokenEnd(std::string_view text, std::size_t column) {
   while (column < text.size()) {
     const auto byte = static_cast<unsigned char>(text[column]);
     if (byte < 0x80) {
-      if (!IsWordByte(byte)) {
+      if (!IsIdentifierByte(byte)) {
         break;
       }
       ++column;
@@ -284,7 +284,7 @@ class Lexer {
     }
     const std::string_view text = lines_[at.line];
     const std::size_t column = at.column;
-    if (column > 0 && IsWordByte(static_cast<unsigned char>(text[column - 1]))) {
+    if (column > 0 && IsIdentifierByte(static_cast<unsigned char>(text[column - 1]))) {
       return false;
     }
     if ((syntax_.raw_strings & kDiffRawCpp) != 0) {
@@ -347,7 +347,7 @@ class Lexer {
         ++word;
       }
       std::size_t word_end = word;
-      while (word_end < text.size() && IsWordByte(static_cast<unsigned char>(text[word_end])) &&
+      while (word_end < text.size() && IsIdentifierByte(static_cast<unsigned char>(text[word_end])) &&
              static_cast<unsigned char>(text[word_end]) < 0x80) {
         ++word_end;
       }
@@ -389,7 +389,7 @@ class Lexer {
                     DiffTokenKind::String);
       return true;
     }
-    if (quote == '\'' && column > 0 && IsWordByte(static_cast<unsigned char>(text[column - 1]))) {
+    if (quote == '\'' && column > 0 && IsIdentifierByte(static_cast<unsigned char>(text[column - 1]))) {
       return false;
     }
     if (quote == '`') {
@@ -443,7 +443,7 @@ class Lexer {
 
   bool StartsOtherToken(std::string_view text, std::size_t column) const {
     const auto byte = static_cast<unsigned char>(text[column]);
-    if (IsWordByte(byte) || IsSpaceByte(byte) ||
+    if (IsIdentifierByte(byte) || IsSpaceByte(byte) ||
         syntax_.string_quotes.find(text[column]) != std::string::npos) {
       return true;
     }
@@ -499,7 +499,7 @@ class Lexer {
         ++column;
         continue;
       }
-      if (scanning && !IsWordByte(byte) && !interesting_[byte]) {
+      if (scanning && !IsIdentifierByte(byte) && !interesting_[byte]) {
         ++column;
         continue;
       }

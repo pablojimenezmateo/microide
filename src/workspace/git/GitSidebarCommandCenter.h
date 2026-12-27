@@ -120,7 +120,6 @@ bool GitSidebarEntryReviewed(const GitSidebarState& git_state,
                              const compare::BranchReviewStateService& branch_review,
                              const GitSidebarEntry& entry);
 
-std::string BuildGitDiscardPreviewSummary(const GitSidebarEntry& entry,
-                                          std::string_view project_label);
+std::string BuildGitDiscardPreviewSummary(const GitSidebarEntry& entry);
 
 }

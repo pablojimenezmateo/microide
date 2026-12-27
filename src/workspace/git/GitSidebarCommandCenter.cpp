@@ -397,8 +397,7 @@ std::string BuildGitRefreshErrorBanner(const std::string_view refresh_error) {
   return std::string("Git refresh failed: ") + std::string(refresh_error);
 }
 
-std::string BuildGitDiscardPreviewSummary(const GitSidebarEntry& entry,
-                                          const std::string_view project_label) {
+std::string BuildGitDiscardPreviewSummary(const GitSidebarEntry& entry) {
   const std::string_view absolute_text = entry.path;
   const std::size_t slash = absolute_text.find_last_of('/');
   const std::string path_label(
@@ -424,10 +423,7 @@ std::string BuildGitDiscardPreviewSummary(const GitSidebarEntry& entry,
     case GitSidebarEntry::Section::HostChanged:
       return "Host entries cannot be discarded from the Git sidebar.";
   }
-  if (!project_label.empty()) {
-    return "Discard changes for " + path_label + " in " + std::string(project_label) + "?";
-  }
-  return "Discard changes for " + path_label + "?";
+  return {};
 }
 
 bool CanStageAllGitEntries(const GitSidebarState& git_state) {
