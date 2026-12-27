@@ -63,12 +63,12 @@ std::vector<std::string> OfferedCapabilities(remote::LinkScope scope) {
           std::string(remote::method::kUploadCapability), std::string(remote::method::kStateCapability)};
 }
 
-std::optional<remote::NamedRoot> ResolveNamedRoot(std::string_view name, std::string* error) {
+std::optional<remote::NamedRoot> ResolveNamedRoot(std::string_view name, const std::filesystem::path& notes,
+                                                  std::string* error) {
   if (name != remote::kNotesRootName) {
     *error = "this host serves no root named " + std::string(name);
     return std::nullopt;
   }
-  const std::filesystem::path& notes = project::notes::NotesRoot();
   if (notes.empty()) {
     *error = "this host has no data directory for notes";
     return std::nullopt;
@@ -88,7 +88,7 @@ std::optional<remote::NamedRoot> ResolveNamedRoot(std::string_view name, std::st
 }
 
 RemoteServer::RemoteServer(Config config)
-    : config_(std::move(config)), epoch_(remote::MakeDaemonEpoch()) {
+    : config_(std::move(config)), notes_root_(project::notes::NotesRoot()), epoch_(remote::MakeDaemonEpoch()) {
   wake_.Open();
   processes_ = std::make_unique<ProcessTable>(ProcessTable::Sink{
       .content =
@@ -298,7 +298,7 @@ void RemoteServer::HandleHello(Connection& connection, std::uint64_t id, const u
   std::string root = hello->root;
   WorkspaceTree::Membership membership = WorkspaceTree::Membership::Project;
   if (!hello->named_root.empty()) {
-    named = ResolveNamedRoot(hello->named_root, &error);
+    named = ResolveNamedRoot(hello->named_root, notes_root_, &error);
     if (!named.has_value()) {
       connection.peer.ReplyError(id, remote::kErrorInvalidParams, error);
       return;

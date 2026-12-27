@@ -132,7 +132,7 @@ class Batch {
       case TreeOp::Kind::Delete:
         return Delete(path, op.recursive);
       case TreeOp::Kind::Trash:
-        return Trash(path);
+        return Trash(path, op.trash);
       case TreeOp::Kind::Copy:
         return Copy(path, platform::NormalizeAbsolutePath(op.new_path));
     }
@@ -298,8 +298,8 @@ class Batch {
     return {};
   }
 
-  std::string Trash(const fs::path& path) {
-    const platform::TrashOperationResult trashed = platform::MovePathToTrash(path);
+  std::string Trash(const fs::path& path, const fs::path& trash) {
+    const platform::TrashOperationResult trashed = platform::MovePathToTrashFolder(trash, path, path);
     if (!trashed.ok) {
       return trashed.error_message.empty() ? "Failed to move the path to the trash"
                                            : trashed.error_message;

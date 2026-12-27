@@ -151,13 +151,16 @@ struct ProjectSearchSink {
   std::function<void(std::size_t searched_files, std::size_t total_files)> progress;
 };
 
+[[nodiscard]] unsigned int SearchWorkerCapFromEnvironment();
+
 ProjectSearchCompletion RunProjectSearch(const std::filesystem::path& root,
                                          const std::string& query,
                                          const ProjectSearchOptions& options,
                                          const SharedPathList& indexed_files,
                                          const ProjectSearchSink& sink,
                                          const std::atomic_bool& cancel,
-                                         const util::CancellationToken& token);
+                                         const util::CancellationToken& token,
+                                         unsigned int worker_cap);
 
 class ProjectSearchHost {
  public:
@@ -202,6 +205,7 @@ class ProjectSearchService {
   void PublishProgress(std::uint64_t run_id, std::size_t searched_files, std::size_t total_files);
   void PushWakeEvent() const;
 
+  const unsigned int worker_cap_ = SearchWorkerCapFromEnvironment();
   mutable std::mutex mutex_;
   util::TaskExecutor task_executor_;
   std::uint64_t next_run_id_ = 0;

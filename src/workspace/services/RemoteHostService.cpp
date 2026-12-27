@@ -118,7 +118,9 @@ remote::RemoteHostSession::Config RemoteHostService::SessionConfig(
       util::ParseInt64(setting(kBackfillInflightSetting).value_or(std::string())).value_or(0);
   config.max_manifest_files = util::ParseInt64(setting(kMaxManifestFilesSetting).value_or(std::string())).value_or(0);
   config.install = SettingFlagEnabled(setting(kServerInstallSetting), true);
-  config.server_binary = [](std::string_view arch) { return platform::ResolveBundledServerBinary(arch); };
+  config.server_binary = [source = platform::LocateServerBinaries()](std::string_view arch) {
+    return platform::ResolveBundledServerBinary(source, arch);
+  };
   config.release = MICROIDE_VERSION;
   return config;
 }

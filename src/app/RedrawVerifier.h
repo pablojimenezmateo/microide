@@ -39,7 +39,6 @@ class RedrawVerifier {
   RedrawVerifier(const RedrawVerifier&) = delete;
   RedrawVerifier& operator=(const RedrawVerifier&) = delete;
 
-  static bool EnabledFromEnvironment();
 
   void Configure(bool enabled);
   void SetDumpDirectory(std::string directory) { dump_directory_ = std::move(directory); }

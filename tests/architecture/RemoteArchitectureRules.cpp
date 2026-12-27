@@ -328,11 +328,19 @@ bool IsACallWithOneArgument(const std::string& text, std::size_t name_at, std::s
 
 }
 
-RuleResult CheckWorkerRunNotesUnitsReadNoEnvironment(const std::filesystem::path& repo_root) {
+RuleResult CheckWorkerRunUnitsReadNoEnvironment(const std::filesystem::path& repo_root) {
   RuleResult result;
-  result.label = "the notes units that run on workers are handed their folders and read no environment";
+  result.label = "the units that run on workers are handed their folders and flags and read no environment";
   result.hard_fail = true;
-  static constexpr std::array<std::string_view, 15> kWorkerRunUnits = {
+  static constexpr std::array<std::string_view, 23> kWorkerRunUnits = {
+      "src/project/remote/RemoteHostSession.cpp",
+      "src/project/LocalTreeOps.cpp",
+      "src/project/remote/MirrorTrace.cpp",
+      "src/project/remote/MirrorReconcile.cpp",
+      "src/project/remote/HeldDeletes.cpp",
+      "src/project/remote/MirrorWriteGate.cpp",
+      "src/project/remote/RemoteWorkspace.cpp",
+      "src/project/remote/RemoteConnection.cpp",
       "src/project/NoteChanges.cpp",           "src/project/NoteHistory.cpp",
       "src/project/NoteHistoryGate.cpp",       "src/project/NoteReminderFiles.cpp",
       "src/project/NoteReminders.cpp",         "src/project/NotesLibrary.cpp",
@@ -342,9 +350,10 @@ RuleResult CheckWorkerRunNotesUnitsReadNoEnvironment(const std::filesystem::path
       "src/project/remote/RecentlyDeleted.cpp",    "src/project/remote/MirrorDeleter.cpp",
       "src/project/remote/MirrorConflictSettler.cpp",
   };
-  static constexpr std::array<std::string_view, 7> kEnvironmentReads = {
-      "getenv(",               "NotesRoot()",          "SystemTrashFolder(", "MovePathToTrash(",
-      "ResolveUserDirectory(", "ResolveAppDirectory(", "EnvironmentPath(",
+  static constexpr std::array<std::string_view, 9> kEnvironmentReads = {
+      "getenv(",               "NotesRoot()",          "SystemTrashFolder(", "MoveToTrash(",
+      "ResolveUserDirectory(", "ResolveAppDirectory(", "EnvironmentPath(",   "LocateServerBinaries(",
+      "FlagEnabled(",
   };
   struct Allowed {
     std::string_view unit;
@@ -374,8 +383,8 @@ RuleResult CheckWorkerRunNotesUnitsReadNoEnvironment(const std::filesystem::path
             .path = path,
             .line = LineNumberAt(text, found[allowed]),
             .message = std::string(read) +
-                       " in a notes unit that runs on a worker: the environment is the shell thread's to read. "
-                       "Resolve the folder once where the session starts and pass it down."});
+                       " in a unit that runs on a worker: the environment is the shell thread's to read. "
+                       "Resolve it once where the session starts and pass it down."});
       } else if (found.size() < allowed) {
         result.violations.push_back(Violation{
             .path = path,
@@ -395,6 +404,39 @@ RuleResult CheckWorkerRunNotesUnitsReadNoEnvironment(const std::filesystem::path
                          "the root it was handed."});
         }
       }
+    }
+  }
+  return result;
+}
+
+RuleResult CheckTraceFlagsAreReadAtStartup(const std::filesystem::path& repo_root) {
+  RuleResult result;
+  result.label = "a trace flag is a value of util/TraceFlags.h, read once before main";
+  result.hard_fail = true;
+  const std::filesystem::path flags = repo_root / "src/util/TraceFlags.h";
+  if (!RequireRuleTarget(result, flags)) {
+    return result;
+  }
+  if (FindCodeLiteralOccurrences(ReadRuleTarget(result, flags), "inline const bool").empty()) {
+    result.missing_targets.push_back(
+        Violation{.path = flags, .line = 1, .message = "the flags header reads no flag: the rule would pass on nothing."});
+  }
+  for (const auto& entry : std::filesystem::recursive_directory_iterator(repo_root / "src")) {
+    const std::string extension = entry.path().extension().string();
+    if (!entry.is_regular_file() || (extension != ".cpp" && extension != ".h" && extension != ".inc")) {
+      continue;
+    }
+    const std::string name = entry.path().filename().string();
+    if (name == "TraceFlags.h" || name == "PerformanceTrace.h" || name == "PerformanceTrace.cpp") {
+      continue;
+    }
+    const std::string text = ReadRuleTarget(result, entry.path());
+    for (const std::size_t at : FindCodeLiteralOccurrences(text, "PerformanceTrace::FlagEnabled(")) {
+      result.violations.push_back(Violation{
+          .path = entry.path(),
+          .line = LineNumberAt(text, at),
+          .message = "a trace flag read where it is used is read on whichever thread gets there first; add it to "
+                     "util/TraceFlags.h, which reads every flag once before main."});
     }
   }
   return result;

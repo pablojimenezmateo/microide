@@ -15,6 +15,7 @@
 #include "util/TextFileIO.h"
 #include "util/Log.h"
 #include "util/Sha256.h"
+#include "util/TraceFlags.h"
 
 namespace microide::editor {
 namespace {
@@ -198,10 +199,7 @@ void TextViewport::RecordOpenedContentHash(std::size_t raw_content_hash, std::si
 
 namespace {
 
-bool BufferIoTraceEnabled() {
-  static const bool enabled = util::PerformanceTrace::FlagEnabled("MICROIDE_TRACE_BUFFER_IO");
-  return enabled;
-}
+bool BufferIoTraceEnabled() { return util::trace_flags::kBufferIo; }
 
 void TraceSaveWriting(const TextViewport::PreparedSave& prepared, const TextViewport::WrittenSave& written) {
   if (!BufferIoTraceEnabled()) {

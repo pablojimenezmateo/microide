@@ -346,7 +346,8 @@ void RemoteServer::InstallSearchHandlers(Connection& connection) {
                 }};
         completion = project::RunProjectSearch(
             served->tree.root(), query, options,
-            std::make_shared<const std::vector<std::string>>(std::move(*paths)), sink, cancel, token);
+            std::make_shared<const std::vector<std::string>>(std::move(*paths)), sink, cancel, token,
+            search_worker_cap_);
         sink.results({});
       }
       WithPeer(connection_id, [&](remote::RemotePeer& peer) {

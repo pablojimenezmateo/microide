@@ -5,6 +5,7 @@
 #include "project/NoteChanges.h"
 #include "project/NotesLibrary.h"
 
+#include <functional>
 #include <algorithm>
 #include <filesystem>
 #include <string>
@@ -30,7 +31,7 @@ struct TrashedPlan {
   TrashedPlan() {
     WriteFile(plan, "the plan\n");
     WriteFile(picture, "png bytes");
-    trashed = notes::TrashNoteWithAttachments(plan, std::vector<std::string>{"sketch.png"}, platform::MovePathToTrash);
+    trashed = notes::TrashNoteWithAttachments(plan, std::vector<std::string>{"sketch.png"}, std::bind_front(notes::TrashNote, platform::SystemTrashFolder()));
     Expect(trashed.result.ok && trashed.moved.size() == 2 && !std::filesystem::exists(plan) &&
                !std::filesystem::exists(picture),
            "the note and its attachment are in the trash, and what the trash returned for each is remembered");
@@ -94,7 +95,7 @@ void TestATrashedFolderComesBackWithEverythingInIt() {
   WriteFile(work / "plan.md", "the plan\n");
   WriteFile(work / "Old" / "ideas.md", "ideas\n");
   WriteFile(notes::AttachmentsFolder(work) / "sketch.png", "png bytes");
-  const platform::TrashOperationResult result = platform::MovePathToTrash(work);
+  const platform::TrashOperationResult result = platform::MovePathToTrashFolder(platform::SystemTrashFolder(), work, work);
   Expect(result.ok && !std::filesystem::exists(work), "the folder is in the trash");
   const std::vector<platform::TrashedPath> moved = {notes::MovedToTrash(work, result)};
   const notes::RestoredFromTrash restored = notes::RestoreTrashed(moved);

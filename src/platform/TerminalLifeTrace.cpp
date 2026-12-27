@@ -1,7 +1,7 @@
 #include "platform/TerminalLifeTrace.h"
 
 #include "util/Log.h"
-#include "util/PerformanceTrace.h"
+#include "util/TraceFlags.h"
 
 #include <cstdlib>
 #include <format>
@@ -12,8 +12,7 @@
 namespace microide::platform {
 
 void TraceTerminalLife(std::string_view event, int pid, bool with_stack) {
-  static const bool enabled = util::PerformanceTrace::FlagEnabled("MICROIDE_TRACE_TERMINAL_LIFE");
-  if (!enabled) {
+  if (!util::trace_flags::kTerminalLife) {
     return;
   }
   std::string report = std::format("microide terminal-life: {} pid={}", event, pid);

@@ -1,12 +1,9 @@
 #pragma once
 
-#include "util/PerformanceTrace.h"
+#include "util/TraceFlags.h"
 
 namespace microide::project::remote {
 
-inline bool RemoteTraceEnabled() {
-  static const bool enabled = util::PerformanceTrace::FlagEnabled("MICROIDE_TRACE_MIRROR_SYNC");
-  return enabled;
-}
+inline bool RemoteTraceEnabled() { return util::trace_flags::kMirrorSync; }
 
 }

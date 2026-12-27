@@ -12,6 +12,7 @@
 #include "util/PerformanceCounters.h"
 #include "util/Log.h"
 #include "util/PerformanceTrace.h"
+#include "util/TraceFlags.h"
 
 namespace microide::editor {
 namespace {
@@ -668,8 +669,7 @@ std::string TextViewport::CaretBoundsFault() const {
 }
 
 void TextViewport::TraceCaretBounds(const char* where) const {
-  static const bool enabled = util::PerformanceTrace::FlagEnabled("MICROIDE_TRACE_CARET_BOUNDS");
-  if (!enabled || caret_bounds_reported_ || document_ == nullptr || CaretsLagDocument()) {
+  if (!util::trace_flags::kCaretBounds || caret_bounds_reported_ || document_ == nullptr || CaretsLagDocument()) {
     return;
   }
   const std::string fault = CaretBoundsFault();

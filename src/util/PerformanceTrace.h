@@ -20,6 +20,11 @@ class PerformanceTrace : public TraceChannelFacade<PerformanceTrace> {
     return channel;
   }
 
+  static void StartOnMainThread() {
+    MarkTracingMainThread();
+    (void)Channel();
+  }
+
   static bool StreamEnabled() { return Channel().StreamEnabled(); }
   static double MinimumDurationMs() { return Channel().MinimumDurationMs(); }
 

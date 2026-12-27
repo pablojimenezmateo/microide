@@ -383,7 +383,7 @@ void TestTrashAcceptsDanglingSymlink() {
   Expect(fs::is_symlink(fs::symlink_status(link)), "fixture should be a symlink");
   Expect(!fs::exists(link), "the symlink target should be absent (dangling)");
 
-  const microide::platform::TrashOperationResult result = microide::platform::MovePathToTrash(link);
+  const microide::platform::TrashOperationResult result = microide::platform::MovePathToTrashFolder(microide::platform::SystemTrashFolder(), link, link);
   Expect(result.ok, "a dangling symlink should be accepted for trashing, not rejected as absent");
   Expect(!fs::is_symlink(fs::symlink_status(link)),
          "the dangling symlink should be removed from its original location");
@@ -429,7 +429,7 @@ void TestTrashOfAnUncopyableFolderAcrossDevicesFailsOnce() {
   }
 
   const microide::platform::TrashOperationResult result =
-      microide::platform::MovePathToTrash(folder);
+      microide::platform::MovePathToTrashFolder(microide::platform::SystemTrashFolder(), folder, folder);
   Expect(!result.ok, "a folder the trash cannot copy is not trashed");
   Expect(result.error_message == "Failed to move the path to trash",
          "the trash fails on its first attempt, not after exhausting its slots: " +

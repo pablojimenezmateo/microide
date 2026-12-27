@@ -15,6 +15,7 @@
 #include "project/remote/RemotePeer.h"
 #include "project/remote/RemoteProtocol.h"
 #include "project/GitMetadataSource.h"
+#include "project/ProjectSearchService.h"
 #include "project/GitRepositoryMetadataTracker.h"
 #include "server/GitStatusSampler.h"
 #include "server/ListenerOwners.h"
@@ -154,6 +155,7 @@ class RemoteServer {
   bool Idle();
 
   Config config_;
+  const std::filesystem::path notes_root_;
   std::string epoch_;
   util::WakePipe wake_;
   std::atomic<bool> shutdown_{false};
@@ -179,6 +181,7 @@ class RemoteServer {
   std::mutex edits_mutex_;
   std::uint64_t next_edit_token_ = 1;
   std::map<std::uint64_t, PendingEdit> pending_edits_;
+  const unsigned int search_worker_cap_ = project::SearchWorkerCapFromEnvironment();
   util::TaskExecutor search_executor_{2};
   std::mutex ports_mutex_;
   std::set<std::uint64_t> port_subscribers_;

@@ -1,4 +1,5 @@
 #include "workspace/services/LiveDockService.h"
+#include "util/TraceFlags.h"
 #include "workspace/markdown/MarkdownViewService.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/ProjectRootPresence.h"
@@ -191,8 +192,7 @@ WorkspaceShell::RenderInvalidation WorkspaceShell::ConsumePendingRenderInvalidat
 namespace {
 
 void TraceDamageRequest(const SDL_FRect* rect) {
-  static const bool enabled = util::PerformanceTrace::FlagEnabled("MICROIDE_TRACE_DAMAGE");
-  if (!enabled) {
+  if (!util::trace_flags::kDamage) {
     return;
   }
   std::string report = rect == nullptr
