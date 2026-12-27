@@ -8181,6 +8181,57 @@ return ide.plugin({
   Expect(editor.lines()[0] == "forr", "one undo should restore the typed prefix");
 }
 
+void TestWorkspaceShellASnippetPickedInsideASnippetLeavesNoUndoGroupOpen() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path source = temp_dir.path() / "project" / "main.lua";
+  WriteFile(source, "first\nlast\n");
+  WritePluginInit(config_home / "microide" / "plugins", "snip",
+                  R"(local ide = require("microide")
+return ide.plugin({
+  id = "snip",
+  setup = function(ctx)
+    ctx.snippets.add({
+      id = "call", language_id = "lua", prefix = "call", label = "call",
+      body = "call(${1:arg})\n\t$0\nend",
+    })
+  end
+})
+)");
+  ScopedPluginConfigHomeEnv scoped_plugin_config_home(config_home);
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, source.parent_path(), false, false), "the project opens");
+  WorkspaceShellTestAccess::OpenFile(shell, source);
+  auto& editor = WorkspaceShellTestAccess::ActiveEditor(shell);
+  const auto insert_snippet = [&] {
+    Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "insert-snippet"), "the snippets are listed");
+    Expect(SendKeyDown(shell, SDLK_RETURN, SDL_KMOD_NONE), "and one is picked");
+    Expect(WorkspaceShellTestAccess::SnippetSessionActive(shell), "which starts a session");
+  };
+  insert_snippet();
+  const std::string once = editor.SerializeText();
+  Expect(editor.has_selection() && !WorkspaceShellTestAccess::ExecuteCommandLine(shell, "insert-snippet") &&
+             !WorkspaceShellTestAccess::OverlayVisible(shell),
+         "over the selected placeholder no empty list opens");
+  Expect(SendKeyDown(shell, SDLK_RIGHT, SDL_KMOD_NONE) && WorkspaceShellTestAccess::SnippetSessionActive(shell),
+         "fixture: the caret is in the first snippet's session");
+  insert_snippet();
+  Expect(SendKeyDown(shell, SDLK_ESCAPE, SDL_KMOD_NONE), "Escape ends the session");
+  Expect(!editor.UndoGroupActive(), "and with it the last undo group");
+  const std::string twice = editor.SerializeText();
+
+  editor.MoveCursorTo(0, 0, false);
+  (void)SendKeyDown(shell, SDLK_DELETE, SDL_KMOD_NONE);
+  const std::string edited = editor.SerializeText();
+  Expect(edited != twice, "fixture: Delete deleted");
+  Expect(editor.Undo() && editor.SerializeText() == twice, "one undo takes back the Delete alone");
+  Expect(editor.Undo() && editor.SerializeText() == once, "the next one the second snippet");
+  Expect(editor.Redo() && editor.Redo() && editor.SerializeText() == edited, "two redos bring both back");
+}
+
 void TestWorkspaceShellPluginSnippetForCxxLanguageIdReachesCppBuffers() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -8667,6 +8718,8 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellWorkspaceEditRejectsOverlappingEdits);
   AddTest(tests, "WorkspaceShell/PluginSnippetTabTriggerExpands",
           TestWorkspaceShellPluginSnippetTabTriggerExpands);
+  AddTest(tests, "WorkspaceShell/ASnippetPickedInsideASnippetLeavesNoUndoGroupOpen",
+          TestWorkspaceShellASnippetPickedInsideASnippetLeavesNoUndoGroupOpen);
   AddTest(tests, "WorkspaceShell/PluginSnippetForCxxLanguageIdReachesCppBuffers",
           TestWorkspaceShellPluginSnippetForCxxLanguageIdReachesCppBuffers);
   AddTest(tests, "WorkspaceShell/PluginEditorEventTrackerCoalescesChanges",

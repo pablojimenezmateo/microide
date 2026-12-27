@@ -302,7 +302,7 @@ bool TextViewport::ApplyHistoryStep(bool redo) {
   SyncCaretsIfDocumentChangedElsewhere();
 
   util::PerformanceTrace::Scope perf_scope(redo ? "TextViewport::Redo" : "TextViewport::Undo");
-  if (document_->undo_history.IsGroupActive()) {
+  while (document_->undo_history.IsGroupActive()) {
     FlushActiveUndoGroup();
   }
   if (redo ? !document_->undo_history.CanRedo() : !document_->undo_history.CanUndo()) {

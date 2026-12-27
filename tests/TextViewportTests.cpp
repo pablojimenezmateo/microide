@@ -49,6 +49,19 @@ std::size_t ReplaceEvery(TextViewport& viewport, std::string_view needle, std::s
       .value_or(0);
 }
 
+void TestAnUndoClosesEveryOpenGroup() {
+  TextViewport viewport;
+  viewport.InsertText("one\ntwo");
+  viewport.MoveCursorTo(0, 0, false);
+  viewport.BeginUndoGroup();
+  viewport.InsertText("a");
+  viewport.BeginUndoGroup();
+  viewport.InsertText("b");
+  Expect(viewport.Undo(), "the open groups are one step");
+  Expect(!viewport.UndoGroupActive() && viewport.lines().LineView(0) == "one", "which is taken back whole");
+  Expect(viewport.Redo() && viewport.lines().LineView(0) == "abone", "and comes back whole");
+}
+
 void TestTextViewportSplitSiblingEditRefreshesHighlightTokens() {
   TextViewport pane_a;
   pane_a.LoadContent("int a = 1;\nint b = 2;\nint c = 3;\n", "/tmp/split-highlight.cpp");
@@ -7442,6 +7455,7 @@ void TestPooledBytesClassifyAsTheSameBytesInAStringDo() {
 }
 
 void RegisterTextViewportTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "TextViewport/AnUndoClosesEveryOpenGroup", TestAnUndoClosesEveryOpenGroup);
   AddTest(tests, "TextViewport/PooledBytesClassifyAsTheSameBytesInAStringDo",
           TestPooledBytesClassifyAsTheSameBytesInAStringDo);
   AddTest(tests, "TextViewport/SerializingADocumentJoinsItsLinesWithItsLineEnding",

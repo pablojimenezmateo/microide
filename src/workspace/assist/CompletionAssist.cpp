@@ -452,6 +452,11 @@ bool CompletionAssist::ApplySelectedCompletion() {
       replacement_range.end.column = std::max(shifted, replacement_range.start.column);
     }
   }
+  TabEntry::EditorTabState* const snippet_tab =
+      host_.SnippetsEnabled() && item.is_snippet ? ops.active_editor_tab() : nullptr;
+  if (snippet_tab != nullptr && snippet_tab->snippet_session.active) {
+    editor::CommitSnippetSession(*viewport, snippet_tab->snippet_session);
+  }
   const AssistHost::EditSnapshot snapshot = AssistHost::CaptureEditSnapshot(*viewport);
   const bool has_additional_edits = !item.additional_edits.empty();
   if (has_additional_edits) {
@@ -467,14 +472,12 @@ bool CompletionAssist::ApplySelectedCompletion() {
   const auto indentation = item.keeps_own_indentation ? editor::InsertedIndentation::AsWritten
                                                       : editor::InsertedIndentation::UnderTheLine;
   bool inserted = false;
-  if (host_.SnippetsEnabled() && item.is_snippet) {
-    if (TabEntry::EditorTabState* editor_tab = ops.active_editor_tab()) {
-      viewport->BeginUndoGroup();
-      inserted = editor::ExpandSnippetAtSelection(*viewport, editor_tab->snippet_session,
-                                                  replacement_range, item.insert_text, indentation);
-      if (!inserted && viewport->UndoGroupActive()) {
-        viewport->EndUndoGroup();
-      }
+  if (snippet_tab != nullptr) {
+    viewport->BeginUndoGroup();
+    inserted = editor::ExpandSnippetAtSelection(*viewport, snippet_tab->snippet_session,
+                                                replacement_range, item.insert_text, indentation);
+    if (!inserted && viewport->UndoGroupActive()) {
+      viewport->EndUndoGroup();
     }
   }
   if (!inserted) {
@@ -520,7 +523,9 @@ bool CompletionAssist::ShowInsertSnippetOverlay(std::string* error_message) {
   if (!RefilterCompletion(session, *viewport) || session.visible.empty()) {
     session.replacement_range.start = session.replacement_range.end =
         editor::TextPosition{viewport->cursor_line(), viewport->cursor_column()};
-    (void)RefilterCompletion(session, *viewport);
+    if (!RefilterCompletion(session, *viewport)) {
+      return util::Fail(error_message, "Insert Snippet needs one caret and no selection");
+    }
   }
   host_.ops().show_overlay(OverlayMode::Completion);
   return true;
