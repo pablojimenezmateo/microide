@@ -732,7 +732,8 @@ Options: `--pid <n>` / `--socket <path>` (target), `--timeout <secs>` (default 5
 `--id <n>`. Exit codes: `0` reply ok, `1` reply not ok, `2` usage/discovery/
 connect, `3` `--wait` timed out. The reliability rests on the server's graceful
 half-close: a client that closes its write side still receives replies for the
-requests it already sent (`ControlSocketServer` lingers until they flush), so the
+requests it already sent (`ControlSocketServer` lingers until they flush, for two
+seconds at most; a client that closes both sides is let go at once), so the
 old half-closed-client "no reply" footgun is gone — though `control-send` is still
 the recommended primitive.
 

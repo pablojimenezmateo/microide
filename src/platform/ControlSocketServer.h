@@ -48,6 +48,7 @@ class ControlSocketServer {
   void Broadcast(const std::string& line);
 
   std::size_t ConnectionCount() const;
+  std::uint64_t IoWakeups() const;
 
   bool ConsumeRebound();
 

@@ -179,6 +179,22 @@ void TestHalfClosedClientStillReceivesReply() {
   server.Stop();
 }
 
+void TestAHalfClosedClientAwaitingItsReplyCostsNoWakeups() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path socket_path = temp_dir.path() / "control.sock";
+  ControlSocketServer server;
+  Expect(server.Start(socket_path), "server should start");
+  const int client = ConnectUnix(socket_path);
+  Expect(client >= 0 && SendAll(client, "{\"id\":1,\"query\":\"idle\"}\n"), "a client asks and");
+  ::shutdown(client, SHUT_WR);
+  Expect(DrainOne(server, 2s).has_value(), "its request arrives");
+  Expect(WaitForConnectionCount(server, 0, 5s), "unanswered, it is let go after the grace period");
+  Expect(server.IoWakeups() < 32, "the wait for the reply sleeps instead of polling a closed side again and again: " +
+                                      std::to_string(server.IoWakeups()) + " wakeups");
+  ::close(client);
+  server.Stop();
+}
+
 void TestPartialLineAtEofReapsCleanly() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path socket_path = temp_dir.path() / "control.sock";
@@ -507,6 +523,8 @@ void RegisterControlSocketServerTests(std::vector<TestCase>& tests) {
           TestOversizedCompleteLineIsShed);
   AddTest(tests, "ControlSocketServer/HalfClosedClientStillReceivesReply",
           TestHalfClosedClientStillReceivesReply);
+  AddTest(tests, "ControlSocketServer/AHalfClosedClientAwaitingItsReplyCostsNoWakeups",
+          TestAHalfClosedClientAwaitingItsReplyCostsNoWakeups);
   AddTest(tests, "ControlSocketServer/PartialLineAtEofReapsCleanly",
           TestPartialLineAtEofReapsCleanly);
   AddTest(tests, "ControlSocketServer/UnansweredRequestReapsAfterGrace",

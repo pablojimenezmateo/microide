@@ -7,11 +7,13 @@
 
 #include "util/Waker.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <cstring>
 #include <mutex>
+#include <span>
 #include <string_view>
 #include <thread>
 #include <unordered_map>
@@ -64,6 +66,8 @@ namespace {
 
 constexpr int kLingerGraceMs = 2000;
 
+constexpr int kRebindCheckMs = 1000;
+
 constexpr std::size_t kMaxRequestLineBytes = kMaxControlRequestLineBytes;
 
 constexpr std::size_t kMaxInboundQueued = 4096;
@@ -103,6 +107,7 @@ struct ControlSocketServer::Impl {
   std::atomic<bool> stop{false};
   std::atomic<bool> running{false};
   std::atomic<bool> rebound{false};
+  std::atomic<std::uint64_t> io_wakeups{0};
   std::atomic<util::WakeChannel> wake_channel{0};
 
   std::mutex conn_mutex;
@@ -237,6 +242,18 @@ struct ControlSocketServer::Impl {
     }
   }
 
+  static int MillisecondsUntilALingerEnds(std::span<const std::shared_ptr<Connection>> open) {
+    auto wait = std::chrono::milliseconds(kRebindCheckMs);
+    const auto now = std::chrono::steady_clock::now();
+    for (const std::shared_ptr<Connection>& conn : open) {
+      if (conn->read_closed) {
+        wait = std::clamp(std::chrono::ceil<std::chrono::milliseconds>(conn->linger_deadline - now),
+                          std::chrono::milliseconds(0), wait);
+      }
+    }
+    return static_cast<int>(wait.count());
+  }
+
   void IoMain() {
     while (!stop.load(std::memory_order_acquire)) {
       std::vector<std::shared_ptr<Connection>> snapshot;
@@ -252,7 +269,7 @@ struct ControlSocketServer::Impl {
       fds.push_back(pollfd{listen_fd, POLLIN, 0});
       fds.push_back(pollfd{wake_pipe[0], POLLIN, 0});
       for (const std::shared_ptr<Connection>& conn : snapshot) {
-        short events = POLLIN;
+        short events = conn->read_closed ? 0 : POLLIN;
         {
           std::lock_guard<std::mutex> lock(conn->out_mutex);
           if (!conn->write_buf.empty()) {
@@ -262,7 +279,8 @@ struct ControlSocketServer::Impl {
         fds.push_back(pollfd{conn->fd, events, 0});
       }
 
-      const int ready = ::poll(fds.data(), fds.size(), 1000);
+      const int ready = ::poll(fds.data(), fds.size(), MillisecondsUntilALingerEnds(snapshot));
+      io_wakeups.fetch_add(1, std::memory_order_relaxed);
       if (stop.load(std::memory_order_acquire)) {
         break;
       }
@@ -308,8 +326,9 @@ struct ControlSocketServer::Impl {
             drop_reason = "unterminated request over the size cap";
           }
         }
-        if ((revents & POLLHUP) != 0 && conn->read_buf.empty()) {
-          conn->read_closed = true;
+        if (drop_reason == nullptr && (revents & POLLHUP) != 0) {
+          RemoveConnection(conn->id);
+          continue;
         }
         if (drop_reason == nullptr && conn->write_overflow.load(std::memory_order_acquire)) {
           drop_reason = "client not reading: replies and events over the write buffer cap";
@@ -563,6 +582,8 @@ std::size_t ControlSocketServer::ConnectionCount() const {
   std::lock_guard<std::mutex> lock(impl_->conn_mutex);
   return impl_->connections.size();
 }
+
+std::uint64_t ControlSocketServer::IoWakeups() const { return impl_->io_wakeups.load(std::memory_order_relaxed); }
 
 bool ControlSocketServer::ConsumeRebound() {
   return impl_->rebound.exchange(false, std::memory_order_acq_rel);
