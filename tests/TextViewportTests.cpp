@@ -7059,6 +7059,47 @@ void TestTextViewportShrinkSelectionAfterAnEditStaysInTheDocument() {
          "a shrink after an edit leaves no caret fault: " + viewport.CaretBoundsFault());
 }
 
+void TestTextViewportCurrentLineForClipboardOfALaggingPaneStaysInTheDocument() {
+  TextViewport pane_a;
+  pane_a.LoadContent("a\nb\nc", "/tmp/lagging-clipboard-line.txt");
+  pane_a.MoveCursorTo(2, 0);
+  TextViewport pane_b = pane_a;
+  Expect(pane_a.SharesDocumentWith(pane_b), "the two panes share one document");
+  Expect(pane_b.ReplaceRange(SelectionRange{{0, 1}, {2, 1}}, ""), "the other pane's delete applies");
+  Expect(pane_a.line_count() == 1 && pane_a.lines().LineView(0) == "a", "the document is one line");
+  Expect(pane_a.CaretsLagDocument(), "this pane's caret lags the document");
+
+  if (pane_a.line_count() != 1) {
+    return;
+  }
+  const std::string copied = pane_a.CurrentLineTextForClipboard();
+  Expect(copied == "a\n", "a lagging pane copies the line its caret is clamped to, not \"" + copied + "\"");
+}
+
+void TestTextViewportOccurrenceSeedOfALaggingPaneStaysInTheDocument() {
+  TextViewport pane_a;
+  pane_a.LoadContent("a\nb\nc", "/tmp/lagging-occurrence-seed.txt");
+  pane_a.MoveCursorTo(2, 0);
+  TextViewport pane_b = pane_a;
+  Expect(pane_a.SharesDocumentWith(pane_b), "the two panes share one document");
+  Expect(pane_b.ReplaceRange(SelectionRange{{0, 1}, {2, 1}}, ""), "the other pane's delete applies");
+  Expect(pane_a.line_count() == 1 && pane_a.lines().LineView(0) == "a", "the document is one line");
+  Expect(pane_a.CaretsLagDocument(), "this pane's caret lags the document");
+
+  if (pane_a.line_count() != 1) {
+    return;
+  }
+  const std::optional<SelectionRange> seed = pane_a.OccurrenceSeedSpanForHighlight();
+  Expect(!seed.has_value() ||
+             (seed->start.line == 0 && seed->end.line == 0 && seed->start.column <= seed->end.column &&
+              seed->end.column <= pane_a.lines().LineLength(0)),
+         "a lagging pane's occurrence seed is inside the document" +
+             (seed.has_value() ? ", not on line " + std::to_string(seed->start.line) + " columns " +
+                                     std::to_string(seed->start.column) + "-" +
+                                     std::to_string(seed->end.column)
+                               : std::string()));
+}
+
 void RegisterTextViewportTests(std::vector<TestCase>& tests) {
   AddTest(tests, "TextViewport/SerializingADocumentJoinsItsLinesWithItsLineEnding",
           TestSerializingADocumentJoinsItsLinesWithItsLineEnding);
@@ -7542,6 +7583,10 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverEveryEditKind",
           TestTextViewportSoftWrapClickOnARowEndingInATabStaysOnThatRow);
   AddTest(tests, "TextViewport/ShrinkSelectionAfterAnEditStaysInTheDocument",
           TestTextViewportShrinkSelectionAfterAnEditStaysInTheDocument);
+  AddTest(tests, "TextViewport/CurrentLineForClipboardOfALaggingPaneStaysInTheDocument",
+          TestTextViewportCurrentLineForClipboardOfALaggingPaneStaysInTheDocument);
+  AddTest(tests, "TextViewport/OccurrenceSeedOfALaggingPaneStaysInTheDocument",
+          TestTextViewportOccurrenceSeedOfALaggingPaneStaysInTheDocument);
 }
 
 }

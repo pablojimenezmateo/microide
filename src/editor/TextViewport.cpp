@@ -841,10 +841,11 @@ std::string TextViewport::CurrentLineTextForClipboard() const {
     return {};
   }
 
-  const std::size_t last = CollapsedFoldEndAt(cursor_line_);
+  const std::size_t first = ClampedToDocument(TextPosition{cursor_line_, cursor_column_}).line;
+  const std::size_t last = CollapsedFoldEndAt(first);
   std::string text;
-  text.reserve(document_->lines.LineLength(cursor_line_) + 1);
-  for (std::size_t line = cursor_line_; line <= last; ++line) {
+  text.reserve(document_->lines.LineLength(first) + 1);
+  for (std::size_t line = first; line <= last; ++line) {
     text += document_->lines.LineView(line);
     text.push_back('\n');
   }
