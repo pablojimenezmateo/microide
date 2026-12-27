@@ -700,6 +700,16 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                      Expect(markers.size() == hunks && reviewed == hunks - 1,
                             "every hunk but the one unmarked is still reviewed: " + std::to_string(reviewed) + " of " +
                                 std::to_string(hunks));
+                     service.SetHunkReviewed(target, path, model, 6, false);
+                     service.SetHunkReviewed(target, path, model, 5, true);
+                     service.ResolveHunkMarkers(BranchReviewStateQueryInput{.target = target, .path = path, .model = &model},
+                                                &markers);
+                     const auto left = std::ranges::count_if(markers, [](const auto& marker) {
+                       return marker.status == BranchReviewMarkerStatus::Reviewed;
+                     });
+                     Expect(static_cast<std::size_t>(left) == hunks - 1,
+                            "marking it again takes no other hunk's mark: " + std::to_string(left) + " of " +
+                                std::to_string(hunks));
                    }});
 
   tests.push_back({"BranchReviewState/NoteRoundTrip",
