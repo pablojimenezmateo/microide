@@ -313,8 +313,7 @@ void CommitWorkflowService::DispatchCommit(CommitWorkflowState& state,
         project::ExecuteGitCommit(repository_root, *launcher, draft.subject, draft.body, operation);
     completion_mailbox_.Post([this, &state, draft = std::move(draft), captured_generation,
                               project_root = std::move(project_root), result = std::move(result)]() {
-      std::lock_guard completion_lock(mutex_);
-      if (running_operations_.erase(captured_generation) == 0) {
+      if (!TakeRunningOperation(captured_generation)) {
         return;
       }
       CommitWorkflowState* target =
@@ -328,9 +327,13 @@ void CommitWorkflowService::DispatchCommit(CommitWorkflowState& state,
   });
 }
 
-void CommitWorkflowService::AbandonOperation(const std::uint64_t generation) {
+bool CommitWorkflowService::TakeRunningOperation(const std::uint64_t generation) {
   std::lock_guard lock(mutex_);
-  running_operations_.erase(generation);
+  return running_operations_.erase(generation) > 0;
+}
+
+void CommitWorkflowService::AbandonOperation(const std::uint64_t generation) {
+  (void)TakeRunningOperation(generation);
 }
 
 void CommitWorkflowService::SetCompletionWakeEvent(std::uint32_t event_type) {

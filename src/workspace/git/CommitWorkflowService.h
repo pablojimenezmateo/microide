@@ -87,6 +87,7 @@ class CommitWorkflowService {
   };
   void PublishResult(CommitWorkflowState& state, const std::filesystem::path& project_root,
                      const CommittedText& committed, const project::CommitOperationResult& result);
+  bool TakeRunningOperation(std::uint64_t generation);
   void FinishCommittedDraft(CommitWorkflowState& state, const CommittedText& committed);
   project::CommitDraftContext CurrentDraftContext() const;
 

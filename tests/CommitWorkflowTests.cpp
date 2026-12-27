@@ -2,7 +2,10 @@
 
 #include <algorithm>
 #include <chrono>
+#include <condition_variable>
 #include <filesystem>
+#include <mutex>
+#include <optional>
 #include <thread>
 #include <unordered_set>
 
@@ -896,6 +899,55 @@ void TestAmendingOnlyTheMessageNeedsNothingStaged() {
   Expect(subject == "Reworded\n", "the last commit carries the new message: " + subject);
 }
 
+void TestACommitThatFinishesPublishesWithoutHoldingTheServiceLock() {
+  using microide::workspace::CommitWorkflowState;
+  TwoProjectsToCommit projects;
+  std::mutex mutex;
+  std::condition_variable changed;
+  bool closed = false;
+  bool gave_up = false;
+  std::thread closer;
+  std::optional<CommitWorkflowState> first_form(std::in_place);
+  std::optional<CommitWorkflowState> second_form(std::in_place);
+  projects.service.SetCallbacks(microide::workspace::CommitWorkflowService::Callbacks{
+      .notify =
+          [&](const microide::workspace::NotificationService::Request&) {
+            if (closer.joinable()) {
+              return;
+            }
+            std::optional<CommitWorkflowState>& still_committing =
+                first_form.has_value() && first_form->operation_in_flight ? first_form : second_form;
+            closer = std::thread([&] {
+              still_committing.reset();
+              const std::lock_guard lock(mutex);
+              closed = true;
+              changed.notify_all();
+            });
+            std::unique_lock lock(mutex);
+            gave_up = !changed.wait_for(lock, std::chrono::seconds(5), [&] { return closed; });
+          },
+      .is_in_front = [&](const std::filesystem::path& root) { return root == projects.front; },
+      .front_project_root = [&] { return projects.front; },
+      .state_for_project =
+          [&](const std::filesystem::path& root) {
+            std::optional<CommitWorkflowState>& form = root == projects.first ? first_form : second_form;
+            return form.has_value() ? &*form : nullptr;
+          },
+  });
+  projects.Show(projects.first);
+  projects.StartCommit(*first_form);
+  projects.Show(projects.second);
+  projects.StartCommit(*second_form);
+  projects.Finish(2);
+  Expect(closer.joinable(), "the first commit to finish is announced");
+  if (closer.joinable()) {
+    closer.join();
+  }
+  Expect(!gave_up,
+         "the form of a commit still running is closed while a finished one is published: the service's lock "
+         "is not held over that");
+}
+
 void TestReopeningTheFormDoesNotAllowASecondCommit() {
   TwoProjectsToCommit projects;
   projects.Show(projects.first);
@@ -981,6 +1033,8 @@ void TestFailedCommitHookIsSaidOnceWithDetails() {
 
 void RegisterCommitWorkflowTests(std::vector<TestCase>& tests) {
   AddTest(tests, "CommitWorkflow/CommitsRunningInTwoProjectsBothFinish", TestCommitsRunningInTwoProjectsBothFinish);
+  AddTest(tests, "CommitWorkflow/ACommitThatFinishesPublishesWithoutHoldingTheServiceLock",
+          TestACommitThatFinishesPublishesWithoutHoldingTheServiceLock);
   AddTest(tests, "CommitWorkflow/AmendingOnlyTheMessageNeedsNothingStaged",
           TestAmendingOnlyTheMessageNeedsNothingStaged);
   AddTest(tests, "CommitWorkflow/ReopeningTheFormDoesNotAllowASecondCommit",
