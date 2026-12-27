@@ -248,7 +248,8 @@ class Kill9OracleTests(unittest.TestCase):
         self.assertEqual(len(found), 1, found)
         self.assertIn("the unsaved merge result for scheduler.cpp did not come back", found[0])
 
-    def _merge_tab_beside_the_files_buffer(self, back: list[tuple[str, str]]) -> list:
+    def _merge_tab_beside_the_files_buffer(self, back: list[tuple[str, str]],
+                                           before: tuple = (("editor", "file"), ("merge", "result"))) -> list:
         """A merge opened on its four files, which the session brings back as
         the merge it was, beside the file's own unsaved buffer. `back`: the
         (surface, sha) of the unsaved buffers on the file after the relaunch."""
@@ -256,7 +257,7 @@ class Kill9OracleTests(unittest.TestCase):
             return [{"path": "/p/b/out.txt", "dirty": True, "sha256": sha, "bytes": 2826 if sha == "file" else 2163,
                      "project": "/p/b", "title": "out.txt", "surface": surface} for surface, sha in texts]
         app = _RelaunchingApp()
-        app.docs[1] = docs([("editor", "file"), ("merge", "result")])
+        app.docs[1] = docs(before)
         relaunch = app.crash_and_relaunch
 
         def restore(*args, **kwargs):
@@ -275,6 +276,10 @@ class Kill9OracleTests(unittest.TestCase):
         # with other content, and as a result that had not come back.
         self.assertEqual(self._merge_tab_beside_the_files_buffer([("editor", "file"), ("merge", "result")]), [])
         self.assertEqual(self._merge_tab_beside_the_files_buffer([("merge", "result"), ("editor", "file")]), [])
+
+    def test_a_lone_merge_comes_back_as_itself_or_as_its_files_buffer(self) -> None:
+        for surface in ("merge", "editor"):
+            self.assertEqual(self._merge_tab_beside_the_files_buffer([(surface, "result")], (("merge", "result"),)), [])
 
     def test_either_text_lost_or_changed_beside_a_merge_that_comes_back_is_reported(self) -> None:
         lost = self._merge_tab_beside_the_files_buffer([("merge", "result")])
