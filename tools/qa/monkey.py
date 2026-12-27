@@ -289,6 +289,10 @@ TERMINAL_HOST_HELPERS = [
     'case "$EDITOR" in */microide-edit) "$EDITOR" +3 README.md;; esac',
     'case "$EDITOR" in */microide-edit) "$EDITOR" --wait qa-host-edit-$RANDOM.txt;; esac',
     'case "$BROWSER" in */microide-browser) "$BROWSER" http://127.0.0.1:9/qa;; esac',
+    # Every way a program names its own machine (ParseLoopbackUrl): forwarded and
+    # opened here; the last has no port, so it is opened as it is.
+    'case "$BROWSER" in */microide-browser) for u in "http://localhost:9/a?b=1" "https://[::1]:9/#c" '
+    '"http://0.0.0.0:9" "http://localhost/none"; do "$BROWSER" "$u"; done;; esac',
 ]
 TERMINAL_LINES += [line + "\n" for line in TERMINAL_HOST_HELPERS]
 # A program that asks for the mouse: each reporting mode with each encoding, held
@@ -383,6 +387,14 @@ def git_env(project: Path | None = None) -> dict[str, str]:
     if project is not None:
         env.update(q.git_fence_env(project))
     return env
+
+
+def project_git(project: Path) -> Callable[..., str]:
+    """git run in a scratch project, fenced to it: its output, stripped."""
+    def git(*args: str) -> str:
+        return subprocess.run(["git", "-C", str(project), *args], capture_output=True, env=git_env(project),
+                              timeout=30, text=True).stdout.strip()
+    return git
 
 
 def copy_project(source: Path, destination: Path) -> None:
@@ -1284,7 +1296,7 @@ PROFILES: dict[str, dict[str, float]] = {
                "chord": 8, "text": 6, "type": 4, "point": 4, "burst": 4},
     # The outside world: git, renames, permissions, churn under open buffers.
     "world": {"element": 16, "external": 18, "file": 8, "command": 8, "chord": 8, "type": 8, "text": 6,
-              "kill9": 1.0, "terminal": 3, "project": 3},
+              "kill9": 1.0, "terminal": 3, "project": 3, "refusal": 0.7},
     "terminal": {"terminal": 30, "element": 14, "chord": 12, "type": 10, "burst": 6, "window": 4,
                  "command": 6, "wheel": 6, "setting": 2},
     "settings": {"setting": 25, "element": 25, "chord": 10, "type": 8, "text": 6, "window": 4, "command": 6},
@@ -1358,7 +1370,10 @@ REMOTE_COMMANDS = ("remote-conflicts", "remote-resolve-all local", "remote-resol
                    "remote-reconnect qa-local", "remote-changes", "remote-clear-changes",
                    "remote-apply-deletes", "remote-local-terminal", "remote-forward-port 18080",
                    "remote-stop-server", "remote-file-history", "remote-file-history 0",
-                   "remote-open-session")
+                   "remote-open-session",
+                   # Without their argument: the pick of a host, a port, a mirror.
+                   "remote-forward-port", "remote-unforward-port", "remote-remove-mirror",
+                   "remote-copy-command", "remote-open-folder")
 # The share of the kill -9s made at a named crash point (the rest land wherever
 # the signal does: both kinds of crash happen).
 POINT_KILL_SHARE = 0.5
@@ -1372,8 +1387,14 @@ PROFILE_RELAUNCHES = {"crash": 12}
 # host stops answering (mo.HostStall), the host refuses a save (mo.PushRefused),
 # a pull is cut inside one file's transfer (mo.PullCut), a file is changed on
 # both sides while apart and settled in the Host Conflicts section (mo.ConflictRows),
-# a host terminal is attached again and its history paged back (mo.HostHistory).
-JUDGED_REMOTE_FAULTS = ("stall", "refuse", "pullcut", "conflict", "history")
+# a host terminal is attached again and its history paged back (mo.HostHistory),
+# a second folder of the host is opened, closed and its mirror removed
+# (mo.MirrorRemoval).
+JUDGED_REMOTE_FAULTS = ("stall", "refuse", "pullcut", "conflict", "history", "mirror")
+# The outside refusals with an oracle of their own (Monkey.refusal_action): the
+# control socket's file deleted (mo.ControlSocketGone), and a commit the
+# repository's hook refuses (mo.RefusedCommit).
+REFUSALS = ("control-socket", "commit-hook")
 # What follows a reminder the run set: the note clock moved to it (mo.ReminderClock).
 NOTE_CLOCK_FOLLOW_UP = "@note-clock"
 # Where a machine keeps its notes, under its home: the hub's, on the run's host.
@@ -1452,6 +1473,7 @@ class Monkey:
             "scale": self.scale_action, "diskfull": self.diskfull_action, "ime": self.ime_action,
             "project": self.project_action, "content": self.content_action, "snippet": self.snippet_action,
             "statefault": self.statefault_action, "coldstart": self.coldstart_action,
+            "refusal": self.refusal_action,
             "merge": self.merge_action, "find": self.find_action, "complete": self.complete_action,
         }
         self._plugin_commands: list[str] | None = None
@@ -1465,6 +1487,8 @@ class Monkey:
         self.self_account = mo.SelfAccount(app)
         self.reminder_clock = mo.ReminderClock(app)
         self.cold_start = mo.ColdStartSpec(app)
+        self.control_socket_gone = mo.ControlSocketGone(app)
+        self.refused_commit = mo.RefusedCommit(app, project, project_git(project)) if project is not None else None
         self.resources = mo.ResourceOracle(app)
         self.liveness = mo.Liveness(app)
         self.frames = mo.FrameLatency(app)
@@ -1480,6 +1504,7 @@ class Monkey:
         self.push_refused = mo.PushRefused(app, project, host.root) if remote else None
         self.pull_cut = mo.PullCut(app, host, project, host.root) if remote else None
         self.conflict_rows = mo.ConflictRows(app, project, host.root) if remote else None
+        self.mirror_removal = mo.MirrorRemoval(app, project, host.root, host.name) if remote else None
         self.host_history = mo.HostHistory(app, project, self.data.wait_staged) if remote else None
         self.notes_converge = None
         self.notes_hub_steps: list[str] = []
@@ -2564,6 +2589,8 @@ class Monkey:
                     return f"remote:fault-{kind}-nothing"
                 target = f"refuse:{name}" if kind == "refuse" else \
                     f"conflict:{self.rng.choice(mo.CONFLICT_WAYS)}:{name}"
+            elif kind == "mirror":
+                target = f"mirror:{self.rng.choice(mo.MIRROR_REMOVALS)}"
             self.app.record_external({"external": "remote-fault", "target": target, "counter": self.counter})
             self._remote_fault(target, self.counter)
             return f"remote:fault-{kind}"
@@ -2684,6 +2711,10 @@ class Monkey:
             if self._pointer_reaches_the_window(self.host_history):
                 self._report(f"a host terminal's history was paged back at step {self.step_index}",
                              self.host_history.run(counter))
+        elif kind == "mirror":
+            if name in mo.MIRROR_REMOVALS:
+                self._report(f"a mirror was removed at step {self.step_index}", self.mirror_removal.run(name, counter))
+                self._report_converged(f"after a mirror was removed at step {self.step_index}")
         elif kind == "pullcut":
             self._report(f"a pull was cut mid-transfer at step {self.step_index}", self.pull_cut.run(counter))
             self._report_converged(f"after a pull cut mid-transfer at step {self.step_index}")
@@ -2791,6 +2822,24 @@ class Monkey:
         self._report(f"state record {kind} at step {self.step_index}", self.state_faults.run(kind, role))
         self.state = "relaunched"
         return f"statefault:{kind}-{role}"
+
+    def refusal_action(self) -> str:
+        """The outside world refuses or takes away something the app relies on
+        (REFUSALS), judged at once. Recorded, so a replay makes the same."""
+        if self.project is None:
+            return self.type_action()
+        kind = self.rng.choice(REFUSALS)
+        self.counter += 1
+        self.app.record_external({"external": "refusal", "target": kind, "counter": self.counter})
+        self._refusal(kind, self.counter)
+        return f"refusal:{kind}"
+
+    def _refusal(self, kind: str, counter: int) -> None:
+        if kind == "control-socket":
+            self._report(f"the control socket was deleted at step {self.step_index}", self.control_socket_gone.run())
+        elif kind == "commit-hook" and self.refused_commit is not None and \
+                self._pointer_reaches_the_window(self.refused_commit):
+            self._report(f"a hook refused a commit at step {self.step_index}", self.refused_commit.run(counter))
 
     def coldstart_action(self) -> str:
         """A cold start from a control spec (mo.ColdStartSpec), with nothing
@@ -2950,6 +2999,8 @@ class Monkey:
                                                            int(row.get("counter", 0))))
         elif row.get("external") == "note-clock":
             self._report("the note clock moved (replayed)", self.reminder_clock.run())
+        elif row.get("external") == "refusal":
+            self._refusal(row.get("target", ""), int(row.get("counter", 0)))
         elif row.get("external") == "slowread":
             self._hold_next_read(row.get("target", ""))
         elif row.get("external") == "remote-fault":
@@ -3241,9 +3292,12 @@ class Monkey:
                 "self_account": dict(self.self_account.outcomes),
                 "reminder_clock": dict(self.reminder_clock.outcomes),
                 "cold_start": dict(self.cold_start.outcomes),
+                "control_socket_gone": dict(self.control_socket_gone.outcomes),
+                "refused_commit": dict(self.refused_commit.outcomes) if self.refused_commit is not None else {},
                 **({"converge": dict(self.converge.outcomes), "host_stall": dict(self.host_stall.outcomes),
                     "push_refused": dict(self.push_refused.outcomes),
                     "pull_cut": dict(self.pull_cut.outcomes),
                     "conflict_rows": dict(self.conflict_rows.outcomes),
                     "host_history": dict(self.host_history.outcomes),
+                    "mirror_removal": dict(self.mirror_removal.outcomes),
                     "notes_converge": dict(self.notes_converge.outcomes)} if self.converge is not None else {})}

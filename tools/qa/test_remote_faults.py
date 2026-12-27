@@ -39,6 +39,7 @@ class RemoteFaultActionTest(unittest.TestCase):
         monkey.pull_cut = _Judge()
         monkey.conflict_rows = _Judge()
         monkey.host_history = _Judge()
+        monkey.mirror_removal = _Judge()
         monkey.notes_converge = type("Notes", (), {"hub": Path(tempfile.mkdtemp(prefix="hub-")) / "notes"})()
         monkey.notes_hub_steps = []
         monkey.log = []
@@ -88,7 +89,7 @@ class RemoteFaultActionTest(unittest.TestCase):
     def test_every_fault_is_drawn_recorded_first_and_judged_or_made(self) -> None:
         seen = self.faults()
         self.assertEqual(sorted(key for key in seen if "fault" in key),
-                         ["remote:fault-conflict", "remote:fault-history", "remote:fault-link", "remote:fault-pullcut", "remote:fault-refuse", "remote:fault-server",
+                         ["remote:fault-conflict", "remote:fault-history", "remote:fault-link", "remote:fault-mirror", "remote:fault-pullcut", "remote:fault-refuse", "remote:fault-server",
                           "remote:fault-stall"])
         conflict = seen["remote:fault-conflict"]
         self.assertEqual(conflict[0][1]["target"].split(":")[0::2], ["conflict", "src/main.cpp"])
@@ -97,6 +98,9 @@ class RemoteFaultActionTest(unittest.TestCase):
         history = seen["remote:fault-history"]
         self.assertEqual(history[0], ("row", {"external": "remote-fault", "target": "history", "counter": 41}))
         self.assertEqual([entry[0] for entry in history[1:]], ["report"])
+        mirror = seen["remote:fault-mirror"]
+        self.assertIn(mirror[0][1]["target"], ("mirror:plain", "mirror:unsent"))
+        self.assertEqual([entry[0] for entry in mirror[1:]], ["report", "converged"])
         cut = seen["remote:fault-pullcut"]
         self.assertEqual(cut[0], ("row", {"external": "remote-fault", "target": "pullcut", "counter": 41}))
         self.assertEqual([entry[0] for entry in cut[1:]], ["report", "converged"])
@@ -157,6 +161,9 @@ class RemoteFaultActionTest(unittest.TestCase):
         self.assertEqual(len(monkey.conflict_rows.ran), 1, "a row naming no file or no way settles nothing")
         monkey.replay_external({"external": "remote-fault", "target": "history", "counter": 16})
         self.assertEqual(monkey.host_history.ran, [(16,)], "the lines carry the fault's number")
+        monkey.replay_external({"external": "remote-fault", "target": "mirror:unsent", "counter": 19})
+        monkey.replay_external({"external": "remote-fault", "target": "mirror:sideways", "counter": 20})
+        self.assertEqual(monkey.mirror_removal.ran, [("unsent", 19)], "a row that names no way removes nothing")
         monkey.replay_external({"external": "remote-fault", "target": "pullcut", "counter": 13})
         self.assertEqual(monkey.pull_cut.ran, [(13,)], "the cut file is the one its counter names")
         self.assertEqual([entry[:2] for entry in monkey.log[-2:]],

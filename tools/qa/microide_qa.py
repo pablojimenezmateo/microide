@@ -1488,6 +1488,10 @@ class App:
             self._record({"line": line})
         return self._socket_request({"command": line}, timeout, repr(line))
 
+    def control_socket_path(self) -> str | None:
+        """Where the app listens for control requests, as `control-list` finds it."""
+        return (_last_json(self._control(["control-list"]).stdout) or {}).get("socket")
+
     @staticmethod
     def _connect(path: str, timeout: float) -> socket.socket:
         """A connection to the control socket within `timeout`, or OSError. A
@@ -1529,8 +1533,7 @@ class App:
         timeout *= SLOW_FACTOR
         self._await_typed_input()
         if self._socket is None:
-            listing = _last_json(self._control(["control-list"]).stdout) or {}
-            path = listing.get("socket")
+            path = self.control_socket_path()
             if not path:
                 # A dead app has no socket, and neither has one the kernel is still
                 # taking apart (its core piped to the crash reporter): that is a
@@ -2796,10 +2799,10 @@ class App:
         try:
             self._await_typed_input()
             if self._socket is None:
-                listing = _last_json(self._control(["control-list"]).stdout) or {}
-                if not listing.get("socket"):
+                path = self.control_socket_path()
+                if not path:
                     return None
-                self._socket = self._connect(listing["socket"], deadline - time.monotonic())
+                self._socket = self._connect(path, deadline - time.monotonic())
             request_id = self._next_id
             self._next_id += 1
             # `verify` has the app prepare a frame before it answers: with the redraw

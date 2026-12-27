@@ -19,6 +19,7 @@ import ast
 
 import collections
 import contextlib
+import functools
 import glob
 import hashlib
 import json
@@ -97,6 +98,18 @@ def _past(deadline: float) -> bool:
     """The monotonic clock has reached `deadline` (a wait's end; whether the
     instant itself counts no test can tell)."""
     return time.monotonic() >= deadline  # pragma: no mutate
+
+
+def _await(app: Any, seconds: float, done: Callable[[], bool]) -> bool:
+    """Whether `done` came true within `seconds` (a slow run's are longer)
+    while the app lived."""
+    end = time.monotonic() + seconds * q.SLOW_FACTOR
+    while True:
+        if done():
+            return True
+        if _past(end) or not app.alive():
+            return False
+        time.sleep(0.2)  # pragma: no mutate
 
 
 def _sha256_file(path: Path) -> str | None:
@@ -2991,15 +3004,6 @@ class ConflictRows:
     def _remote(self) -> dict[str, Any]:
         return _remote_of(self.app, self.mirror)
 
-    def _until(self, seconds: float, done: Callable[[], bool]) -> bool:
-        end = time.monotonic() + seconds * q.SLOW_FACTOR
-        while True:
-            if done():
-                return True
-            if _past(end) or not self.app.alive():
-                return False
-            time.sleep(0.2)  # pragma: no mutate
-
     def _press(self, label: str) -> bool:
         """Clicks the Host Conflicts row called `label` once two looks find it in
         one place: the save that made the conflict also refreshes the lists above
@@ -3011,7 +3015,7 @@ class ConflictRows:
             was = list(place)
             place[:] = next((e["rect"] for e in self.app.elements("row", prefix="row:git/") if e.get("name") == name), [])
             return bool(place) and place == was
-        if not self._until(self.ROW_SECONDS, still):
+        if not _await(self.app, self.ROW_SECONDS, still):
             return False
         x, y, w, h = place
         self.app.send_line(f"pointer click {x + w / 2:.1f} {y + h / 2:.1f}", record=False)
@@ -3032,7 +3036,7 @@ class ConflictRows:
             self.app.send_line("goto 1:1", record=False)
             self.app.send_line("type " + q.quote_arg(typed), record=False)
             self.app.send_line("save", record=False)
-            if not self._until(self.ROW_SECONDS, lambda: _text_or_blank(mirror_file).startswith(typed)):
+            if not _await(self.app, self.ROW_SECONDS, lambda: _text_or_blank(mirror_file).startswith(typed)):
                 self.outcomes["not made"] += 1
                 return []
             ours = _text_or_blank(mirror_file)
@@ -3047,7 +3051,7 @@ class ConflictRows:
 
         def sides() -> tuple[str, str]:
             return _text_or_blank(mirror_file), _text_or_blank(host_file)
-        if not self._until(self.RAISE_SECONDS, lambda: bool(self._remote().get("conflicts")) or sides() != (ours, theirs)):
+        if not _await(self.app, self.RAISE_SECONDS, lambda: bool(self._remote().get("conflicts")) or sides() != (ours, theirs)):
             self.outcomes["nothing happened"] += 1
             return [("remote", f"{name} was changed on both sides while apart and after "
                                f"{self.RAISE_SECONDS * q.SLOW_FACTOR:.0f} s there is no conflict and neither moved")]
@@ -3057,8 +3061,8 @@ class ConflictRows:
                              f"conflict: the mirror opens with {sides()[0].splitlines()[:1]}, the host's with "
                              f"{sides()[1].splitlines()[:1]}")]
         self.app.send_line("remote-conflicts", record=False)
-        if not self._press(f"[ ] {name}") or not self._until(
-                self.ROW_SECONDS, lambda: any(e.get("name") == f"row:git/[x] {name}"
+        if not self._press(f"[ ] {name}") or not _await(
+                self.app, self.ROW_SECONDS, lambda: any(e.get("name") == f"row:git/[x] {name}"
                                               for e in self.app.elements("row", prefix="row:git/"))):
             self.outcomes["row not ticked"] += 1
             return [("state", f"the conflict on {name} has no row in the Host Conflicts section that a click ticks")]
@@ -3068,7 +3072,7 @@ class ConflictRows:
         if how == "merge":
             return self._merged(name, theirs, ours, sides)
         wanted = ours if how == "local" else theirs
-        if not self._until(self.SETTLE_SECONDS, lambda: sides() == (wanted, wanted) and not self._remote().get("conflicts")):
+        if not _await(self.app, self.SETTLE_SECONDS, lambda: sides() == (wanted, wanted) and not self._remote().get("conflicts")):
             self.outcomes[f"{how}: not settled"] += 1
             mirror, host = sides()
             return [("data" if mirror != wanted else "remote",
@@ -3080,10 +3084,10 @@ class ConflictRows:
         return []
 
     def _merged(self, name: str, theirs: str, ours: str, sides: Callable[[], tuple[str, str]]) -> list[tuple[str, str]]:
-        opened = self._until(self.ROW_SECONDS, lambda: (self.app.active_tab() or {}).get("kind") == "merge")
+        opened = _await(self.app, self.ROW_SECONDS, lambda: (self.app.active_tab() or {}).get("kind") == "merge")
         untouched = sides() == (ours, theirs)
         self.app.send_line(f"remote-resolve {q.quote_arg(name)} local", record=False)
-        self._until(self.SETTLE_SECONDS, lambda: not self._remote().get("conflicts"))
+        _await(self.app, self.SETTLE_SECONDS, lambda: not self._remote().get("conflicts"))
         if not opened:
             self.outcomes["merge: not opened"] += 1
             return [("state", f"Merge on the conflict of {name} opened no merge")]
@@ -3167,15 +3171,6 @@ class HostHistory:
         except (q.QaFailure, KeyError):
             return ""
 
-    def _until(self, seconds: float, done: Callable[[], bool]) -> bool:
-        end = time.monotonic() + seconds * q.SLOW_FACTOR
-        while True:
-            if done():
-                return True
-            if _past(end) or not self.app.alive():
-                return False
-            time.sleep(0.2)  # pragma: no mutate
-
     def run(self, counter: int, lines: int = HOST_HISTORY_LINES) -> list[tuple[str, str]]:
         if not RemoteConvergence.settled(_remote_of(self.app, self.mirror)):
             self.outcomes["not settled"] += 1
@@ -3185,14 +3180,14 @@ class HostHistory:
         try:
             self.app.send_line("set-setting terminal.restore_sessions true", record=False)
             self.app.send_line("term sh -c " + q.quote_arg(f"seq 1 {lines} | sed s/^/{tag}/; exec sh"), record=False)
-            if not self._until(self.PRINT_SECONDS, lambda: last in self._text()):
+            if not _await(self.app, self.PRINT_SECONDS, lambda: last in self._text()):
                 self.outcomes["not printed"] += 1
                 return []
             if self.wait_staged(CRASH_SAFETY_STAGED_LIMIT_S * q.SLOW_FACTOR) is False:
                 self.outcomes["session not written"] += 1
                 return []
             self.app.crash_and_relaunch(restore_workspace=True)
-            if not self._until(self.ATTACH_SECONDS,
+            if not _await(self.app, self.ATTACH_SECONDS,
                                lambda: _remote_of(self.app, self.mirror).get("state") == "ready"
                                and last in self._text()):
                 self.outcomes["tail not back"] += 1
@@ -3236,6 +3231,224 @@ class HostHistory:
             self.app.send_line(f"pointer wheel {x + w / 2:.1f} {y + h / 2:.1f} -40", record=False)
             time.sleep(0.2)  # pragma: no mutate
             rows = history_rows(self._text(), tag)
+
+
+MIRROR_REMOVALS = ("plain", "unsent")
+
+
+class MirrorRemoval:
+    """A remote project's mirror removed (`remote-remove-mirror`): a second
+    folder of the host is opened, closed again, and its mirror taken off this
+    machine -- with everything sent, or with a save the host never got.
+
+    What the app owes: the mirror goes, and the host's folder is what it was.
+    With a save that never reached the host it refuses, says so and keeps the
+    text, until it is asked again with `discard`."""
+
+    OPEN_SECONDS = 60.0
+    CLOSE_SECONDS = 20.0
+    REMOVE_SECONDS = 60.0
+
+    def __init__(self, app: q.App, mirror: Path, host_root: Path, host_name: str):
+        self.app = app
+        self.mirror = mirror
+        self.host_root = host_root
+        self.host_name = host_name
+        self.outcomes: collections.Counter[str] = collections.Counter()
+
+    def _front(self) -> Path:
+        try:
+            return Path(str(self.app.query("status").get("projectRoot") or ""))
+        except q.QaFailure:
+            return Path("")
+
+    def _opened(self, folder: Path) -> bool:
+        remote = _remote_of(self.app, self._front())
+        return remote.get("hostRoot") == str(folder) and RemoteConvergence.settled(remote) and \
+            _text_or_blank(self._front() / "notes.txt") != ""
+
+    def run(self, how: str, counter: int) -> list[tuple[str, str]]:
+        if not RemoteConvergence.settled(_remote_of(self.app, self.mirror)):
+            self.outcomes["not settled"] += 1
+            return []
+        folder = self.host_root.parent / f"qa-mirror-{counter}"
+        theirs = {folder / "notes.txt": f"notes {counter}\n", folder / "src" / "a.cpp": f"int a{counter} = 0;\n"}
+        (folder / "src").mkdir(parents=True)
+        for path, text in theirs.items():
+            path.write_text(text)
+        try:
+            return self._removed(how, counter, folder, theirs)
+        except q.QaFailure as error:
+            self.outcomes["not made"] += 1
+            return [] if not self.app.alive() else [("remote", f"a mirror could not be removed: {error}")]
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+            if self.app.alive():
+                with contextlib.suppress(q.QaFailure):
+                    self.app.send_line("remote-reconnect", record=False)
+                    self.app.send_line("remote-open " + q.quote_arg(f"{self.host_name}:{self.host_root}"), record=False)
+
+    def _removed(self, how: str, counter: int, folder: Path, theirs: dict[Path, str]) -> list[tuple[str, str]]:
+        self.app.send_line("remote-open " + q.quote_arg(f"{self.host_name}:{folder}"), record=False)
+        if not _await(self.app, self.OPEN_SECONDS, lambda: self._opened(folder)):
+            self.outcomes["not opened"] += 1
+            return []
+        second = self._front()
+        typed = f"never sent {counter} "
+        if how == "unsent":
+            self.app.send_line("remote-disconnect", record=False)
+            for line in (f"open {q.quote_arg(str(second / 'notes.txt'))}", "goto 1:1", "type " + q.quote_arg(typed), "save"):
+                self.app.send_line(line, record=False)
+            if not _await(self.app, self.CLOSE_SECONDS, lambda: _text_or_blank(second / "notes.txt").startswith(typed)):
+                self.outcomes["not typed"] += 1
+                return []
+        self.app.send_line("project-close", record=False)
+        if not _await(self.app, self.CLOSE_SECONDS, lambda: self._front() not in (second, Path(""))):
+            self.outcomes["not closed"] += 1
+            return []
+        remove = "remote-remove-mirror " + q.quote_arg(str(second))
+        self.app.send_line(remove, record=False)
+        if how == "unsent":
+            told = _await(self.app, self.REMOVE_SECONDS, lambda: any(
+                text.startswith(f"Kept the mirror of {self.host_name}:{folder}") for text in _notice_texts(self.app)))
+            if not _text_or_blank(second / "notes.txt").startswith(typed):
+                self.outcomes["text lost"] += 1
+                return [("data", "a mirror was removed with a save in it that never reached the host, and nobody "
+                                 "asked to discard it")]
+            if not told:
+                self.outcomes["not told"] += 1
+                return [("remote", f"{self.REMOVE_SECONDS * q.SLOW_FACTOR:.0f} s after a mirror with an unsent save was "
+                                   f"to be removed, no notice says it was kept")]
+            self.app.send_line(remove + " discard", record=False)
+        if not _await(self.app, self.REMOVE_SECONDS, lambda: not second.exists()):
+            self.outcomes["not removed"] += 1
+            return [("remote", f"a closed project's mirror is still there {self.REMOVE_SECONDS * q.SLOW_FACTOR:.0f} s "
+                               f"after it was removed: {_notice_texts(self.app)[-1:]}")]
+        changed = [str(path.relative_to(folder)) for path, text in theirs.items() if _text_or_blank(path) != text]
+        self.outcomes[f"{how}: removed"] += 1
+        return [("data", f"removing a mirror changed the host's folder: {changed}")] if changed else []
+
+
+class ControlSocketGone:
+    """The control socket's file is deleted under the running app, as a cleaner
+    of the runtime directory does. What the app owes: within seconds it listens
+    at the same path again, and answers there."""
+
+    BACK_SECONDS = 15.0
+
+    def __init__(self, app: q.App):
+        self.app = app
+        self.outcomes: collections.Counter[str] = collections.Counter()
+
+    def _answers(self, path: str) -> bool:
+        try:
+            self.app._connect(path, 1.0).close()
+        except OSError:
+            return False
+        return True
+
+    def run(self) -> list[tuple[str, str]]:
+        path = self.app.control_socket_path()
+        if path is None or not self._answers(path):
+            self.outcomes["no socket"] += 1
+            return []
+        Path(path).unlink()
+        if not _await(self.app, self.BACK_SECONDS, lambda: self._answers(path)):
+            self.outcomes["not back"] += 1
+            return [] if not self.app.alive() else [
+                ("state", f"the control socket's file was deleted and {self.BACK_SECONDS * q.SLOW_FACTOR:.0f} s later "
+                          f"nothing listens at its path")]
+        self.outcomes["back"] += 1
+        return []
+
+
+REFUSED_COMMIT_FILE = "qa-refused.txt"
+REFUSING_HOOK = "#!/bin/sh\necho 'pre-commit: qa refuses this' >&2\nexit 1\n"
+
+
+class RefusedCommit:
+    """A commit the repository's pre-commit hook refuses, made in the Changes
+    view as a person makes it: a file staged, the message typed, Ctrl+Enter.
+
+    What the app owes: it says that the hook refused, and there is no commit;
+    what was staged is staged still."""
+
+    ROW_SECONDS = 15.0
+    TOLD_SECONDS = 20.0
+
+    def __init__(self, app: q.App, project: Path, git: Callable[..., str]):
+        self.app = app
+        self.project = project
+        self.git = git
+        self.outcomes: collections.Counter[str] = collections.Counter()
+
+    def _center(self, name: str) -> tuple[float, float] | None:
+        element = next((e for e in self.app.elements(prefix=name) if e.get("name") == name), None)
+        if element is None or not element.get("enabled", True):
+            return None
+        x, y, w, h = element["rect"]
+        return x + w / 2, y + h / 2
+
+    def _press(self, name: str) -> bool:
+        """Clicks the button or field `name` where it is now; False when it is not there."""
+        center = self._center(name)
+        if center is None:
+            return False
+        self.app.send_line(f"pointer click {center[0]:.1f} {center[1]:.1f}", record=False)
+        return True
+
+    def run(self, counter: int) -> list[tuple[str, str]]:
+        hooks = self.project / ".git" / "hooks"
+        hook = hooks / "pre-commit"
+        if not hooks.parent.is_dir() or hook.exists() or self.git("ls-files", "-u"):
+            self.outcomes["not a repository to commit in"] += 1
+            return []
+        try:
+            hooks.mkdir(exist_ok=True)
+            hook.write_text(REFUSING_HOOK)
+            hook.chmod(0o755)
+            (self.project / REFUSED_COMMIT_FILE).write_text(f"refused {counter}\n")
+            self.git("add", "-f", REFUSED_COMMIT_FILE)
+            return self._refused(self.git("rev-parse", "HEAD"))
+        except q.QaFailure as error:
+            self.outcomes["not made"] += 1
+            return [] if not self.app.alive() else [("state", f"a commit could not be made: {error}")]
+        finally:
+            hook.unlink(missing_ok=True)
+
+    def _said(self) -> int:
+        return sum("pre-commit" in text or "hook" in text for text in _notice_texts(self.app))
+
+    def _refused(self, head: str) -> list[tuple[str, str]]:
+        said_before = self._said()
+        self.app.send_line("sidebar-show git", record=False)
+        self.app.send_line("git-refresh", record=False)
+        if not all(_await(self.app, self.ROW_SECONDS, functools.partial(self._press, name))
+                   for name in ("button:git/commit", "field:git/subject")):
+            self.outcomes["no message field"] += 1
+            return []
+        self.app.send_line("type " + q.quote_arg("qa: refused by the hook"), record=False)
+        self.app.send_line("key ctrl+enter", record=False)
+
+        def told() -> bool:
+            self._press("button:prompt/Commit Anyway")
+            return self._said() > said_before
+        said = _await(self.app, self.TOLD_SECONDS, told)
+        if self.git("rev-parse", "HEAD") != head:
+            self.outcomes["committed"] += 1
+            return [("data", "a commit the pre-commit hook refuses was made")]
+        if not self.app.alive():
+            self.outcomes["app died"] += 1
+            return []
+        if not said:
+            self.outcomes["not told"] += 1
+            return [("state", f"a commit the pre-commit hook refused: {self.TOLD_SECONDS * q.SLOW_FACTOR:.0f} s later no "
+                              f"notice says so")]
+        if REFUSED_COMMIT_FILE not in self.git("diff", "--cached", "--name-only").splitlines():
+            self.outcomes["unstaged"] += 1
+            return [("data", "a commit the pre-commit hook refused left its file unstaged")]
+        self.outcomes["refused"] += 1
+        return []
 
 
 PULL_CUT_FILE = "qa-pull-cut.bin"
