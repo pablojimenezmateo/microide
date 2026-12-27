@@ -56,7 +56,7 @@ class TabCoordinator {
     std::function<void()> invalidate_tab_strip_geometry;
     std::function<EditorGroupRectsLayout()> editor_group_rects;
     std::function<void()> request_automatic_git_sidebar_refresh;
-    std::function<void(std::uint64_t stable_id, std::uint64_t content_bytes)> tab_closed;
+    std::function<void(TabEntry& closed)> tab_closed;
     std::function<void(const std::filesystem::path&)> request_external_change_banner;
     std::function<void(const std::filesystem::path&, std::string_view reason)> notify_save_failed;
     std::function<void(const std::filesystem::path&)> note_write_recovered;

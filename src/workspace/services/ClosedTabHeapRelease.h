@@ -1,6 +1,11 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
+#include <iterator>
+#include <memory>
+#include <utility>
+#include <vector>
 
 #include "project/ProjectBackgroundExecutor.h"
 #include "util/HeapUsage.h"
@@ -23,21 +28,38 @@ inline std::uint64_t TabContentBytes(const TabEntry& tab) {
   return 0;
 }
 
-inline std::uint64_t OpenTabContentBytes(const ProjectWorkspaceState& state) {
+inline void ReleaseClosedContent(util::FreedHeapTally& tally, project::ProjectBackgroundExecutor& executor,
+                                 std::vector<TabEntry> closed) {
   std::uint64_t bytes = 0;
-  for (const EditorGroup& group : state.editor_groups) {
-    for (const TabEntry& tab : group.open_tabs) {
-      bytes += TabContentBytes(tab);
-    }
+  std::erase_if(closed, [&bytes](const TabEntry& tab) {
+    const std::uint64_t tab_bytes = TabContentBytes(tab);
+    bytes += tab_bytes;
+    return tab_bytes < util::FreedHeapTally::kReleaseAfterBytes;
+  });
+  if (!tally.NoteFreed(bytes)) {
+    return;
   }
-  return bytes;
+  executor.Post([content = std::make_shared<std::vector<TabEntry>>(std::move(closed))]() mutable {
+    content.reset();
+    (void)util::LargeBlockPool::Process().ReleaseKeptBlocks();
+  });
 }
 
-inline void ReleaseHeapAfterClosedContent(util::FreedHeapTally& tally, project::ProjectBackgroundExecutor& executor,
-                                          std::uint64_t closed_bytes) {
-  if (tally.NoteFreed(closed_bytes)) {
-    executor.Post([]() { (void)util::LargeBlockPool::Process().ReleaseKeptBlocks(); });
+inline void ReleaseClosedContent(util::FreedHeapTally& tally, project::ProjectBackgroundExecutor& executor,
+                                 TabEntry& closed) {
+  std::vector<TabEntry> tabs;
+  tabs.push_back(std::move(closed));
+  closed = TabEntry{};
+  ReleaseClosedContent(tally, executor, std::move(tabs));
+}
+
+inline std::vector<TabEntry> TakeOpenTabs(ProjectWorkspaceState& state) {
+  std::vector<TabEntry> tabs;
+  for (EditorGroup& group : state.editor_groups) {
+    std::move(group.open_tabs.begin(), group.open_tabs.end(), std::back_inserter(tabs));
+    group.open_tabs.clear();
   }
+  return tabs;
 }
 
 }

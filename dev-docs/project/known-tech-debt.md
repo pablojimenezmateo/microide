@@ -212,34 +212,38 @@ same id is one switch.
 
 To fix it, keep the choice per adapter type, in the panel and in the persisted record.
 
-### TD-2026-12-27-485 — the text of a big document stays in the main heap after its tab closes.
+### TD-2026-12-27-486 — the text a big file is read into stays in the main heap after its tab closes.
 
-A document's tables are `util::LargeVector`s and go back to the system when content
-closes (`guidelines/performance.md` § Memory The Allocator Keeps). Its text is not: a
-`std::string` of 2 to 32 MB is a chunk of the main arena once glibc's mmap threshold has
-risen, and a freed one below the top of the heap stays resident. A round of diffs of 50,
-16, 8, 4 and 2 MB files, closed, leaves 273 to 311 MB resident where the process started
-at 168 MB (704 to 723 MB before the pool; 176 to 203 MB with the `malloc_trim` the pool
-replaced, which could hold the shell thread past a frame). 350 MB of such strings are
-allocated per round, by site: `TextViewport::SerializeDocumentText` from
-`DiffTabCoordinator::StartCompareModelBuild` (220 MB: the whole right side again for
-every rebuild after an edit), `util::ReadClassified`, `ReadFileCompareInput`, and
-`CanonicalizeLineEndingsToLf` in `TextViewport::LoadContent`.
+A document's tables are `util::LargeVector`s, and the text a compare rebuild works on is a
+pooled `compare::CompareText`; both go back to the system when content closes
+(`guidelines/performance.md` § Memory The Allocator Keeps). The text a file is read into
+is not: a `std::string` of 2 to 32 MB is a chunk of the main arena once glibc's mmap
+threshold has risen, and a freed one below the top of the heap stays resident. A round of
+diffs of 50, 16, 8, 4 and 2 MB files, closed, leaves 244 to 261 MB resident where the
+process started at 168 MB (176 to 203 MB with the `malloc_trim` the pool replaced, which
+could hold the shell thread past a frame). The main arena then holds about 155 MB with
+65 MB in use. The strings, by site: `util::ReadClassified`, `ReadFileCompareInput`
+(both sides of the diff as read), and the copy `CanonicalizeLineEndingsToLf` makes in
+`TextViewport::LoadContent`.
 
-To fix it, give content text one owning type whose buffer comes from
-`util::LargeBlockPool` (a `basic_string` with `LargeBlockAllocator`), from the file read
-through `compare::CompareTextBuffer` and the serialized document, with no copy at a
-boundary; a rebuild that serializes only what changed would remove most of the volume.
+To fix it, read a file into a buffer from `util::LargeBlockPool` (`CompareText` already
+owns one: the left side can keep it as read) and make line endings canonical in place, so
+a load allocates no second copy of the file.
 
-### TD-2026-12-27-486 — closing a huge diff frees its buffers on the shell thread.
+### TD-2026-12-27-488 — Tab with one caret inside a list marker and one after it differs from the two tabs one by one.
 
-The tab's content is destroyed inside the close: the buffers over 32 MB are unmapped by
-the `free` that the shell thread makes. On a 50 MB diff the longest such call is 7.4 ms
-(median of 20 closes, 10.7 ms worst, on a loaded machine) and the calls over 0.2 ms sum
-to 15 ms (26 ms worst); it was 46 ms before the tables moved to the pool.
+On `- one` with carets at columns 1 and 2, Tab gives `   - one`; a Tab at each caret in
+turn gives `  -  one` in either order. The nest of the caret after the marker is planned
+as a replacement of the whole prefix (`TextViewport::ListNestRange`: columns 0 to the
+content's start), and the other caret's insertion lies inside that range; the multi-caret
+edit applies its sites from the last to the first in the columns of the unedited line
+(`ApplyMultiCaretEdit`, `ResolveMultiCaretRemapSites`) and has no rule for a site inside
+another site's range.
 
-To fix it, move the closed tab's content out of the tab and destroy it on the media
-executor, before the pool's release that the close already posts there.
+To fix it, plan the nest as what it changes (the indent inserted at column 0, the ordinal
+of an ordered item replaced) with the caret landing after the marker. That needs a site
+whose caret is not at the end of its own edit: the sites are ordered by caret, the edits
+then are not, and the remap shifts a caret only by the edits of the sites before it.
 
 ## Guardrails — rejected experiments, do not retry
 

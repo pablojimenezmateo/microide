@@ -1,4 +1,7 @@
 #include "util/HeapUsage.h"
+#include <future>
+#include "project/ProjectBackgroundExecutor.h"
+#include "workspace/services/ClosedTabHeapRelease.h"
 #include "TestSupport.h"
 #include "project/FileWriteGate.h"
 #include "support/ProjectSearchWait.h"
@@ -8538,6 +8541,46 @@ void TestHeapUsageATallyAsksForAReleaseAtItsThresholdAndStartsAgain() {
   Expect(tally.releases_due() == 2, "two releases were asked for");
 }
 
+workspace::TabEntry EditorTabOfEmptyLines(std::size_t lines) {
+  workspace::TabEntry tab;
+  tab.kind = workspace::TabEntry::Kind::Editor;
+  tab.editor_state.emplace();
+  tab.editor_state->viewport.LoadContent(std::string(lines, '\n'), "/tmp/closed-content-newlines.txt");
+  return tab;
+}
+
+void TestClosedContentOverThePoolsKeepLimitIsUnmappedOnTheWorker() {
+  if (!util::LargeBlockPool::Serves(util::LargeBlockPool::kMinBlockBytes)) {
+    return;
+  }
+  project::ProjectBackgroundExecutor executor;
+  std::promise<void> worker_may_run;
+  executor.Post([gate = worker_may_run.get_future().share()]() { gate.wait(); });
+  util::FreedHeapTally tally;
+  const auto unmapped = [] { return util::LargeBlockPool::Process().stats().unmapped_blocks; };
+  std::optional<workspace::TabEntry> tab =
+      EditorTabOfEmptyLines(util::LargeBlockPool::kMaxKeptBlockBytes / sizeof(std::uint32_t) + 4096);
+  Expect(workspace::TabContentBytes(*tab) >= util::FreedHeapTally::kReleaseAfterBytes,
+         "the fixture's document is megabytes, its newline table over the pool's keep limit");
+  const std::uint64_t before = unmapped();
+  workspace::ReleaseClosedContent(tally, executor, *tab);
+  Expect(unmapped() == before,
+         "the closing thread unmaps no block: " + std::to_string(unmapped() - before));
+  worker_may_run.set_value();
+  executor.Drain();
+  Expect(unmapped() > before, "the worker does, once it owns the closed content");
+
+  (void)util::LargeBlockPool::Process().ReleaseKeptBlocks();
+  const std::size_t megabytes_of_lines = util::FreedHeapTally::kReleaseAfterBytes + 1024 * 1024;
+  workspace::TabEntry megabytes = EditorTabOfEmptyLines(megabytes_of_lines);
+  workspace::ReleaseClosedContent(tally, executor, megabytes);
+  executor.Drain();
+  const util::LargeBlockPool::Stats after = util::LargeBlockPool::Process().stats();
+  Expect(after.kept_blocks == 0 && after.kept_bytes == 0,
+         "the worker lets go of the content before it releases what the pool keeps: " +
+             std::to_string(after.kept_bytes) + " bytes still kept");
+}
+
 void TestWorkspaceShellClosingBigContentReleasesTheFreedHeap() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -9950,6 +9993,8 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
           TestHeapUsageATallyAsksForAReleaseAtItsThresholdAndStartsAgain);
   AddTest(tests, "WorkspaceShell/ClosingBigContentReleasesTheFreedHeap",
           TestWorkspaceShellClosingBigContentReleasesTheFreedHeap);
+  AddTest(tests, "WorkspaceShell/ClosedContentOverThePoolsKeepLimitIsUnmappedOnTheWorker",
+          TestClosedContentOverThePoolsKeepLimitIsUnmappedOnTheWorker);
   AddTest(tests, "WorkspaceShell/AnIndexLandingBesideARepositoryChangeRefreshesGoToFile",
           TestWorkspaceShellAnIndexLandingBesideARepositoryChangeRefreshesGoToFile);
   AddTest(tests, "WorkspaceShell/AProjectWhoseFolderIsDeletedSaysSo", TestWorkspaceShellAProjectWhoseFolderIsDeletedSaysSo);
