@@ -47,6 +47,7 @@
 #include "workspace/git/BranchReviewStateBridge.h"
 #include "workspace/git/CompareTabLoad.h"
 #include "workspace/git/GitSidebarCommandCenter.h"
+#include "workspace/git/MergeResultValidation.h"
 #include "workspace/lsp/WorkspaceLspClient.h"
 #include "workspace/render/CompareRowUnits.h"
 #include "workspace/render/EditorRowUnits.h"
@@ -2679,6 +2680,42 @@ void TestAConflictWithWindowsLineEndingsOpensUnresolved() {
   Expect(merge.conflicts.size() == 1 && !merge.conflicts.front().resolved, "its one conflict is still to resolve");
   Expect(merge.result_viewport.line_count() == 4,
          "the result holds one side of it, not both: " + std::to_string(merge.result_viewport.line_count()) + " lines");
+}
+
+void TestAConflictGitTrimmedToItsDifferingLinesOpensUnresolved() {
+  FlowFixture fixture("notes.txt", "notes\n");
+  WriteFile(fixture.root / "base.txt", "1\n2\n3\n");
+  WriteFile(fixture.root / "incoming.txt", "1\nA\nC\n3\n");
+  WriteFile(fixture.root / "current.txt", "1\nA\nB\n3\n");
+  WriteFile(fixture.root / "result.txt", "1\nA\n<<<<<<< HEAD\nB\n=======\nC\n>>>>>>> in\n3\n");
+  Expect(TestAccess::OpenMergeEditor(fixture.shell, fixture.root / "base.txt", fixture.root / "incoming.txt",
+                                     fixture.root / "current.txt", fixture.root / "result.txt"),
+         "the merge editor opens");
+  const auto& merge = TestAccess::ActiveMerge(fixture.shell);
+  Expect(merge.conflicts.size() == 1 && !merge.conflicts.front().resolved,
+         "a conflict whose shared first line git left outside the markers is still to resolve");
+  TestAccess::ApplyMergeChoice(fixture.shell, compare::MergeChoice::Incoming);
+  Expect(merge.result_viewport.SerializeDocumentText() == "1\nA\nC\n3\n",
+         "accepting Remote leaves Remote's text: " + merge.result_viewport.SerializeDocumentText());
+}
+
+void TestAConflictGitSplitInTwoBlocksOpensUnresolved() {
+  FlowFixture fixture("notes.txt", "notes\n");
+  const std::string shared = "s1\ns2\ns3\ns4\n";
+  WriteFile(fixture.root / "base.txt", "1\nb\n9\n");
+  WriteFile(fixture.root / "incoming.txt", "1\nY1\n" + shared + "Y2\n9\n");
+  WriteFile(fixture.root / "current.txt", "1\nX1\n" + shared + "X2\n9\n");
+  WriteFile(fixture.root / "result.txt", "1\n<<<<<<< HEAD\nX1\n=======\nY1\n>>>>>>> in\n" + shared +
+                                             "<<<<<<< HEAD\nX2\n=======\nY2\n>>>>>>> in\n9\n");
+  Expect(TestAccess::OpenMergeEditor(fixture.shell, fixture.root / "base.txt", fixture.root / "incoming.txt",
+                                     fixture.root / "current.txt", fixture.root / "result.txt"),
+         "the merge editor opens");
+  const auto& merge = TestAccess::ActiveMerge(fixture.shell);
+  Expect(!merge.conflicts.empty() && workspace::CountRemainingMergeConflicts(merge.conflicts) == merge.conflicts.size(),
+         "two blocks of markers over one changed region are a conflict still to resolve");
+  TestAccess::ApplyMergeChoice(fixture.shell, compare::MergeChoice::Incoming);
+  Expect(merge.result_viewport.SerializeDocumentText() == "1\nY1\n" + shared + "Y2\n9\n",
+         "accepting Remote leaves Remote's text: " + merge.result_viewport.SerializeDocumentText());
 }
 
 void TestTheMergeSidesIndentATabAsTheResultDoes() {
@@ -13536,6 +13573,10 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestDividersDraggedOverAStackedDiffDamageAllItsBackgroundPaints);
   AddTest(tests, "QaFlowRegression/DividersDraggedOverAStackedMergeDamageAllItsBackgroundPaints",
           TestDividersDraggedOverAStackedMergeDamageAllItsBackgroundPaints);
+  AddTest(tests, "QaFlowRegression/AConflictGitTrimmedToItsDifferingLinesOpensUnresolved",
+          TestAConflictGitTrimmedToItsDifferingLinesOpensUnresolved);
+  AddTest(tests, "QaFlowRegression/AConflictGitSplitInTwoBlocksOpensUnresolved",
+          TestAConflictGitSplitInTwoBlocksOpensUnresolved);
   AddTest(tests, "QaFlowRegression/AConflictWithWindowsLineEndingsOpensUnresolved",
           TestAConflictWithWindowsLineEndingsOpensUnresolved);
   AddTest(tests, "QaFlowRegression/TheMergePanesScrollToTheEndOfTheLongestSide",
