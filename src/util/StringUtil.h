@@ -166,7 +166,6 @@ std::string_view TrimAsciiWhitespaceView(std::string_view text);
 std::string TrimAsciiWhitespace(std::string_view text);
 std::string ToLowerAscii(std::string_view text);
 void ToLowerAsciiInto(std::string_view text, std::string& out);
-bool QueryHasUppercaseAscii(std::string_view text);
 
 char32_t SimpleFoldCodepoint(char32_t cp);
 void Utf8CaseFoldInto(std::string_view text, std::string& out);

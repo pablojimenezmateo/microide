@@ -520,11 +520,6 @@ void ToLowerAsciiInto(std::string_view text, std::string& out) {
   }
 }
 
-bool QueryHasUppercaseAscii(std::string_view text) {
-  return std::any_of(text.begin(), text.end(),
-                     [](unsigned char c) { return c >= 'A' && c <= 'Z'; });
-}
-
 namespace {
 
 struct CaseFoldRun {
