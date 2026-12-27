@@ -2770,6 +2770,61 @@ void TestMarkResolvedAsksAgainAfterTheResultIsEdited() {
          "Mark Resolved after an edit asks again about the conflict still unresolved: " + merge.status_message);
 }
 
+void TestScrollingTheMergeMovesTheHoverToWhatIsUnderThePointer() {
+  FlowFixture fixture("notes.txt", "notes\n");
+  std::string tail;
+  for (int line = 0; line < 400; ++line) {
+    tail += "line " + std::to_string(line) + "\n";
+  }
+  const auto text = [&](std::string_view side) { return "one " + std::string(side) + "\n" + tail; };
+  WriteFile(fixture.root / "base.txt", text("base"));
+  WriteFile(fixture.root / "incoming.txt", text("incoming"));
+  WriteFile(fixture.root / "current.txt", text("current"));
+  WriteFile(fixture.root / "result.txt", "<<<<<<< HEAD\none current\n=======\none incoming\n>>>>>>> in\n" + tail);
+  Expect(TestAccess::OpenMergeEditor(fixture.shell, fixture.root / "base.txt", fixture.root / "incoming.txt",
+                                     fixture.root / "current.txt", fixture.root / "result.txt"),
+         "the merge editor opens");
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the merge");
+  const auto& merge = TestAccess::ActiveMerge(fixture.shell);
+  const SDL_FRect accept = TestAccess::MergeSourceAcceptRect(fixture.shell, 0, true);
+  const float x = accept.x + accept.w / 2.0f;
+  const float y = accept.y + accept.h / 2.0f;
+  (void)DispatchEvents(fixture.shell, {MouseMotionEvent(x, y)});
+  Expect(merge.hover_state.has_value() && merge.hover_state->kind == workspace::MergeHoverState::Kind::IncomingAccept,
+         "the pointer rests on Accept Remote");
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseWheelEvent(x, y, -20.0f)}), "the scrolled merge");
+  Expect(merge.scroll_row > 10, "the conflict scrolled out of view");
+  Expect(!merge.hover_state.has_value(),
+         "after the scroll nothing of the conflict is under the pointer, so nothing of it is hovered");
+}
+
+void TestAnAcceptButtonIsPressedWhereItIsPaintedUnderWordWrap() {
+  FlowFixture fixture("notes.txt", "notes\n");
+  const std::string filler = std::string(600, 'w') + "\n";
+  const auto text = [&](std::string_view side) { return filler + "one " + std::string(side) + "\nlast\n"; };
+  WriteFile(fixture.root / "base.txt", text("base"));
+  WriteFile(fixture.root / "incoming.txt", text("incoming"));
+  WriteFile(fixture.root / "current.txt", text("current"));
+  WriteFile(fixture.root / "result.txt",
+            filler + "<<<<<<< HEAD\none current\n=======\none incoming\n>>>>>>> in\nlast\n");
+  Expect(TestAccess::OpenMergeEditor(fixture.shell, fixture.root / "base.txt", fixture.root / "incoming.txt",
+                                     fixture.root / "current.txt", fixture.root / "result.txt"),
+         "the merge editor opens");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "set-setting editor.wrap word"), "word wrap is on");
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the wrapped merge");
+  const auto& merge = TestAccess::ActiveMerge(fixture.shell);
+  Expect(merge.conflicts.size() == 1 && workspace::MergeVisualConflicts(merge)[0].incoming_start_line > 1,
+         "the conflict sits below a line that wraps");
+  const SDL_FRect accept = TestAccess::MergeSourceAcceptRect(fixture.shell, 0, true);
+  const float x = accept.x + accept.w / 2.0f;
+  const float y = accept.y + accept.h / 2.0f;
+  (void)DispatchEvents(fixture.shell, {MouseMotionEvent(x, y)});
+  (void)fixture.Click(accept);
+  Expect(merge.result_viewport.SerializeDocumentText() == text("incoming"),
+         "a click on Accept Remote where it is painted takes Remote: " +
+             merge.result_viewport.SerializeDocumentText().substr(filler.size()));
+}
+
 void TestTheNextConflictIsRevealedUnderWordWrap() {
   FlowFixture fixture("notes.txt", "notes\n");
   std::string filler;
@@ -13769,6 +13824,10 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestAHeadingUnderlineInsideAConflictIsNotItsSeparator);
   AddTest(tests, "QaFlowRegression/MarkResolvedAsksAgainAfterTheResultIsEdited",
           TestMarkResolvedAsksAgainAfterTheResultIsEdited);
+  AddTest(tests, "QaFlowRegression/ScrollingTheMergeMovesTheHoverToWhatIsUnderThePointer",
+          TestScrollingTheMergeMovesTheHoverToWhatIsUnderThePointer);
+  AddTest(tests, "QaFlowRegression/AnAcceptButtonIsPressedWhereItIsPaintedUnderWordWrap",
+          TestAnAcceptButtonIsPressedWhereItIsPaintedUnderWordWrap);
   AddTest(tests, "QaFlowRegression/TheNextConflictIsRevealedUnderWordWrap", TestTheNextConflictIsRevealedUnderWordWrap);
   AddTest(tests, "QaFlowRegression/AConflictWithWindowsLineEndingsOpensUnresolved",
           TestAConflictWithWindowsLineEndingsOpensUnresolved);

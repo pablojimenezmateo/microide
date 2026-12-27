@@ -110,7 +110,8 @@ bool MergeMouseCoordinator::HandleButtonDown(const SDL_Event& event,
 
   if (merge_tab->hover_state.has_value() &&
       merge_tab->hover_state->conflict_index < merge_tab->conflicts.size()) {
-    const auto& hovered_conflict = merge_tab->conflicts[merge_tab->hover_state->conflict_index];
+    const MergeTrackedConflict hovered_conflict =
+        MergeVisualConflicts(*merge_tab)[merge_tab->hover_state->conflict_index];
     if (merge_tab->hover_state->kind == MergeHoverState::Kind::IncomingConflict ||
         merge_tab->hover_state->kind == MergeHoverState::Kind::IncomingAccept) {
       if (Contains(source_button_rect(hovered_conflict, true), event.button.x, event.button.y)) {
@@ -342,28 +343,26 @@ bool MergeMouseCoordinator::HandleHoverMotion(const SDL_Event& event,
     return false;
   }
 
-  const std::optional<MergeHoverState> previous_hover = merge_tab->hover_state;
-  std::optional<MergeHoverState> next_hover;
-  if (Contains(surface, event.motion.x, event.motion.y) &&
-      !(interaction_state_.mouse_selecting && (event.motion.state & SDL_BUTTON_LMASK) != 0)) {
-    const auto [surface_layout, scroll_layout] = ClampScrollToLayout(surface, *merge_tab);
-    const auto interaction =
-        operations_.build_merge_interaction_layout(surface, surface_layout, *merge_tab);
-    next_hover = operations_.classify_merge_hover_state(
-        surface_layout, interaction, *merge_tab, static_cast<float>(event.motion.x),
-        static_cast<float>(event.motion.y));
-  }
+  const bool selecting = interaction_state_.mouse_selecting && (event.motion.state & SDL_BUTTON_LMASK) != 0;
+  return HoverWhatIsUnder(surface, *merge_tab, event.motion.x, event.motion.y, !selecting);
+}
 
-  merge_tab->hover_state = next_hover;
-  if (previous_hover == merge_tab->hover_state) {
+bool MergeMouseCoordinator::HoverWhatIsUnder(const SDL_FRect& surface,
+                                             MergeTabState& merge_tab,
+                                             float x,
+                                             float y,
+                                             bool pointer_hovers) {
+  std::optional<MergeHoverState> next_hover;
+  if (pointer_hovers && Contains(surface, x, y)) {
+    const auto [surface_layout, scroll_layout] = ClampScrollToLayout(surface, merge_tab);
+    const auto interaction = operations_.build_merge_interaction_layout(surface, surface_layout, merge_tab);
+    next_hover = operations_.classify_merge_hover_state(surface_layout, interaction, merge_tab, x, y);
+  }
+  if (next_hover == merge_tab.hover_state) {
     return false;
   }
-  if (previous_hover.has_value()) {
-    operations_.request_frame();
-  }
-  if (merge_tab->hover_state.has_value()) {
-    operations_.request_frame();
-  }
+  merge_tab.hover_state = next_hover;
+  operations_.request_frame();
   return true;
 }
 
@@ -435,6 +434,7 @@ bool MergeMouseCoordinator::HandleWheel(const SDL_Event& event,
                    scroll_layout.max_vertical_scroll);
     ScrollMergePanesTogether(merge_tab);
   }
+  (void)HoverWhatIsUnder(surface, merge_tab, event.wheel.mouse_x, event.wheel.mouse_y, true);
   return true;
 }
 

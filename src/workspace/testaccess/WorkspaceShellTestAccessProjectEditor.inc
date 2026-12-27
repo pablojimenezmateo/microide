@@ -396,7 +396,7 @@
     auto& merge = ActiveMerge(shell);
     const auto surface = ActiveMergeSurfaceLayout(shell);
     const auto interaction = ActiveMergeInteractionLayout(shell);
-    const auto& conflict = merge.conflicts[conflict_index];
+    const auto& conflict = MergeVisualConflicts(merge)[conflict_index];
     return shell.BuildMergeSourceActionButtonRect(surface, interaction, conflict, incoming);
   }
   static std::array<SDL_FRect, 4> MergeResultActionRects(WorkspaceShell& shell,
