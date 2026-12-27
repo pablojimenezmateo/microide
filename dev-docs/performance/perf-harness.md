@@ -966,6 +966,22 @@ coalescer's waste, and a promotion count that moves means partial frames are
 quietly going full. `menu_hover_paint` and `editor_typing_paint` are the
 worked examples.
 
+### Inlay hints in wrapped lines
+
+`editor_wrapped_inlay_hints` publishes a hint on each of 10 000 wrapped lines, then
+scrolls and types. It asserts what the measurement of 2026-12-27 found
+(instructions, `-O1`, 50 000 lines): a batch costs about 5 500 instructions a hint,
+once, nearly all of it the wrap of the line; a scrolled frame looks at one key (820
+instructions, the same for 1 000 hints as for 50 000); the first keystroke drops the
+hints, and the ones after it cost what they cost without any, because a buffer with
+unsaved changes shows no hints. Measuring every hint again in a frame fails it.
+
+The patch generator was measured in the same round and needs no scenario of its own:
+the rows it walks back over are unchanged ones, which have both sides, so the walks
+end at once. A hunk of 2 000, 4 000, 8 000 and 16 000 added lines takes 1.7, 3.3, 6.6
+and 13.2 million instructions, and lines ended by a lone CR 0.5 to 3.3 million.
+`diff_stage_hunk_large_patch` covers it.
+
 ### Notes scenarios
 
 `tests/perf/NotesPerfScenarios.cpp` holds the cost contract of notes: nothing
