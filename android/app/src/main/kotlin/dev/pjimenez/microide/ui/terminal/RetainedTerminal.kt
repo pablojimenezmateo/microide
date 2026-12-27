@@ -1,31 +1,17 @@
 package dev.pjimenez.microide.ui.terminal
 
+import dev.pjimenez.microide.bridge.CountedHandle
 import dev.pjimenez.microide.bridge.TerminalNative
 
-class RetainedTerminal(val handle: Long, private val close: (Long) -> Unit = { TerminalNative.close(it) }) {
+class RetainedTerminal(val handle: Long, close: (Long) -> Unit = { TerminalNative.close(it) }) {
     var textSize = 0f
-    private var views = 0
-    private var ended = false
-    private var closed = false
+    private val views = CountedHandle(handle, close)
 
     fun hold() {
-        views++
+        views.hold()
     }
 
-    fun letGo() {
-        views--
-        closeWhenUnused()
-    }
+    fun letGo() = views.letGo()
 
-    fun end() {
-        ended = true
-        closeWhenUnused()
-    }
-
-    private fun closeWhenUnused() {
-        if (ended && views == 0 && !closed) {
-            closed = true
-            close(handle)
-        }
-    }
+    fun end() = views.end()
 }

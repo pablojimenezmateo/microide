@@ -78,14 +78,19 @@ void SetEndpoint(ssh_session session, const HostEndpoint& endpoint) {
   }
 }
 
-class Deadline {
- public:
-  explicit Deadline(std::chrono::milliseconds budget) : at_(std::chrono::steady_clock::now() + budget) {}
+constexpr std::string_view kTimedOut = "Timed out";
 
-  [[nodiscard]] std::chrono::steady_clock::time_point at() const { return at_; }
+class Attempt {
+ public:
+  Attempt(std::chrono::milliseconds budget, const std::shared_ptr<project::remote::StreamCancel>& cancel)
+      : deadline_(std::chrono::steady_clock::now() + budget), cancel_(cancel) {}
+
+  [[nodiscard]] std::chrono::steady_clock::time_point deadline() const { return deadline_; }
+  [[nodiscard]] const std::shared_ptr<project::remote::StreamCancel>& cancel() const { return cancel_; }
 
   [[nodiscard]] bool Arm(ssh_session session) const {
-    const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(at_ - std::chrono::steady_clock::now());
+    const auto left =
+        std::chrono::duration_cast<std::chrono::milliseconds>(deadline_ - std::chrono::steady_clock::now());
     if (left < std::chrono::milliseconds(1)) {
       return false;
     }
@@ -93,11 +98,17 @@ class Deadline {
     return true;
   }
 
- private:
-  std::chrono::steady_clock::time_point at_;
-};
+  [[nodiscard]] std::string WhyItEnded(ssh_session session) const {
+    if (cancel_->cancelled()) {
+      return std::string(kCancelled);
+    }
+    return Arm(session) ? std::string(ssh_get_error(session)) : std::string(kTimedOut);
+  }
 
-constexpr std::string_view kTimedOut = "Timed out";
+ private:
+  std::chrono::steady_clock::time_point deadline_;
+  std::shared_ptr<project::remote::StreamCancel> cancel_;
+};
 
 bool HandSocket(ssh_session session, DialedSocket& connected) {
   const socket_t fd = connected.fd.Get();
@@ -132,14 +143,14 @@ SshFailure Failure(SshStage stage, std::string message, std::optional<HostKeyRef
   return SshFailure{.stage = stage, .message = std::move(message), .host_key = std::move(refusal)};
 }
 
-SshFailure Unreached(ssh_session session, const Deadline& deadline) {
-  return Failure(SshStage::Connect, deadline.Arm(session) ? std::string(ssh_get_error(session)) : std::string(kTimedOut));
+SshFailure Unreached(ssh_session session, const Attempt& attempt) {
+  return Failure(SshStage::Connect, attempt.WhyItEnded(session));
 }
 
-std::optional<SshFailure> Authenticate(ssh_session session, ssh_key key, const Deadline& deadline,
+std::optional<SshFailure> Authenticate(ssh_session session, ssh_key key, const Attempt& attempt,
                                        std::string_view refused) {
-  if (!deadline.Arm(session)) {
-    return Failure(SshStage::Connect, std::string(kTimedOut));
+  if (!attempt.Arm(session)) {
+    return Unreached(session, attempt);
   }
   switch (ssh_userauth_publickey(session, nullptr, key)) {
     case SSH_AUTH_SUCCESS:
@@ -148,23 +159,22 @@ std::optional<SshFailure> Authenticate(ssh_session session, ssh_key key, const D
     case SSH_AUTH_PARTIAL:
       return Failure(SshStage::Authenticate, std::string(refused));
     default:
-      return Unreached(session, deadline);
+      return Unreached(session, attempt);
   }
 }
 
-std::optional<SshFailure> Handshake(ssh_session session, const Deadline& deadline) {
-  if (!deadline.Arm(session) || ssh_connect(session) != SSH_OK) {
-    return Unreached(session, deadline);
+std::optional<SshFailure> Handshake(ssh_session session, const Attempt& attempt) {
+  if (!attempt.Arm(session) || ssh_connect(session) != SSH_OK) {
+    return Unreached(session, attempt);
   }
   return std::nullopt;
 }
 
-std::optional<SshFailure> Dial(ssh_session session, const HostEndpoint& endpoint,
-                               const std::shared_ptr<project::remote::StreamCancel>& cancel, const Deadline& deadline,
+std::optional<SshFailure> Dial(ssh_session session, const HostEndpoint& endpoint, const Attempt& attempt,
                                project::remote::StreamCancel::Registration& on_cancel) {
   SetEndpoint(session, endpoint);
   std::string error;
-  std::optional<DialedSocket> connected = DialHost(endpoint.address, endpoint.port, cancel, deadline.at(), &error);
+  std::optional<DialedSocket> connected = DialHost(endpoint.address, endpoint.port, attempt.cancel(), attempt.deadline(), &error);
   if (!connected.has_value()) {
     return Failure(SshStage::Connect, std::move(error));
   }
@@ -172,7 +182,7 @@ std::optional<SshFailure> Dial(ssh_session session, const HostEndpoint& endpoint
     return Failure(SshStage::Connect, ssh_get_error(session));
   }
   on_cancel = std::move(connected->on_cancel);
-  return Handshake(session, deadline);
+  return Handshake(session, attempt);
 }
 
 bool OpenSocketPair(util::UniqueFd& near, util::UniqueFd& far) {
@@ -191,21 +201,20 @@ struct OpenedHop {
 };
 
 std::variant<OpenedHop, SshFailure> OpenJumpHop(const HostEndpoint& jump, const HostEndpoint& target, ssh_key key,
-                                                const std::shared_ptr<project::remote::StreamCancel>& cancel,
-                                                const Deadline& deadline) {
+                                                const Attempt& attempt) {
   auto hop = std::make_unique<JumpHop>();
   hop->session.reset(ssh_new());
   if (!hop->session) {
     return Failure(SshStage::Connect, "Out of memory");
   }
   ssh_session session = hop->session.get();
-  if (std::optional<SshFailure> failed = Dial(session, jump, cancel, deadline, hop->on_cancel)) {
+  if (std::optional<SshFailure> failed = Dial(session, jump, attempt, hop->on_cancel)) {
     return std::move(*failed);
   }
   if (std::optional<HostKeyRefusal> refusal = RefuseUnlessPinned(session, Hop::Jump, jump.pinned_key)) {
     return Failure(SshStage::HostKey, "The jump host's key is not the pinned one", std::move(refusal));
   }
-  if (std::optional<SshFailure> failed = Authenticate(session, key, deadline, "The jump host refused the key")) {
+  if (std::optional<SshFailure> failed = Authenticate(session, key, attempt, "The jump host refused the key")) {
     return std::move(*failed);
   }
   ssh_channel channel = ssh_channel_new(session);
@@ -221,9 +230,9 @@ std::variant<OpenedHop, SshFailure> OpenJumpHop(const HostEndpoint& jump, const 
     return Failure(SshStage::Connect, "No wake descriptor for the jump host");
   }
   util::CrashPoint("ssh.forward-opening");
-  if (!deadline.Arm(session) ||
+  if (!attempt.Arm(session) ||
       ssh_channel_open_forward(channel, target.address.c_str(), target.port, "127.0.0.1", 0) != SSH_OK) {
-    return Unreached(session, deadline);
+    return Unreached(session, attempt);
   }
   StartPump(hop->pump);
   return OpenedHop{.hop = std::move(hop), .forwarded = std::move(forwarded)};
@@ -263,17 +272,15 @@ project::remote::StreamExit SshStream::WaitForExit(std::chrono::milliseconds wai
 
 namespace {
 
-std::optional<SshFailure> ConnectTarget(SshStream::Parts& parts, const Host& host,
-                                        const std::shared_ptr<project::remote::StreamCancel>& cancel,
-                                        const Deadline& deadline) {
+std::optional<SshFailure> ConnectTarget(SshStream::Parts& parts, const Host& host, const Attempt& attempt) {
   if (!host.jump.has_value()) {
     parts.session.reset(ssh_new());
     if (!parts.session) {
       return Failure(SshStage::Connect, "Out of memory");
     }
-    return Dial(parts.session.get(), host.target, cancel, deadline, parts.on_cancel);
+    return Dial(parts.session.get(), host.target, attempt, parts.on_cancel);
   }
-  auto opened = OpenJumpHop(*host.jump, host.target, parts.key.get(), cancel, deadline);
+  auto opened = OpenJumpHop(*host.jump, host.target, parts.key.get(), attempt);
   if (SshFailure* failure = std::get_if<SshFailure>(&opened)) {
     return std::move(*failure);
   }
@@ -286,10 +293,10 @@ std::optional<SshFailure> ConnectTarget(SshStream::Parts& parts, const Host& hos
   }
   (void)hop.forwarded.Release();
   SetEndpoint(parts.session.get(), host.target);
-  return Handshake(parts.session.get(), deadline);
+  return Handshake(parts.session.get(), attempt);
 }
 
-std::optional<SshFailure> StartExec(SshStream::Parts& parts, std::string_view command, const Deadline& deadline) {
+std::optional<SshFailure> StartExec(SshStream::Parts& parts, std::string_view command, const Attempt& attempt) {
   ssh_session session = parts.session.get();
   ssh_channel channel = ssh_channel_new(session);
   if (channel == nullptr) {
@@ -307,8 +314,8 @@ std::optional<SshFailure> StartExec(SshStream::Parts& parts, std::string_view co
     util::CrashPoint("ssh.exec-requesting");
     return ssh_channel_request_exec(channel, command_text.c_str());
   };
-  if (!deadline.Arm(session) || ssh_channel_open_session(channel) != SSH_OK || request_exec() != SSH_OK) {
-    return Failure(SshStage::Exec, deadline.Arm(session) ? std::string(ssh_get_error(session)) : std::string(kTimedOut));
+  if (!attempt.Arm(session) || ssh_channel_open_session(channel) != SSH_OK || request_exec() != SSH_OK) {
+    return Failure(SshStage::Exec, attempt.WhyItEnded(session));
   }
   SshStream::Parts* running = &parts;
   StartPump(parts.pump, [running] {
@@ -324,24 +331,24 @@ std::optional<SshFailure> StartExec(SshStream::Parts& parts, std::string_view co
 std::variant<std::unique_ptr<SshStream>, SshFailure> OpenExecStream(
     const Host& host, const SecretBytes& private_key, std::string_view command, std::chrono::milliseconds budget,
     const std::shared_ptr<project::remote::StreamCancel>& cancel) {
-  const Deadline deadline(budget);
+  const Attempt attempt(budget, cancel);
   ssh_key raw_key = nullptr;
   if (ssh_pki_import_privkey_base64(private_key.c_str(), nullptr, nullptr, nullptr, &raw_key) != SSH_OK) {
     return Failure(SshStage::Authenticate, "The key could not be read");
   }
   auto parts = std::make_unique<SshStream::Parts>();
   parts->key.reset(raw_key);
-  if (std::optional<SshFailure> failed = ConnectTarget(*parts, host, cancel, deadline)) {
+  if (std::optional<SshFailure> failed = ConnectTarget(*parts, host, attempt)) {
     return std::move(*failed);
   }
   ssh_session session = parts->session.get();
   if (std::optional<HostKeyRefusal> refusal = RefuseUnlessPinned(session, Hop::Target, host.target.pinned_key)) {
     return Failure(SshStage::HostKey, "The host's key is not the pinned one", std::move(refusal));
   }
-  if (std::optional<SshFailure> failed = Authenticate(session, parts->key.get(), deadline, "The host refused the key")) {
+  if (std::optional<SshFailure> failed = Authenticate(session, parts->key.get(), attempt, "The host refused the key")) {
     return std::move(*failed);
   }
-  if (std::optional<SshFailure> failed = StartExec(*parts, command, deadline)) {
+  if (std::optional<SshFailure> failed = StartExec(*parts, command, attempt)) {
     return std::move(*failed);
   }
   return std::make_unique<SshStream>(std::move(parts));

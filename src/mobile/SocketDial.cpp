@@ -77,19 +77,17 @@ std::optional<DialedSocket> HandOver(util::UniqueFd connected,
 std::optional<DialedSocket> DialFirstReachable(const addrinfo* addresses,
                                                const std::shared_ptr<project::remote::StreamCancel>& cancel,
                                                Clock::time_point deadline, std::string* error) {
-  int pair[2] = {-1, -1};
-  if (::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) != 0) {
-    *error = std::strerror(errno);
+  const CancelSignal cancelled(cancel);
+  if (!cancelled.armed()) {
+    *error = "No socket pair to end the dial by";
     return std::nullopt;
   }
-  const util::UniqueFd cancelled(pair[0]);
-  const project::remote::StreamCancel::Registration on_cancel = cancel->ShutDownOnCancel(util::UniqueFd(pair[1]));
   std::vector<util::UniqueFd> trying;
   Clock::time_point next_at = Clock::now();
   while (addresses != nullptr || !trying.empty()) {
     const Clock::time_point now = Clock::now();
     if (cancel->cancelled() || now >= deadline) {
-      *error = cancel->cancelled() ? kDialCancelled : kDialTimedOut;
+      *error = cancel->cancelled() ? kCancelled : kDialTimedOut;
       return std::nullopt;
     }
     if (addresses != nullptr && (trying.empty() || now >= next_at)) {
@@ -101,7 +99,7 @@ std::optional<DialedSocket> DialFirstReachable(const addrinfo* addresses,
       continue;
     }
     const Clock::time_point until = addresses != nullptr ? std::min(deadline, next_at) : deadline;
-    if (std::optional<util::UniqueFd> connected = AwaitFirstConnected(trying, cancelled.Get(), until, error)) {
+    if (std::optional<util::UniqueFd> connected = AwaitFirstConnected(trying, cancelled.fd(), until, error)) {
       return HandOver(std::move(*connected), cancel, error);
     }
   }

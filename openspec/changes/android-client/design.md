@@ -732,11 +732,40 @@ use-after-free the jump's timing decides). The app runs the hop itself instead:
   pump writes to its pair with `send(MSG_NOSIGNAL)`: a pair whose other end is
   gone is a routine end, never a signal, whatever the process does with SIGPIPE.
   Stopping a pump shuts its pair down before joining it, so a pump blocked on a
-  pair nobody reads fails that write and ends; one inside `ssh_channel_write`
-  waiting for the host's window waits at most the 15 s a stalled write is given.
+  pair nobody reads fails that write and ends, and it shuts the session's socket
+  down too, so one inside `ssh_channel_write` waiting for the host's window
+  fails that write instead of waiting the 15 s a stalled write is given.
 - **One budget for the whole open** (`kOpenBudget`, 30 s): the jump's connect,
   key exchange, login and channel, then the host's, each wait only what is left
   of it. Before, each step had 15 s of its own.
+- **What the open's budget does not cover, and why those numbers.** The budget
+  ends when the stream is open; two waits come after it, each with a bound of
+  its own and each ended at once by the attempt's cancel:
+  - The hello waits 30 s (`RemoteServerClient::Handshake`). It is the same call
+    with the same bound the desktop makes, and it is the first thing a server
+    answers that the `attach` command may have just started on a slow host, so it
+    is not given the little that an open through a jump leaves of its own 30 s.
+    It is not the only bound: the link's heartbeat pings from the moment the
+    stream is up, and a host that answers nothing at all is declared dead after
+    three missed pings (2 s apart). The 30 s is what a host gets that is alive
+    but slow to say hello. An attempt therefore takes at most the open's 30 s
+    plus the hello's 30 s, and leaving the screen ends either.
+  - A stalled write waits 15 s (`kStalledWriteSeconds`, the session's timeout
+    once its pump runs). It bounds one thing: a pump inside `ssh_channel_write`
+    while the host's window stays shut, which no poll interrupts. Closing does
+    not wait for it: stopping a pump shuts its session's socket down, and the
+    write fails at once. The number therefore only decides when a host that
+    stopped reading is given up while its screen stays open, and the session
+    ends with an error the link reconnects from. It is not shorter because a
+    stalled write is also what a slow uplink looks like, and ending the session
+    on it loses the terminal's connection; it is not tied to the open's budget
+    because it starts after the open, once per write.
+- **A question on an open link** (`mi_link_terminals`, `mi_link_folders`) and a
+  **key check** (`mi_key_check`) take a `MiCancel`, as the connect does: leaving
+  the screen that asked ends them. A link question otherwise waits `kAskBudget`
+  (30 s, the client's default for a call) and, on a host that went silent, the
+  heartbeat's three missed pings; a cancelled question reports "cancelled", as a
+  cancelled open does at whatever step it was in.
 - Measured on Linux through a loopback jump: a keystroke's echo is unchanged
   (median 75–121 µs against 80–115 µs before); the pumps make no wakeups while
   idle.

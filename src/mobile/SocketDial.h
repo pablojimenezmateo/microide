@@ -9,12 +9,11 @@
 #include <string>
 #include <string_view>
 
+#include "mobile/CancelSignal.h"
 #include "project/remote/RemoteStreamLink.h"
 #include "util/PosixFd.h"
 
 namespace microide::mobile {
-
-inline constexpr std::string_view kDialCancelled = "cancelled";
 
 struct DialedSocket {
   util::UniqueFd fd;

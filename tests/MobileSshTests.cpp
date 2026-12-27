@@ -624,6 +624,7 @@ class BridgeLink {
                                 &fixture.wrapper(), &link_));
   }
   ~BridgeLink() { mi_link_close(link_); }
+  void Close() { mi_link_close(std::exchange(link_, nullptr)); }
   BridgeLink(const BridgeLink&) = delete;
   BridgeLink& operator=(const BridgeLink&) = delete;
 
@@ -687,7 +688,7 @@ void TestTheBridgeLinkWakesTheAppWithEachState() {
     (void)Call(mi_link_status(link.get()));
   }
   Expect(late_wakes < 2, "and then it stays quiet, once the wake for ready itself is read: nothing to poll");
-  const JsonValue listed = Call(mi_link_terminals(link.get()));
+  const JsonValue listed = Call(mi_link_terminals(link.get(), Cancel().get()));
   Expect(listed["ok"].AsBool() && listed["terminals"].IsArray() && listed["terminals"].AsArray().empty() &&
              listed["complete"].AsBool(),
          "the ready link lists the host's terminals, none yet: " + util::SerializeJson(listed));
@@ -765,7 +766,7 @@ void TestThePhoneAttachesToAHostTerminalTakesItsSizeAndTypesIntoIt() {
   DesktopShell shell(fixture);
   terminal::TerminalSession& desktop = shell.session;
 
-  const JsonValue listed = Call(mi_link_terminals(link.get()));
+  const JsonValue listed = Call(mi_link_terminals(link.get(), Cancel().get()));
   Expect(listed["ok"].AsBool() && listed["terminals"].AsArray().size() == 1,
          "the phone lists the desktop's terminal: " + util::SerializeJson(listed));
   const std::int64_t handle = listed["terminals"][0]["handle"].AsInt();
@@ -784,7 +785,7 @@ void TestThePhoneAttachesToAHostTerminalTakesItsSizeAndTypesIntoIt() {
          [&] { return "and the phone sees the output, at its own size:\n" + phone.Screen(); });
   desktop.LeaveHost(terminal::HostLeave::Detach);
   phone = PhoneTerminal(nullptr);
-  const JsonValue after = Call(mi_link_terminals(link.get()));
+  const JsonValue after = Call(mi_link_terminals(link.get(), Cancel().get()));
   Expect(after["ok"].AsBool() && after["terminals"].AsArray().size() == 1 &&
              after["terminals"][0]["handle"].AsInt() == handle && !after["terminals"][0]["exited"].AsBool(),
          "the phone leaves a terminal it attached to: closing its view, the last one, detaches and the shell "
@@ -914,7 +915,7 @@ void TestClosingATerminalOnThePhoneEndsItForTheDesktopToo() {
   Expect(mi_terminal_end(phone.terminal.get()) == 1, "with the link back it ends");
   Expect(WaitUntil([&] { return !phone.shell.session.running(); }, std::chrono::seconds(15)),
          [&] { return "the phone's close ends the shell the desktop's tab shows:\n" + ScreenText(phone.shell.session); });
-  const JsonValue listed = Call(mi_link_terminals(phone.link.get()));
+  const JsonValue listed = Call(mi_link_terminals(phone.link.get(), Cancel().get()));
   const auto& rows = listed["terminals"].AsArray();
   Expect(listed["ok"].AsBool() && rows.size() == 1 && rows[0]["exited"].AsBool(),
          "the host lists it as ended while the desktop is still attached: " + util::SerializeJson(listed));
@@ -923,7 +924,7 @@ void TestClosingATerminalOnThePhoneEndsItForTheDesktopToo() {
 void TestThePhoneStartsATerminalInAFolderOrAtHome() {
   Fixture fixture;
   AttachedPhone phone(fixture);
-  const JsonValue folders = Call(mi_link_folders(phone.link.get()));
+  const JsonValue folders = Call(mi_link_folders(phone.link.get(), Cancel().get()));
   Expect(folders["ok"].AsBool() && folders["roots"].AsArray().size() == 1 && folders["roots"][0].AsString() == "/",
          "the phone lists the folder the desktop has open: " + util::SerializeJson(folders));
   Expect(mi_terminal_start(phone.link.get(), "usr", "", 24, 200) == nullptr, "a relative folder is refused");
@@ -934,7 +935,7 @@ void TestThePhoneStartsATerminalInAFolderOrAtHome() {
     const std::string where = folder.empty() ? fixture.target().home().string() : folder;
     Expect(started.Shows("at-" + where + "-42"),
            [&] { return "its command runs in " + where + ":\n" + started.Screen(); });
-    const JsonValue listed = Call(mi_link_terminals(phone.link.get()));
+    const JsonValue listed = Call(mi_link_terminals(phone.link.get(), Cancel().get()));
     const auto& rows = listed["terminals"].AsArray();
     Expect(std::count_if(rows.begin(), rows.end(), [&](const JsonValue& row) { return row["root"].AsString() == folder; }) == 1,
            "and it is listed under the folder it was started in, or under none for home: " + util::SerializeJson(listed));
@@ -1212,7 +1213,7 @@ void TestADialThatReachesNoAddressSaysWhy() {
       mobile::DialFirstReachable(&hole, cancel, std::chrono::steady_clock::now() + std::chrono::seconds(20), &error)
           .has_value();
   canceller.join();
-  Expect(!reached && error == mobile::kDialCancelled, "a cancel ends a dial that hangs: " + error);
+  Expect(!reached && error == mobile::kCancelled, "a cancel ends a dial that hangs: " + error);
   Expect(!mobile::DialFirstReachable(&hole, std::make_shared<project::remote::StreamCancel>(),
                                      std::chrono::steady_clock::now(), &error)
               .has_value() &&
@@ -1259,6 +1260,24 @@ void TestALinkEndsAnAttemptAHostNeverAnswers() {
   ExpectALinkEndsAnAttemptTheHostNeverAnswers(fixture, id, "a server that never answers hello");
 }
 
+void TestAnOpenThatIsCancelledSaysSo() {
+  Fixture fixture;
+  const TargetThatOnlyGreets silent("SSH-2.0-OpenSSH_9.6\r\n");
+  const std::string id = fixture.AddHost(false, silent.port());
+  const mobile::SecretBytes key = fixture.UnwrappedKey("terminal");
+  const auto cancel = std::make_shared<project::remote::StreamCancel>();
+  std::thread canceller([&] {
+    (void)WaitUntil([&] { return !silent.heard().empty(); }, std::chrono::seconds(20));
+    cancel->Cancel();
+  });
+  auto opened = mobile::OpenExecStream(SavedHost(fixture, id), key, "true", mobile::kOpenBudget, cancel);
+  canceller.join();
+  const mobile::SshFailure* failure = std::get_if<mobile::SshFailure>(&opened);
+  Expect(failure != nullptr && failure->message == mobile::kCancelled,
+         "an open ended by a cancel in the key exchange says it was cancelled, not that the socket failed: " +
+             (failure != nullptr ? failure->message : std::string("opened")));
+}
+
 void TestALinkEndsAnAttemptAHostBehindAJumpNeverAnswers() {
   Fixture fixture;
   for (const BlackHole::Kind kind : {BlackHole::Kind::DropsConnects, BlackHole::Kind::NeverSpeaks}) {
@@ -1269,6 +1288,124 @@ void TestALinkEndsAnAttemptAHostBehindAJumpNeverAnswers() {
         kind == BlackHole::Kind::DropsConnects ? "dropped connects behind a jump" : "a silent host behind a jump";
     ExpectALinkEndsAnAttemptTheHostNeverAnswers(fixture, id, what);
   }
+}
+
+std::atomic<bool> g_host_was_asked{false};
+
+int NoteTheHostWasAsked(const char* site, std::string_view) {
+  if (std::string_view(site) == "link.asked") {
+    g_host_was_asked = true;
+  }
+  return 0;
+}
+
+class HostAskedWatch {
+ public:
+  HostAskedWatch() {
+    g_host_was_asked = false;
+    util::SetCrashPointHook(&NoteTheHostWasAsked);
+  }
+  ~HostAskedWatch() { util::SetCrashPointHook(nullptr); }
+  HostAskedWatch(const HostAskedWatch&) = delete;
+  HostAskedWatch& operator=(const HostAskedWatch&) = delete;
+
+  bool Wait() const {
+    return WaitUntil([] { return g_host_was_asked.load(); }, std::chrono::seconds(20));
+  }
+};
+
+constexpr std::size_t kNeverDelivered = std::size_t{1} << 40;
+
+struct PhoneOfAHostThatStopsAnswering {
+  explicit PhoneOfAHostThatStopsAnswering(Fixture& fixture)
+      : proxy(fixture.target().port(), std::chrono::milliseconds(0)),
+        id(fixture.AddHost(false, proxy.port())),
+        pinned(fixture.Pin(id, "target", fixture.target().pin())["ok"].AsBool()),
+        link(fixture, id),
+        ready(link.WaitFor("ready")["state"].AsString() == "ready") {
+    Expect(pinned && ready, [&] { return "the phone reaches the host:\n" + link.Describe(); });
+    proxy.DeliverTogether(kNeverDelivered);
+  }
+
+  LatencyProxy proxy;
+  std::string id;
+  bool pinned;
+  BridgeLink link;
+  bool ready;
+};
+
+struct Answered {
+  bool in_time = false;
+  JsonValue answer;
+};
+
+Answered AnswerWithin(std::future<JsonValue>& asked, std::chrono::milliseconds bound) {
+  const bool in_time = asked.wait_for(bound) == std::future_status::ready;
+  return Answered{.in_time = in_time, .answer = asked.get()};
+}
+
+void ExpectLeavingEndsAQuestionTheHostDoesNotAnswer(Fixture& fixture, const std::string& what,
+                                                    char* (*ask)(MiLink*, MiCancel*)) {
+  PhoneOfAHostThatStopsAnswering phone(fixture);
+  const HostAskedWatch asked;
+  const Cancel cancel;
+  std::future<JsonValue> asking =
+      std::async(std::launch::async, [&] { return Call(ask(phone.link.get(), cancel.get())); });
+  Expect(asked.Wait(), what + ": the host is asked");
+  cancel.Now();
+  const Answered answered = AnswerWithin(asking, kCancelBound);
+  Expect(answered.in_time && !answered.answer["ok"].AsBool() && answered.answer["error"].AsString() == "cancelled",
+         what + ": leaving ends the question at once, saying it was cancelled: " + util::SerializeJson(answered.answer));
+}
+
+void TestLeavingEndsAQuestionAHostDoesNotAnswer() {
+  Fixture fixture;
+  ExpectLeavingEndsAQuestionTheHostDoesNotAnswer(fixture, "the terminal list", &mi_link_terminals);
+  ExpectLeavingEndsAQuestionTheHostDoesNotAnswer(fixture, "the folder list", &mi_link_folders);
+}
+
+void TestALinkClosedWhileItIsAskedAnswersTheQuestion() {
+  Fixture fixture;
+  PhoneOfAHostThatStopsAnswering phone(fixture);
+  const HostAskedWatch asked;
+  const Cancel cancel;
+  std::future<JsonValue> asking =
+      std::async(std::launch::async, [&] { return Call(mi_link_terminals(phone.link.get(), cancel.get())); });
+  Expect(asked.Wait(), "the host is asked for its terminals");
+  const auto closed_at = std::chrono::steady_clock::now();
+  phone.link.Close();
+  const auto took = std::chrono::steady_clock::now() - closed_at;
+  Expect(took < kCancelBound, "closing the link does not wait for the answer: " + Millis(took));
+  const Answered answered = AnswerWithin(asking, kCancelBound);
+  Expect(answered.in_time && !answered.answer["ok"].AsBool() && !answered.answer["error"].AsString().empty(),
+         "and the question in flight is answered with why: " + util::SerializeJson(answered.answer));
+}
+
+void ExpectLeavingEndsAKeyCheck(Fixture& fixture, const std::string& id, const std::string& what,
+                                const std::function<bool()>& reached) {
+  const Cancel cancel;
+  std::future<JsonValue> checking =
+      std::async(std::launch::async, [&] { return fixture.Check(id, "terminal", cancel); });
+  Expect(WaitUntil(reached, std::chrono::seconds(20)), what + ": the check reaches the host");
+  cancel.Now();
+  const Answered answered = AnswerWithin(checking, kCancelBound);
+  Expect(answered.in_time && answered.answer["outcome"].AsString() == "failed" &&
+             answered.answer["message"].AsString() == "cancelled",
+         what + ": leaving ends the check at once, saying it was cancelled: " + util::SerializeJson(answered.answer));
+}
+
+void TestLeavingEndsAKeyCheckAHostDoesNotAnswer() {
+  Fixture fixture;
+  const TargetThatOnlyGreets silent("SSH-2.0-OpenSSH_9.6\r\n");
+  ExpectLeavingEndsAKeyCheck(fixture, fixture.AddHost(false, silent.port()), "a host that greets and says no more",
+                             [&] { return !silent.heard().empty(); });
+  const std::string id = fixture.AddHost(false);
+  Expect(fixture.Pin(id, "target", fixture.target().pin())["ok"].AsBool(), "the host's key is pinned");
+  fs::remove(fixture.target().InstalledServer());
+  WriteFile(fixture.target().InstalledServer(), "#!/bin/sh\nexec cat >/dev/null\n");
+  fs::permissions(fixture.target().InstalledServer(), fs::perms::owner_all, fs::perm_options::replace);
+  ExpectLeavingEndsAKeyCheck(fixture, id, "a server that never answers hello",
+                             [&] { return fixture.target().AcceptedLogins() == 1; });
 }
 
 void TestTheSavedKeyIsOnlyEverTheWrappedOne() {
@@ -1319,8 +1456,13 @@ void RegisterMobileSshTests(std::vector<TestCase>& tests) {
           TestWhatAServerSaysWhileItsStartIsConfirmedIsNotLost);
   AddTest(tests, "MobileSsh/WhatATargetSaysWhileTheForwardIsConfirmedIsNotLost",
           TestWhatATargetSaysWhileTheForwardIsConfirmedIsNotLost);
+  AddTest(tests, "MobileSsh/LeavingEndsAQuestionAHostDoesNotAnswer", TestLeavingEndsAQuestionAHostDoesNotAnswer);
+  AddTest(tests, "MobileSsh/ALinkClosedWhileItIsAskedAnswersTheQuestion",
+          TestALinkClosedWhileItIsAskedAnswersTheQuestion);
+  AddTest(tests, "MobileSsh/LeavingEndsAKeyCheckAHostDoesNotAnswer", TestLeavingEndsAKeyCheckAHostDoesNotAnswer);
   AddTest(tests, "MobileSsh/AForcedCommandReachesTheHostsShellAsItIsWritten",
           TestAForcedCommandReachesTheHostsShellAsItIsWritten);
+  AddTest(tests, "MobileSsh/AnOpenThatIsCancelledSaysSo", TestAnOpenThatIsCancelledSaysSo);
   AddTest(tests, "MobileSsh/TheSavedKeyIsOnlyEverTheWrappedOne", TestTheSavedKeyIsOnlyEverTheWrappedOne);
   AddTest(tests, "MobileSsh/TheLinkReattachesItsTerminalsAfterTheConnectionDrops",
           TestTheLinkReattachesItsTerminalsAfterTheConnectionDrops);

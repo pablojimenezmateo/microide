@@ -103,7 +103,7 @@ private fun HostConnection(bridge: Bridge, keys: KeyRing, links: HostLinks, id: 
             opening = true
             openFailure = attempt({ it }) {
                 val key = unlockedKey(keys, KeyKind.Terminal, unlock) ?: return@attempt STAYS_LOCKED
-                links.adopt(id, withContext(Dispatchers.IO) { bridge.openLink(id, key) })
+                links.adopt(id, handedOver({ bridge.openLink(id, key) }, links::discard))
                 null
             }
             opening = false
@@ -125,7 +125,7 @@ private fun HostCheck(bridge: Bridge, keys: KeyRing, id: String, unlock: suspend
             state = CheckState.Running(kind)
             state = attempt({ CheckState.Failed(it) }) {
                 val key = unlockedKey(keys, kind, unlock) ?: return@attempt CheckState.Failed(STAYS_LOCKED)
-                CheckState.Done(kind, withContext(Dispatchers.IO) { bridge.checkKey(id, kind, key) })
+                CheckState.Done(kind, bridge.checkKey(id, kind, key))
             }
         }
     }

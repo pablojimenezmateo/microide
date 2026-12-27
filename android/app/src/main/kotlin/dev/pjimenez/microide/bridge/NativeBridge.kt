@@ -45,11 +45,14 @@ object NativeBridge {
 
     @JvmStatic external fun linkStatus(handle: Long): String
 
-    @JvmStatic external fun linkTerminals(handle: Long): String
+    @JvmStatic external fun linkTerminals(handle: Long, cancel: Long): String
 
-    @JvmStatic external fun linkFolders(handle: Long): String
+    @JvmStatic external fun linkFolders(handle: Long, cancel: Long): String
 
-    @JvmStatic external fun keyCheck(hostsPath: String, keysDir: String, id: String, kind: String, key: SecretKey): String
+    @JvmStatic external fun keyCheck(hostsPath: String, keysDir: String, id: String, kind: String, key: SecretKey, cancel: Long): String
+    @JvmStatic external fun cancelNew(): Long
+    @JvmStatic external fun cancel(handle: Long)
+    @JvmStatic external fun cancelFree(handle: Long)
 
     @JvmStatic external fun notesOpen(filesDir: String, deviceName: String, handle: LongArray): String
 

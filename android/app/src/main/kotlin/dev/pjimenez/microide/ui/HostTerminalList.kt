@@ -14,8 +14,6 @@ import dev.pjimenez.microide.ui.theme.Line
 import dev.pjimenez.microide.ui.theme.SectionTitle
 import dev.pjimenez.microide.ui.theme.TextAction
 import dev.pjimenez.microide.ui.theme.Tone
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 data class TerminalGroup(val root: String, val rows: List<HostTerminal>)
 
@@ -60,7 +58,7 @@ fun HostTerminalList(links: HostLinks, id: String, onOpen: (HostTerminal) -> Uni
     var listed by remember { mutableStateOf<Loaded<HostTerminals>?>(null) }
     LaunchedEffect(id, generation) {
         val link = links.link(id) ?: return@LaunchedEffect
-        listed = withContext(Dispatchers.IO) { load { link.terminals() } }
+        listed = load { link.terminals() }
     }
     SectionTitle("Terminals")
     when (val current = listed) {

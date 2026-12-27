@@ -339,6 +339,24 @@ void TestAPasteIsBracketedWholeWhenTheProgramAsks() {
                       model.RowText(0) + "]"; });
 }
 
+void TestTextWithANulCharacterReachesTheHostWhole() {
+  TemporaryDirectory dir;
+  const Terminal terminal = OpenRecording(dir, "", kRows, 120, "stty raw -echo; printf ready:; exec cat -v");
+  if (terminal == nullptr) {
+    Expect(false, "the recording opens");
+    return;
+  }
+  Model model;
+  AwaitTheProgram(terminal.get(), model);
+  const std::string with_nul("a\0b", 3);
+  mi_terminal_commit_text(terminal.get(), with_nul);
+  Expect(PumpUntil(terminal.get(), model, [](const Model& m) { return m.RowText(0) == "ready:a^@b"; }),
+         [&] { return "typed text is sent past its NUL character: [" + model.RowText(0) + "]"; });
+  mi_terminal_paste(terminal.get(), with_nul);
+  Expect(PumpUntil(terminal.get(), model, [](const Model& m) { return m.RowText(0) == "ready:a^@ba^@b"; }),
+         [&] { return "and so is pasted text: [" + model.RowText(0) + "]"; });
+}
+
 void TestScrollbackPagesOlderLinesFromTheHost() {
   TemporaryDirectory dir;
   const Terminal terminal = OpenRecording(dir, NumberedLines(1200));
@@ -560,6 +578,7 @@ void RegisterMobileTerminalTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MobileTerminal/StickyModifiersAndRepeatReachTheHostAsTheEncoderBytes",
           TestStickyModifiersAndRepeatReachTheHostAsTheEncoderBytes);
   AddTest(tests, "MobileTerminal/APasteIsBracketedWholeWhenTheProgramAsks", TestAPasteIsBracketedWholeWhenTheProgramAsks);
+  AddTest(tests, "MobileTerminal/TextWithANulCharacterReachesTheHostWhole", TestTextWithANulCharacterReachesTheHostWhole);
   AddTest(tests, "MobileTerminal/ScrollbackPagesOlderLinesFromTheHost", TestScrollbackPagesOlderLinesFromTheHost);
   AddTest(tests, "MobileTerminal/ReadingScrollbackStaysOnItsLinesAsOutputArrives",
           TestReadingScrollbackStaysOnItsLinesAsOutputArrives);

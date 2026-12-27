@@ -27,7 +27,7 @@ JNIEXPORT jlong JNICALL Java_dev_pjimenez_microide_bridge_TerminalNative_openRec
   const std::string shell_path = Utf8(env, shell);
   const std::string after_command = Utf8(env, after);
   return static_cast<jlong>(reinterpret_cast<std::intptr_t>(mi_terminal_open_recording(
-      recording_path.c_str(), shell_path.c_str(), after_command.c_str(), rows, columns, prefetch_lines)));
+      recording_path, shell_path, after_command, rows, columns, prefetch_lines)));
 }
 
 JNIEXPORT jlong JNICALL Java_dev_pjimenez_microide_bridge_TerminalNative_attach(JNIEnv*, jclass, jlong link,
@@ -43,7 +43,7 @@ JNIEXPORT jlong JNICALL Java_dev_pjimenez_microide_bridge_TerminalNative_start(J
   const std::string folder_text = Utf8(env, folder);
   const std::string command_text = Utf8(env, command);
   return static_cast<jlong>(reinterpret_cast<std::intptr_t>(mi_terminal_start(
-      reinterpret_cast<MiLink*>(static_cast<std::intptr_t>(link)), folder_text.c_str(), command_text.c_str(), rows,
+      reinterpret_cast<MiLink*>(static_cast<std::intptr_t>(link)), folder_text, command_text, rows,
       columns)));
 }
 
@@ -105,12 +105,12 @@ JNIEXPORT jboolean JNICALL Java_dev_pjimenez_microide_bridge_TerminalNative_key(
 
 JNIEXPORT void JNICALL Java_dev_pjimenez_microide_bridge_TerminalNative_commitText(JNIEnv* env, jclass, jlong handle,
                                                                                 jstring text) {
-  mi_terminal_commit_text(Handle(handle), Utf8(env, text).c_str());
+  mi_terminal_commit_text(Handle(handle), Utf8(env, text));
 }
 
 JNIEXPORT void JNICALL Java_dev_pjimenez_microide_bridge_TerminalNative_paste(JNIEnv* env, jclass, jlong handle,
                                                                            jstring text) {
-  mi_terminal_paste(Handle(handle), Utf8(env, text).c_str());
+  mi_terminal_paste(Handle(handle), Utf8(env, text));
 }
 
 JNIEXPORT void JNICALL Java_dev_pjimenez_microide_bridge_TerminalNative_tapModifier(JNIEnv*, jclass, jlong handle,
