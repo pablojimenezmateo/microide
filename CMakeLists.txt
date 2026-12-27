@@ -521,6 +521,7 @@ set(MICROIDE_KERNEL_SOURCES
   src/project/remote/MirrorPush.cpp
   src/project/remote/MirrorConflictSettler.cpp
   src/project/remote/MirrorDeleter.cpp
+  src/project/remote/MirrorPuller.cpp
   src/project/remote/MirrorPusher.cpp
   src/project/remote/MirrorReconcile.cpp
   src/project/remote/MirrorTrace.cpp

@@ -21,7 +21,8 @@ void RunMirrorEngineMutexRuleFixtures() {
 
   const std::vector<std::filesystem::path> units = {root / "src/project/remote/MirrorPusher.cpp",
                                                     root / "src/project/remote/MirrorDeleter.cpp",
-                                                    root / "src/project/remote/MirrorConflictSettler.cpp"};
+                                                    root / "src/project/remote/MirrorConflictSettler.cpp",
+                                                    root / "src/project/remote/MirrorPuller.cpp"};
   const std::string through_the_writer =
       "void U::Record() { engine_.put_entry(path, entry); engine_.erase_entry(gone); objects_.Put(hash, content); }\n";
   for (const std::filesystem::path& unit : units) {
@@ -226,6 +227,7 @@ void RunWorkerRunUnitsRuleFixtures() {
         "src/project/remote/NotesHubRecord.cpp", "src/project/remote/MirrorPusher.cpp",
         "src/project/remote/RecentlyDeleted.cpp", "src/project/remote/MirrorDeleter.cpp",
         "src/project/remote/MirrorConflictSettler.cpp",
+        "src/project/remote/MirrorPuller.cpp",
         "src/project/remote/RemoteHostSession.cpp",
         "src/project/LocalTreeOps.cpp",
         "src/project/remote/MirrorTrace.cpp",

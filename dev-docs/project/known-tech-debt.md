@@ -220,7 +220,7 @@ together with the budget and a socket registered with the cancel, and
 `android_res_cancel` drops the query. Its cost is a second, Android-only resolver
 path that the desktop tests cannot reach.
 
-### TD-2026-12-20-481 — `MirrorSyncEngine.cpp` is 1824 code lines and does three jobs.
+### TD-2026-12-20-481 — `MirrorSyncEngine.cpp` is 1569 code lines and does three jobs.
 
 Notes sync grew the engine from 2131 to 2773 lines. It decides what to do with each
 listed row, executes the pulls, pushes, deletes and tree ops on the host, and owns
@@ -280,13 +280,46 @@ the resolution (`take_host`, `keep_local`, `take_host_keeping_the_copy`), the ke
 version and the rename carrying. The engine keeps the loop over the conflicts
 (`SettleConflicts`), which reads them under its mutex.
 
-What is left, at 1824 lines where the size rules hold other units to 800 or 900, is execution: `Execute`,
-`PullNow`, `ApplyFetched`, `TreeOpNow`, `ReconcileMissingPulls`, `ResolveNow` with
-`KeepReplaced`, and the rename carrying (`CarryToHostRename` … `RenameOnHostFirst`).
-The pulls (`PullNow`, `ApplyFetched`, `LaunchPulls`, `PullsArrived`, about 350 lines) are
-the next cut and the hardest: they are where the queue, the schedule and the table meet.
-Each can leave the way sending did, as a unit that is handed the engine's writer. The
-engine keeps the queue, the pass and the table's one writer
+Done (2026-12-27, sixth step): the pulls are `MirrorPuller`. It owns what only a pull
+needs: the `MirrorPullSchedule` (the launched batches, who waits for whom), the incoming
+folder's file names, the token that lets a transfer's answer find it after the engine is
+gone (`Detach`, called by the engine's destructor before its queue stops), and the two
+counters of the status (`pulled_as_delta`, `pulled_from_store`, now atomics the engine's
+`status()` reads, so applying a pull takes the engine's mutex only through the writer).
+Its entries are `Run` (a pass's pulls: fill from the object store, start the schedule,
+launch), `PullNow` (the interactive pull of `Prioritize`) and `StreamPriorityPull`;
+`LaunchPulls`, `PullsArrived`, `ReleasePulls` and `ApplyFetched` are private to it. It is
+handed the engine's queue (answers are posted to it, so a pull is still applied in line
+with every other table write), the transfer (`RemoteWorkspace`), the store to read and
+the object store, and the engine's side as `MirrorPuller::Engine`: the writer
+(`put_entry`), the kept version (`keep_replaced`), the unreadable record, what a path
+the host no longer has means (`host_no_longer_has`), the pass's epoch, the count of
+transfers under way that `Flush` waits for (`begin_transfer`, `end_transfer`), and the
+two moments the engine acts on (`pulls_released`: the rescan it owes; `run_drained`: the
+save it deferred). The engine keeps `Prioritize` and `Execute`, which decide what to
+pull, and asks the puller `idle()` / `nothing_underway()` where it read the schedule.
+Both rules name the unit: it writes no table entry itself and reads no environment.
+
+What is left, at 1569 lines where the size rules hold other units to 800 or 900, is
+three things, and two of them are worth a cut each:
+
+- The user's resolution of a conflict (`ResolveConflict`, `ResolveNow`, `FetchCurrent`,
+  `FetchMergeSides`, `FetchHostFile`, `FetchHostCopy`, `WriteCopy`, `ConflictDetails`,
+  about 270 lines). `MirrorConflictSettler` already calls back into it for three of its
+  fourteen operations (`take_host`, `keep_local`, `take_host_keeping_the_copy`), so
+  moving it beside `Settle` removes callbacks instead of adding them.
+- The tree operations (`NotifyLocalTreeOps`, `DrainTreeOps`, `TreeOpNow`,
+  `CoveredByPendingTreeOp`, about 150 lines): a queue of its own with one consumer.
+- The rest, about 1150 lines, is one job and is expected to stay: the pass (`SyncNow`,
+  `ApplyWatchDelta`, the reconcile glue, the rename carrying, adopting untracked
+  files), the table's one writer with its persistence (`PutEntry`, `Save` …) and the
+  status, and a constructor of some 230 lines that is nothing but the wiring of the six
+  units. Each further unit would be handed more than a dozen operations to move fewer
+  than a hundred lines, which is where the pulls already are (fourteen operations for
+  310 lines). When the two cuts above are done, close this entry and write the settled
+  size into the cap's rule instead of holding the engine to the family limit.
+
+The engine keeps the queue, the pass and the table's one writer
 (`CheckMirrorEngineHoldsItsMutexOverNoBlockingWork` stays on the engine).
 
 ### TD-2026-12-23-482 — the exception filters of the breakpoints panel are shared by all adapters.

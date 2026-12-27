@@ -30,18 +30,6 @@ namespace {
 using LocalState = MirrorStore::LocalState;
 
 
-std::optional<std::vector<RemoteWorkspace::FetchedObject>> SingleFetchedBatch(
-    RemoteWorkspace::FetchedObject object, const std::string& error) {
-  std::optional<std::vector<RemoteWorkspace::FetchedObject>> objects;
-  if (error.empty()) {
-    objects.emplace().push_back(std::move(object));
-  } else if (!object.staged_file.empty()) {
-    std::error_code ignored_error;
-    std::filesystem::remove(object.staged_file, ignored_error);
-  }
-  return objects;
-}
-
 }
 
 MirrorSyncEngine::MirrorSyncEngine(RemoteWorkspace& workspace, MirrorStore& store,
@@ -94,9 +82,26 @@ MirrorSyncEngine::MirrorSyncEngine(RemoteWorkspace& workspace, MirrorStore& stor
                    .refuses_host_path = [this](std::string_view path) { return RefusesHostPath(path); },
                    .materialized = callbacks_.materialized,
                    .kept_twice = callbacks_.kept_twice}),
-      pulls_(MirrorPullSchedule::Limits{.batch_files = options_.pull_batch_files,
-                                        .batch_bytes = options_.pull_batch_bytes,
-                                        .large_file_bytes = options_.large_file_bytes}),
+      puller_(workspace_, store_, objects_, queue_,
+              MirrorPullSchedule::Limits{.batch_files = options_.pull_batch_files,
+                                         .batch_bytes = options_.pull_batch_bytes,
+                                         .large_file_bytes = options_.large_file_bytes},
+              IncomingDirectory(),
+              MirrorPuller::Engine{
+                  .put_entry = [this](std::string_view path, MirrorStore::Entry entry) { PutEntry(path, std::move(entry)); },
+                  .set_error = [this](std::string error) { SetError(std::move(error)); },
+                  .changed = [this]() { Changed(); },
+                  .list_pending = [this]() { ListPending(); },
+                  .materialized = callbacks_.materialized,
+                  .keep_replaced = [this](std::string_view path, const Precondition& expect) { return KeepReplaced(path, expect); },
+                  .note_unreadable = [this](const std::string& path, std::string_view reason) { NoteUnreadable(path, reason); },
+                  .tree_written = [this]() { tree_unsynced_ = true; },
+                  .host_no_longer_has = [this](const std::vector<std::string>& paths) { ReconcileMissingPulls(paths); },
+                  .epoch = [this]() { return full_sync_epoch_; },
+                  .begin_transfer = [this]() { BeginExternalWork(); },
+                  .end_transfer = [this]() { EndExternalWork(); },
+                  .pulls_released = [this]() { RunOwedRescan(); },
+                  .run_drained = [this]() { SaveDeferredIfIdle(); }}),
       deleter_(workspace_, store_,
                MirrorDeleter::Ledgers{.recently_deleted = recently_deleted_,
                                       .held_deletes = held_deletes_,
@@ -263,6 +268,7 @@ MirrorSyncEngine::~MirrorSyncEngine() {
     std::lock_guard lock(alive_->mutex);
     alive_->engine = nullptr;
   }
+  puller_.Detach();
   queue_.Shutdown();
   SaveIfUnsaved();
   recently_deleted_.ExpireAll();
@@ -305,7 +311,7 @@ void MirrorSyncEngine::RescanLocalNow() {
 }
 
 bool MirrorSyncEngine::WorkInFlight() const {
-  if (!pulls_.nothing_underway()) {
+  if (!puller_.nothing_underway()) {
     return true;
   }
   std::lock_guard lock(mutex_);
@@ -373,47 +379,17 @@ void MirrorSyncEngine::Prioritize(std::vector<std::string> paths, std::function<
     for (auto it = items.begin(); it != items.end();) {
       if (it->size > options_.large_file_bytes) {
         ++*remaining;
-        StreamPriorityPull(std::move(it->path), finished);
+        puller_.StreamPriorityPull(std::move(it->path), finished);
         it = items.erase(it);
       } else {
         ++it;
       }
     }
     if (!items.empty()) {
-      PullNow(std::move(items), Lane::Interactive);
+      puller_.PullNow(std::move(items), Lane::Interactive);
     }
     finished();
   });
-}
-
-std::filesystem::path MirrorSyncEngine::NextIncomingFile() {
-  std::error_code ignored;
-  std::filesystem::create_directories(IncomingDirectory(), ignored);
-  return util::UniqueTemporaryPath(IncomingDirectory() / "pull");
-}
-
-void MirrorSyncEngine::StreamPriorityPull(std::string path, std::function<void()> done) {
-  BeginExternalWork();
-  workspace_.FetchObjectToFile(
-      path, NextIncomingFile(), Lane::Bulk,
-      [alive = alive_, done = std::move(done), epoch = full_sync_epoch_](RemoteWorkspace::FetchedObject object,
-                                                                            std::string error) {
-        std::lock_guard lock(alive->mutex);
-        MirrorSyncEngine* engine = alive->engine;
-        if (engine == nullptr) {
-          return;
-        }
-        std::optional<std::vector<RemoteWorkspace::FetchedObject>> objects =
-            SingleFetchedBatch(std::move(object), error);
-        engine->queue_.PostFront(
-            [engine, done, epoch, objects = std::move(objects), error = std::move(error)]() mutable {
-              engine->ApplyFetched(std::move(objects), error, epoch);
-              if (done) {
-                done();
-              }
-            });
-        engine->EndExternalWork();
-      });
 }
 
 void MirrorSyncEngine::NotifyLocalWrite(std::string path) {
@@ -1017,6 +993,8 @@ MirrorSyncEngine::Status MirrorSyncEngine::status() const {
     status.host_changes = host_changes_.recorded();
     status.host_changed_files = host_changes_.files();
   }
+  status.pulled_as_delta = puller_.pulled_as_delta();
+  status.pulled_from_store = puller_.pulled_from_store();
   std::tie(status.trash_failures, status.trash_error) = trash_failures_.CountAndFirst();
   std::tie(status.unkept_versions, status.unkept_version_error) = unkept_versions_.CountAndFirst();
   status.syncing = status.syncing || sync_requested_.load(std::memory_order_acquire);
@@ -1100,7 +1078,7 @@ void MirrorSyncEngine::Save() {
     state_save_queued_ = false;
     constexpr auto kMaxStateSaveDeferral = std::chrono::seconds(2);
     const auto now = std::chrono::steady_clock::now();
-    if ((!pulls_.idle() || host_changes_queued_.load(std::memory_order_acquire) > 0) &&
+    if ((!puller_.idle() || host_changes_queued_.load(std::memory_order_acquire) > 0) &&
         (!state_save_deferred_ || now - state_save_deferred_since_ < kMaxStateSaveDeferral)) {
       if (!state_save_deferred_) {
         state_save_deferred_ = true;
@@ -1114,7 +1092,7 @@ void MirrorSyncEngine::Save() {
 }
 
 void MirrorSyncEngine::SaveDeferredIfIdle() {
-  if (state_save_deferred_ && pulls_.idle() &&
+  if (state_save_deferred_ && puller_.idle() &&
       host_changes_queued_.load(std::memory_order_acquire) == 0) {
     Save();
   }
@@ -1487,82 +1465,7 @@ void MirrorSyncEngine::Execute(Plan plan, std::function<void()> on_done) {
   for (std::vector<std::string>& batch : PushBatches(std::move(plan.pushes), store_.tree(), options_.push_limits)) {
     queue_.Post([this, batch = std::move(batch)]() { pusher_.PushBatch(batch); });
   }
-  const MirrorPullSchedule::RunPtr run = pulls_.Open(plan.pulls, std::move(on_done));
-  if (std::vector<RemoteWorkspace::FetchedObject> held = FillFromStore(plan.pulls); !held.empty()) {
-    ApplyFetched(std::move(held), {}, full_sync_epoch_);
-  }
-  pulls_.Start(*run, std::move(plan.pulls));
-  LaunchPulls(run);
-}
-
-bool MirrorSyncEngine::StillWanted(const MirrorPullSchedule::Item& item) const {
-  const MirrorStore::Entry* entry = store_.Find(item.path);
-  return entry != nullptr && (!entry->base.has_value() || item.want != entry->base);
-}
-
-void MirrorSyncEngine::LaunchPulls(const MirrorPullSchedule::RunPtr& run) {
-  while (pulls_.CanTake(*run)) {
-    const MirrorPullSchedule::Item* large = pulls_.NextLarge(*run);
-    const bool wanted = large == nullptr || StillWanted(*large);
-    MirrorPullSchedule::Batch batch = pulls_.Take(*run);
-    if (!wanted) {
-      ReleasePulls(batch.claims, MirrorPullSchedule::End::Answered);
-      continue;
-    }
-    pulls_.Launched(*run, batch.large);
-    BeginExternalWork();
-    if (batch.large) {
-      workspace_.FetchObjectToFile(
-          batch.paths.front(), NextIncomingFile(), Lane::Bulk,
-          [alive = alive_, run, epoch = full_sync_epoch_, claims = std::move(batch.claims)](
-              RemoteWorkspace::FetchedObject object, std::string error) mutable {
-            std::optional<std::vector<RemoteWorkspace::FetchedObject>> objects =
-                SingleFetchedBatch(std::move(object), error);
-            PullsArrived(alive, run, epoch, std::move(claims), std::move(objects), std::move(error));
-          });
-      continue;
-    }
-    workspace_.FetchObjects(
-        std::move(batch.paths), Lane::Bulk,
-        [alive = alive_, run, epoch = full_sync_epoch_, claims = std::move(batch.claims)](
-            std::optional<std::vector<RemoteWorkspace::FetchedObject>> objects, std::string error) mutable {
-          PullsArrived(alive, run, epoch, std::move(claims), std::move(objects), std::move(error));
-        },
-        0, std::move(batch.bases));
-  }
-  if (std::optional<std::function<void()>> on_drained = pulls_.Finish(*run)) {
-    SaveDeferredIfIdle();
-    if (*on_drained) {
-      queue_.Post(std::move(*on_drained));
-    }
-  }
-}
-
-void MirrorSyncEngine::PullsArrived(const std::shared_ptr<Alive>& alive, MirrorPullSchedule::RunPtr run,
-                                    std::uint64_t epoch, MirrorPullSchedule::Claims claims,
-                                    std::optional<std::vector<RemoteWorkspace::FetchedObject>> objects,
-                                    std::string error) {
-  std::lock_guard lock(alive->mutex);
-  MirrorSyncEngine* engine = alive->engine;
-  if (engine == nullptr) {
-    return;
-  }
-  engine->queue_.Post([engine, run = std::move(run), epoch, claims = std::move(claims),
-                       objects = std::move(objects), error = std::move(error)]() mutable {
-    const auto end = objects.has_value() ? MirrorPullSchedule::End::Answered : MirrorPullSchedule::End::Failed;
-    engine->ApplyFetched(std::move(objects), error, epoch, claims);
-    engine->ReleasePulls(claims, end);
-    engine->pulls_.Arrived(*run);
-    engine->LaunchPulls(run);
-  });
-  engine->EndExternalWork();
-}
-
-void MirrorSyncEngine::ReleasePulls(const MirrorPullSchedule::Claims& claims, MirrorPullSchedule::End end) {
-  for (const MirrorPullSchedule::RunPtr& run : pulls_.Release(claims, end)) {
-    LaunchPulls(run);
-  }
-  RunOwedRescan();
+  puller_.Run(std::move(plan.pulls), std::move(on_done));
 }
 
 void MirrorSyncEngine::BeginExternalWork() {
@@ -1575,30 +1478,6 @@ void MirrorSyncEngine::EndExternalWork() {
   if (--outstanding_ == 0) {
     idle_cv_.notify_all();
   }
-}
-
-std::vector<RemoteWorkspace::FetchedObject> MirrorSyncEngine::FillFromStore(
-    std::vector<MirrorPullSchedule::Item>& items) {
-  std::vector<RemoteWorkspace::FetchedObject> held;
-  std::erase_if(items, [&](const MirrorPullSchedule::Item& item) {
-    if (!item.want.has_value() || item.size > MirrorObjects::kMaxObjectBytes) {
-      return false;
-    }
-    std::optional<std::string> bytes = objects_.Get(*item.want);
-    if (!bytes.has_value()) {
-      return false;
-    }
-    RemoteWorkspace::FetchedObject& object = held.emplace_back();
-    object.path = item.path;
-    object.hash = item.want;
-    object.content = std::move(*bytes);
-    return true;
-  });
-  if (!held.empty()) {
-    std::lock_guard lock(mutex_);
-    status_.pulled_from_store += held.size();
-  }
-  return held;
 }
 
 void MirrorSyncEngine::SweepObjects() {
@@ -1622,24 +1501,6 @@ void MirrorSyncEngine::SweepObjects() {
     }
   }
   (void)objects_.Sweep(reachable, options_.object_store_budget);
-}
-
-void MirrorSyncEngine::PullNow(std::vector<MirrorPullSchedule::Item> items, Lane lane) {
-  if (std::vector<RemoteWorkspace::FetchedObject> held = FillFromStore(items); !held.empty()) {
-    ApplyFetched(std::move(held), {}, full_sync_epoch_);
-  }
-  if (items.empty()) {
-    return;
-  }
-  std::vector<std::string> paths;
-  paths.reserve(items.size());
-  for (MirrorPullSchedule::Item& item : items) {
-    paths.push_back(std::move(item.path));
-  }
-  std::string error;
-  std::optional<std::vector<RemoteWorkspace::FetchedObject>> objects =
-      workspace_.FetchObjectsSync(paths, lane, &error);
-  ApplyFetched(std::move(objects), error, full_sync_epoch_);
 }
 
 void MirrorSyncEngine::NoteHostUnreadable(const std::string& path) {
@@ -1669,132 +1530,6 @@ void MirrorSyncEngine::NoteUnreadable(const std::string& path, std::string_view 
   if (status_.unreadable++ == 0) {
     status_.first_unreadable = path + ": " + std::string(reason);
   }
-}
-
-void MirrorSyncEngine::ApplyFetched(std::optional<std::vector<RemoteWorkspace::FetchedObject>> objects,
-                                    const std::string& error, std::uint64_t issued_epoch, const MirrorPullSchedule::Claims& planned) {
-  if (!objects.has_value()) {
-    if (issued_epoch != full_sync_epoch_) {
-      return;
-    }
-    SetError(error);
-    Changed();
-    return;
-  }
-  std::vector<std::string> written;
-  std::vector<std::string> gone;
-  for (RemoteWorkspace::FetchedObject& object : *objects) {
-    struct RemoveStaged {
-      const std::filesystem::path& file;
-      ~RemoveStaged() {
-        if (!file.empty()) {
-          std::error_code ignored;
-          std::filesystem::remove(file, ignored);
-        }
-      }
-    } remove_staged{object.staged_file};
-    if (object.missing || !object.hash.has_value()) {
-      if (!object.error.empty()) {
-        NoteUnreadable(object.path, object.error);
-      } else if (object.missing) {
-        gone.push_back(object.path);
-      }
-      continue;
-    }
-    const util::ContentHash fetched_hash = object.hash.value_or(util::ContentHash{});
-    std::lock_guard path_lock(store_.PathLock(object.path));
-    const MirrorStore::Entry* held = store_.Find(object.path);
-    if (held == nullptr || held->push_pending || held->conflict) {
-      TraceMirror("pull-skipped", object.path, held, "held here");
-      continue;
-    }
-    if (const auto claim = std::ranges::find(planned, object.path, &MirrorPullSchedule::Claims::value_type::first);
-        claim != planned.end() && claim->second != std::optional(held->remote.hash)) {
-      TraceMirror("pull-skipped", object.path, held, "a newer listing replanned it");
-      continue;
-    }
-    MirrorStore::Entry entry = *held;
-    const LocalState local = store_.CheckLocal(object.path, entry);
-    if (local == LocalState::Differs) {
-      entry.conflict = true;
-      TraceMirror("pull-skipped", object.path, &entry, "changed here");
-      PutEntry(object.path, std::move(entry));
-      continue;
-    }
-    const Precondition expect = local == LocalState::Missing || !entry.base.has_value()
-                                    ? Precondition::NotThere()
-                                    : Precondition::Of(*entry.base);
-    const std::uint32_t mode = entry.remote.mode != 0 ? entry.remote.mode : 0644;
-    std::optional<std::int64_t> mtime_ns;
-    if (entry.remote.hash == fetched_hash && entry.remote.mtime_ns > 0 &&
-        entry.remote.mtime_ns < WallClockNowNs()) {
-      mtime_ns = entry.remote.mtime_ns;
-    }
-    if (object.delta_base.has_value()) {
-      constexpr std::size_t kMaxDeltaResultBytes = 16u * 1024 * 1024;
-      std::optional<std::string> applied;
-      if (expect.kind != Precondition::Kind::Absent) {
-        std::optional<std::string> base = util::ReadTextFile(store_.tree() / object.path);
-        if (base.has_value() && util::HashContent(*base) == *object.delta_base) {
-          applied = object.content.empty()
-                        ? std::move(base)
-                        : util::ZstdApplyDelta(*base, object.content, kMaxDeltaResultBytes);
-        }
-      }
-      if (!applied.has_value() || util::HashContent(*applied) != fetched_hash) {
-        NoteUnreadable(object.path, "the host's delta did not apply");
-        continue;
-      }
-      object.content = std::move(*applied);
-      object.delta_base.reset();
-      std::lock_guard lock(mutex_);
-      ++status_.pulled_as_delta;
-    }
-    std::uint64_t size = object.content.size();
-    if (!KeepReplaced(object.path, expect)) {
-      TraceMirror("pull-skipped", object.path, &entry, "no version of it could be kept");
-      continue;
-    }
-    FileOpResult result;
-    if (!object.staged_file.empty()) {
-      std::error_code ignored;
-      size = std::filesystem::file_size(object.staged_file, ignored);
-      result = CopyFileIntoTree(store_.tree(), object.path, object.staged_file, fetched_hash, expect,
-                                mode, mtime_ns, Durability::Deferred, store_.staging());
-    } else {
-      result = WriteTreeFile(store_.tree(), object.path, object.content, expect, mode, mtime_ns,
-                             Durability::Deferred, store_.staging());
-    }
-    tree_unsynced_ = tree_unsynced_ || result.ok();
-    TraceMirror("pull", object.path, &entry, PullOutcome(result, fetched_hash));
-    if (result.ok()) {
-      if (object.staged_file.empty()) {
-        objects_.Put(fetched_hash, object.content);
-      }
-      entry.base = fetched_hash;
-      entry.remote.hash = fetched_hash;
-      entry.remote.size = size;
-      store_.RecordLocal(object.path, entry);
-      store_.NotePulled(object.path, fetched_hash);
-      written.push_back(object.path);
-    } else if (result.status == FileOpResult::Status::Conflict) {
-      entry.conflict = true;
-    } else {
-      SetError(result.error);
-    }
-    PutEntry(object.path, std::move(entry));
-  }
-  if (!gone.empty()) {
-    ReconcileMissingPulls(gone);
-  }
-  if (!written.empty()) {
-    (void)store_.WritePulledHint();
-  }
-  ListPending();
-  if (!written.empty() && callbacks_.materialized) {
-    callbacks_.materialized(written);
-  }
-  Changed();
 }
 
 void MirrorSyncEngine::ReconcileMissingPulls(const std::vector<std::string>& paths) {

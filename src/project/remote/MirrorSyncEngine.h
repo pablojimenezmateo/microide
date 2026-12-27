@@ -32,6 +32,7 @@
 #include "project/remote/MirrorPush.h"
 #include "project/remote/MirrorConflictSettler.h"
 #include "project/remote/MirrorDeleter.h"
+#include "project/remote/MirrorPuller.h"
 #include "project/remote/MirrorPusher.h"
 #include "project/remote/MirrorReconcile.h"
 #include "project/remote/MirrorStore.h"
@@ -216,17 +217,9 @@ class MirrorSyncEngine {
   bool InBranchEvent() const;
   void Execute(Plan plan, std::function<void()> on_done);
   void SavePulled();
-  [[nodiscard]] bool StillWanted(const MirrorPullSchedule::Item& item) const;
-  void LaunchPulls(const MirrorPullSchedule::RunPtr& run);
-  void ReleasePulls(const MirrorPullSchedule::Claims& claims, MirrorPullSchedule::End end);
-  void ApplyFetched(std::optional<std::vector<RemoteWorkspace::FetchedObject>> objects,
-                    const std::string& error, std::uint64_t issued_epoch, const MirrorPullSchedule::Claims& planned = {});
   void BeginExternalWork();
   void EndExternalWork();
-  void PullNow(std::vector<MirrorPullSchedule::Item> items, Lane lane);
-  void StreamPriorityPull(std::string path, std::function<void()> done);
   std::filesystem::path IncomingDirectory() const { return store_.meta() / "incoming"; }
-  std::filesystem::path NextIncomingFile();
   void ReconcileMissingPulls(const std::vector<std::string>& paths);
   bool RefusesHostPath(std::string_view path) const;
   void DropRefusedHostPaths(std::vector<ManifestRow>& rows, std::vector<std::string>* deleted);
@@ -259,7 +252,6 @@ class MirrorSyncEngine {
   RemoteWorkspace& workspace_;
   MirrorStore& store_;
   MirrorObjects objects_;
-  std::vector<RemoteWorkspace::FetchedObject> FillFromStore(std::vector<MirrorPullSchedule::Item>& items);
   void SweepObjects();
   Options options_;
   Callbacks callbacks_;
@@ -277,7 +269,7 @@ class MirrorSyncEngine {
   FileVersionHistory history_;
   bool history_unsaved_ = false;
   bool state_save_queued_ = false;
-  MirrorPullSchedule pulls_;
+  MirrorPuller puller_;
   HostRemovals removed_on_host_;
   HostUnreadablePaths host_unreadable_;
   PathFailures trash_failures_{"cannot move ", " to the trash: "};
@@ -305,9 +297,6 @@ class MirrorSyncEngine {
     MirrorSyncEngine* engine;
   };
   std::shared_ptr<Alive> alive_;
-  static void PullsArrived(const std::shared_ptr<Alive>& alive, MirrorPullSchedule::RunPtr run,
-                           std::uint64_t epoch, MirrorPullSchedule::Claims claims,
-                           std::optional<std::vector<RemoteWorkspace::FetchedObject>> objects, std::string error);
 
   std::mutex idle_mutex_;
   std::condition_variable idle_cv_;
