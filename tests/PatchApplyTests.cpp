@@ -1462,6 +1462,36 @@ void TestSomeLinesOfAnAddedOrDeletedFileAreAppliedAlone() {
              staged.output + " patch=[" + stage.value_or("none") + "]");
 }
 
+void TestAPartlyStagedNewExecutableKeepsItsMode() {
+  EndingsRepo repo;
+  WriteFile(repo.path / "keep.txt", "keep\n");
+  CommitAll(repo.path, "base", "base");
+  const std::string text = "#!/bin/sh\necho one\necho two\n";
+  WriteFile(repo.file, text);
+  std::filesystem::permissions(repo.file,
+                               std::filesystem::perms::owner_exec | std::filesystem::perms::group_exec |
+                                   std::filesystem::perms::others_exec,
+                               std::filesystem::perm_options::add);
+  microide::compare::CompareBuildOptions added;
+  added.left_exists = false;
+  const CompareModel model = BuildCompareModel("", text, added);
+  const PatchApplyRequest request{
+      .operation = PatchOperationKind::StageSelectedLines,
+      .target{.repository_root = repo.path,
+              .relative_path = std::filesystem::path("f.txt"),
+              .hunk = std::nullopt,
+              .line_selection = microide::project::PatchLineSelectionFromModelRows(model, 0, 1),
+              .change_span = microide::project::ChangeSpanForRows(model, 0, 1),
+              .working_tree_source = model.right_source},
+  };
+  const auto result = ApplyPatchRequest(microide::platform::LocalProcessLauncher(), request, "unused");
+  Expect(result.category == PatchApplyResultCategory::Success, "two lines of the new script are staged: " + result.detail);
+  const std::string staged = GitRepository(repo.path, microide::platform::LocalProcessLauncher())
+                                 .Execute({"ls-files", "-s", "f.txt"})
+                                 .output;
+  Expect(staged.starts_with("100755 "), "and the index holds the file as the executable it is: " + staged);
+}
+
 void TestLinesStagedAtTheEndOfTheIndexKeepTheirNewline() {
   EndingsRepo repo;
   WriteFile(repo.path / "keep.txt", "keep\n");
@@ -1802,6 +1832,7 @@ void RegisterPatchApplyTests(std::vector<TestCase>& tests) {
   tests.push_back({"PatchApply/RandomEditsWithMixedLineEndingsStage", TestRandomEditsWithMixedLineEndingsStage});
   tests.push_back({"PatchApply/SomeLinesOfAnAddedOrDeletedFileAreAppliedAlone",
                    TestSomeLinesOfAnAddedOrDeletedFileAreAppliedAlone});
+  tests.push_back({"PatchApply/APartlyStagedNewExecutableKeepsItsMode", TestAPartlyStagedNewExecutableKeepsItsMode});
   tests.push_back({"PatchApply/LinesStagedAtTheEndOfTheIndexKeepTheirNewline",
                    TestLinesStagedAtTheEndOfTheIndexKeepTheirNewline});
   tests.push_back({"PatchApply/LineScopeExcludesExclusiveEndLine",

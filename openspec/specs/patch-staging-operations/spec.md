@@ -40,6 +40,10 @@ MicroIDE SHALL support staging and unstaging at file, hunk, and selected-line gr
 - **WHEN** the user stages, unstages or discards only some lines of a file that one side does not have
 - **THEN** MicroIDE SHALL apply those lines alone, and SHALL NOT create or delete the file unless every line is taken
 
+#### Scenario: A partly staged new executable
+- **WHEN** hunks or lines of a new executable file are staged
+- **THEN** the index entry SHALL have the executable mode the file has on disk
+
 ### Requirement: Discard Operations Require Preview And Confirmation
 Discard hunk and discard selected-line operations SHALL show the reverse patch or an equivalent exact preview before modifying the worktree. Confirmation SHALL be required for every discard operation.
 

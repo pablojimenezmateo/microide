@@ -289,11 +289,11 @@ std::optional<std::string> BuildUnifiedPatch(const compare::CompareModel& model,
   std::ostringstream stream;
   stream << "diff --git " << a_path << ' ' << b_path << '\n';
   if (model.left_absent && !model.right_absent) {
-    stream << "new file mode 100644\n";
+    stream << "new file mode " << options.added_file_mode << '\n';
     stream << "--- /dev/null\n";
     stream << "+++ " << b_path << '\n';
   } else if (!model.left_absent && model.right_absent) {
-    stream << "deleted file mode 100644\n";
+    stream << "deleted file mode " << options.deleted_file_mode << '\n';
     stream << "--- " << a_path << '\n';
     stream << "+++ /dev/null\n";
   } else {
