@@ -69,7 +69,7 @@ When code folding is active and one or more fold ranges are collapsed, every car
 
 ### Requirement: Soft Wrap Is A Project-Scoped Editor View Mode
 
-MicroIDE SHALL support soft wrap as a project-scoped editor presentation mode that wraps long logical lines to the visible viewport width without modifying file contents. When soft wrap is enabled, the wrapped-row layout produced by the editor viewport SHALL be the single source of truth for: (a) editor text painting, (b) gutter line-number painting, (c) Up/Down/PageUp/PageDown caret motion for the primary caret and every secondary caret, (d) mouse hit-testing, and (e) vertical scroll position. The wrapped-row layout SHALL be cached and SHALL only be recomputed when the document layout revision, the active tab size, or the viewport's visible-column width changes; it SHALL NOT be recomputed per frame or per keystroke.
+MicroIDE SHALL support soft wrap as a project-scoped editor presentation mode that wraps long logical lines to the visible viewport width without modifying file contents. When soft wrap is enabled, the wrapped-row layout produced by the editor viewport SHALL be the single source of truth for: (a) editor text painting, (b) gutter line-number painting, (c) Up/Down/PageUp/PageDown caret motion for the primary caret and every secondary caret, (d) mouse hit-testing, and (e) vertical scroll position. The wrapped-row layout SHALL be cached and SHALL only be recomputed when the document layout revision, the active tab size, the viewport's visible-column width, or the hints shown inside the lines change; it SHALL NOT be recomputed per frame or per keystroke.
 
 Wrap break selection SHALL prefer the most recent ASCII whitespace (space or tab) boundary that lies inside the current row's window; when no such boundary exists inside the window (a single token longer than the wrap width), the layout SHALL hard-break at the column boundary so the unbreakable token still wraps.
 
@@ -78,6 +78,8 @@ Wrapped rows SHALL be contiguous in visual columns, so the column at which one r
 The preferred column that vertical motion carries SHALL be measured in ON-SCREEN cells of the caret's visual row, including any hanging indent the row is rendered with, so motion between a line's first row and its indented continuation rows keeps the caret under the same screen column.
 
 A change to the wrap width, and a toggle of soft wrap itself, SHALL re-anchor the vertical scroll position on the logical line that was at the top of the view, and SHALL leave the scroll position within the document. Both renumber every visual row, so a scroll offset carried across one unchanged denotes a different place in the document, or none at all.
+
+Text shown inside a line that is not part of it (an inlay hint) SHALL take cells of the row it is in, so a line SHALL wrap around its hints. A hint SHALL be on the same row as the character it stands before; a hint after the last character of a line SHALL be on the line's last row. Columns SHALL keep naming the text alone: painting, the caret and mouse hit-testing SHALL each add or remove the cells of the hints on that row. A change of the hints SHALL wrap again only the lines whose hints changed, and SHALL leave the text at the top of the view where it is. An edited text SHALL show no hints and SHALL NOT keep room for them until hints for that text arrive.
 
 When soft wrap is enabled, horizontal scrolling SHALL be suppressed: the horizontal scroll offset SHALL clamp to zero and the editor SHALL NOT render a horizontal scrollbar.
 
@@ -131,8 +133,16 @@ Toggling soft wrap from any user-invoked path (View menu action, keybinding, com
 - **WHEN** soft wrap is enabled and the user clicks on a continuation row of a wrapped logical line
 - **THEN** the caret SHALL be placed at the logical column corresponding to that visual row's `visual_start` plus the clicked visual column offset, not at the start of the logical line
 
+#### Scenario: A line wraps around its hints
+- **WHEN** soft wrap is enabled, a line fits the visible width without its inlay hint and does not fit with it
+- **THEN** the line SHALL wrap, the hint SHALL be painted before its character, and a click on any character SHALL place the caret on that character
+
+#### Scenario: Hints that arrive above the view do not move it
+- **WHEN** soft wrap is enabled and hints arrive that make lines above the view take more rows
+- **THEN** the text at the top of the view SHALL stay at the top, and only the lines whose hints changed SHALL be wrapped again
+
 #### Scenario: Wrap layout is cached across frames
-- **WHEN** soft wrap is enabled, the document layout revision is unchanged, the tab size is unchanged, and the viewport visible-column width is unchanged between two consecutive frames
+- **WHEN** soft wrap is enabled, the document layout revision is unchanged, the tab size and the hints are unchanged, and the viewport visible-column width is unchanged between two consecutive frames
 - **THEN** the second frame SHALL reuse the cached wrapped-row layout without recomputing wrap segments
 
 #### Scenario: Wrap breaks at whitespace boundaries when one is available

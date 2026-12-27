@@ -60,6 +60,7 @@
 #include <tuple>
 #include <vector>
 
+#include "editor/InlayHintColumns.h"
 #include "editor/PluginDecorationStore.h"
 #include "editor/PluginSurfaceStore.h"
 #include "editor/TextLayout.h"
@@ -961,6 +962,7 @@ void WorkspaceShell::PrepareEditorPaneMetrics(FramePrepPass& pass) {
         continue;
       }
       const editor::FoldingModel* folds = fold_enabled ? GroupFoldingModelPtr(group) : nullptr;
+      editor::SyncRowInsets(*viewport, DrawnEditorDecorations(project_state, *viewport), editor_text_renderer_);
       const editor::EditorViewMetrics metrics = editor::EditorViewRenderer::SizeViewportWithStickyBand(
           editor_text_renderer_, *viewport, pane.rect, line_numbers,
           [&](const editor::TextViewport& view, std::size_t pane_rows) {

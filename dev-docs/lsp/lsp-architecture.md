@@ -39,7 +39,7 @@ Language servers themselves are contributed by Lua plugins (`plugins/*-lsp/`) vi
 | `WorkspaceLspClientDispatch.cpp` | Inbound routing (`DispatchMessage`), server-request replies (`HandleServerRequest`, `SendResponse*`), timeout sweep (`FailPendingRequests`). |
 | `WorkspaceLspClientLifecycle.cpp` | Blocking initialize handshake (`DoInitializeBlocking`), shutdown (`DoShutdown`/`BeginShutdown`/`WaitForShutdown`), readiness (`SetProgressReadiness`). |
 | `WorkspaceLspClientRequests.cpp` | Interactive request methods (hover/completion/signatureHelp/codeAction/formatting/rangeFormatting/definition/typeDefinition/implementation/declaration/references/prepareRename/rename/documentSymbol/workspaceSymbol/semanticTokens/inlayHint/documentHighlight/codeLens/executeCommand/callHierarchy). definition + the three sibling navigations share one templated `DispatchLocationRequest`. |
-| `editor/InlayHintColumns.{h,cpp}` | Pure per-row inlay-hint grid displacement (**under `src/editor/`, not `src/workspace/`**): `InlayRowDisplacement` (cells-before / next-anchor / hit-test inverse), `BuildInlayRowSpans` (line decorations → row-local spans), and `RealVisualColumnForDisplayColumn` (the mouse inverse). |
+| `editor/InlayHintColumns.{h,cpp}` | Pure per-row inlay-hint grid displacement (**under `src/editor/`, not `src/workspace/`**): `InlayRowDisplacement` (cells-before / next-anchor / hit-test inverse), `BuildShownRowInlaySpans` (a shown row's hints → row-local spans, wrapped or not), and `SyncRowInsets` (publishes the measured hints to the viewport, which wraps around them). |
 | `JsonRpcMessageFraming.{h,cpp}` | **Under `src/workspace/`** (shared with DAP, which speaks the same stdio JSON-RPC transport). `JsonRpcMessageFramer`: the `Content-Length` codec as a pure, unit-tested value type (partial-frame + oversized-skip state). Fuzzed by `JsonRpcMessageFramingFuzz`. |
 | `LspClientTrace.{h,cpp}` | `TraceLspLifecycle` (opt-in via `MICROIDE_TRACE_LSP_LIFECYCLE`) + transport tuning constants (`kLspRequestTimeout`, queue/message/read-buffer caps). |
 | `WorkspaceLspManager.{h,cpp}` | `LspManager`: one subprocess per canonical language id (aliases share one), non-blocking retiring-clients drain. |
@@ -174,8 +174,12 @@ Language servers themselves are contributed by Lua plugins (`plugins/*-lsp/`) vi
   both carets, and the end-of-line anchor) adds the phantom-cell shift, and the
   three editor click hit-tests invert it so clicks land on the intended glyph. The
   displacement is generation-guarded like semantic tokens and identity (≈zero
-  cost) on a row with no hints. **v1 limitation:** hints are suppressed on
-  soft-wrapped lines (cross-wrap-row displacement is out of scope).
+  cost) on a row with no hints. Under soft wrap a hint's cells belong to the wrap:
+  frame preparation hands the viewport a `RowInsets` table (`editor/RowInsets.h`:
+  line, visual column, cells) before it sizes the pane, the wrapped-row cache wraps
+  each line around its insets, and a new table re-wraps only the lines whose insets
+  differ. A table counts only for the content revision it was measured on, and an
+  edit drops it before it changes the text.
 - **Call hierarchy is a command, not a tree view.** `call-hierarchy
   [incoming|outgoing]` (default incoming — "who calls this?" is the question that
   gets asked) chains `textDocument/prepareCallHierarchy` →
@@ -314,6 +318,8 @@ why `WorkspaceShellTestAccess::RequestCodeLensesForActiveBuffer` exists.
   `ParseTextEdits`, and `ParseWorkspaceSymbols`.
 - `InlayHintColumnsTests` — the pure per-row displacement primitive (cells-before,
   next-anchor, and the hit-test inverse incl. phantom-region snapping).
+- `RowInsetsTests` — wrapping around hints: the rows of random lines, and random
+  edits and hint batches compared with a full re-wrap.
 - `RowDecorationBuilderTests` — a mid-line inlay hint splits + shifts the real runs
   and draws its glyph in the reserved phantom cells (grid-exact geometry).
 - `WorkspaceShellPluginTests` also covers the inlay end-to-end: a stub server's

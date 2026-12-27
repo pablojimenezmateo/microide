@@ -8183,6 +8183,119 @@ void TestHoverAndClicksFollowInlayHints() {
              std::to_string(viewport.cursor_column()));
 }
 
+std::string WordsOfFour(std::size_t count) {
+  std::string line;
+  for (std::size_t i = 0; i < count; ++i) {
+    line += "word ";
+  }
+  return line;
+}
+
+struct WrappedHints {
+  FlowFixture fixture{"wrapped_hint.c", WordsOfFour(60) + "\nint x;\n"};
+  editor::TextViewport& viewport = TestAccess::ActiveEditor(fixture.shell);
+
+  WrappedHints() {
+    viewport.SetSoftWrap(true);
+    fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the wrapped line");
+  }
+
+  void Publish(std::vector<std::pair<std::uint32_t, std::string>> hints) {
+    editor::PluginDecorationData data;
+    for (auto& [column, text] : hints) {
+      data.inline_texts.push_back(editor::InlineTextDecoration{.line = 0, .anchor_column = column, .text = std::move(text)});
+    }
+    data.code_lenses.push_back(editor::CodeLensDecoration{.line = 0, .text = "2 uses", .command = "refs.show"});
+    auto& decorations = TestAccess::CurrentProjectState(fixture.shell).EnsurePluginPresentation().decorations;
+    (void)decorations.ReplaceForOwnerFile("qa", fixture.file, std::move(data));
+    workspace::RenderInvalidation frame;
+    frame.frame = true;
+    fixture.ExpectFresh(frame, "the published hints");
+  }
+
+  std::size_t EndOfRow(std::size_t row) const { return viewport.WrappedVisualRowLayout(row).visual_end; }
+
+  std::size_t ColumnClickedAt(std::size_t row, float display_column) {
+    const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
+    const util::JsonValue& pane = ui["editors"][std::size_t{0}];
+    const float x = static_cast<float>(pane["textX"].AsDouble() + display_column * pane["charWidth"].AsDouble());
+    const float y = static_cast<float>(pane["rows"][row]["y"].AsDouble() + 0.5 * pane["lineHeight"].AsDouble());
+    (void)DispatchEvents(fixture.shell, {MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, x, y),
+                                         MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_UP, x, y)});
+    return viewport.cursor_column();
+  }
+
+  std::string HintsOfRow(std::size_t row) {
+    std::string text;
+    const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
+    for (const util::JsonValue& hint : ui["editors"][std::size_t{0}]["rows"][row]["hints"].AsArray()) {
+      text += std::to_string(hint["cells"].AsInt()) + "@" + std::to_string(hint["column"].AsInt()) + " ";
+    }
+    return text;
+  }
+};
+
+void TestHintsAreShownInWrappedLinesAndWrapThem() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  WrappedHints hints;
+  const std::size_t plain_end = hints.EndOfRow(0);
+  hints.Publish({{5, "name: "}});
+  Expect(hints.HintsOfRow(0) == "6@6 ", "the hint is on the first row: " + hints.HintsOfRow(0));
+  const std::size_t end = hints.EndOfRow(0);
+  Expect(end < plain_end && end + 6 <= hints.viewport.visible_columns(),
+         "whose text ends sooner by what the hint takes: " + std::to_string(end) + " after " + std::to_string(plain_end));
+  Expect(hints.ColumnClickedAt(0, 3.0f) == 3, "a click left of the hint is where it is");
+  Expect(hints.ColumnClickedAt(0, 7.0f) == 5, "a click on the hint is at its place in the text");
+  Expect(hints.ColumnClickedAt(0, 13.0f) == 7, "a click right of the hint is on the character drawn there");
+  PublishProblem(hints.fixture, 0, 10, 14);
+  Expect(ProblemAtColumn(hints.fixture, ShownRowOfLine(hints.fixture, 1), 13.0f + 6.0f),
+         "the problem is found where its last letter is drawn");
+
+  hints.Publish({{5, "name: "}, {static_cast<std::uint32_t>(end), "to: "}});
+  Expect(hints.EndOfRow(0) == end, "a hint where a row ends leaves that row as it is");
+  Expect(hints.HintsOfRow(0) == "6@6 " && hints.HintsOfRow(1) == "4@" + std::to_string(end + 1) + " ",
+         "and begins the next one: " + hints.HintsOfRow(0) + "/ " + hints.HintsOfRow(1));
+  Expect(hints.ColumnClickedAt(1, 7.0f) == end + 3, "where a click is on the character drawn there too");
+  const auto caret = TestAccess::ActiveTextInputArea(hints.fixture.shell);
+  const ShownRow row = ShownRowOfLine(hints.fixture, 1);
+  Expect(caret.has_value() && std::fabs(caret->x - (row.x_of_first_column + 7.0f * row.char_width)) < 1.0f,
+         "and a popup at the caret opens where the caret is drawn");
+}
+
+void TestTypingInAWrappedLineDropsItsHintsAndUndoBringsThemBack() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  WrappedHints hints;
+  const std::size_t plain_end = hints.EndOfRow(0);
+  hints.Publish({{5, "name: "}});
+  const std::size_t end = hints.EndOfRow(0);
+  hints.viewport.MoveCursorTo(1, 0);
+  hints.fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the caret below the hints");
+  hints.fixture.ExpectFresh(DispatchEvents(hints.fixture.shell, {TextInputEvent("y")}), "typing below the hints");
+  Expect(hints.HintsOfRow(0).empty() && hints.EndOfRow(0) == plain_end, "an edited file shows no hints and no room for them");
+  hints.fixture.ExpectFresh(DispatchEvents(hints.fixture.shell, {KeyDownEvent(SDLK_Z, SDL_KMOD_CTRL)}),
+                            "undo back to the saved text");
+  Expect(hints.HintsOfRow(0) == "6@6 " && hints.EndOfRow(0) == end, "and they are back with the text they were for");
+}
+
+void TestALensFollowsTheHintsOfTheLastWrappedRow() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  WrappedHints hints;
+  hints.Publish({});
+  const std::optional<SDL_FRect> alone = hints.fixture.ElementRect("button:lens/2 uses");
+  hints.Publish({{298, "name: "}});
+  const std::optional<SDL_FRect> beside_a_hint = hints.fixture.ElementRect("button:lens/2 uses");
+  const float char_width = ShownRowOfLine(hints.fixture, 1).char_width;
+  Expect(alone.has_value() && beside_a_hint.has_value() &&
+             std::fabs(beside_a_hint->x - alone->x - 6.0f * char_width) < 1.0f,
+         "the lens is drawn and pressed after the text, the hint in it included");
+}
+
 void TestTheTextInputAreaIsOnTheWrappedRowOfTheCaret() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -13798,6 +13911,11 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/HoverBelowAFoldReadsTheLineUnderThePointer", TestHoverBelowAFoldReadsTheLineUnderThePointer);
   AddTest(tests, "QaFlowRegression/HoverOnAWrappedLineReadsTheRowUnderThePointer", TestHoverOnAWrappedLineReadsTheRowUnderThePointer);
   AddTest(tests, "QaFlowRegression/HoverAndClicksFollowInlayHints", TestHoverAndClicksFollowInlayHints);
+  AddTest(tests, "QaFlowRegression/HintsAreShownInWrappedLinesAndWrapThem", TestHintsAreShownInWrappedLinesAndWrapThem);
+  AddTest(tests, "QaFlowRegression/TypingInAWrappedLineDropsItsHintsAndUndoBringsThemBack",
+          TestTypingInAWrappedLineDropsItsHintsAndUndoBringsThemBack);
+  AddTest(tests, "QaFlowRegression/ALensFollowsTheHintsOfTheLastWrappedRow",
+          TestALensFollowsTheHintsOfTheLastWrappedRow);
   AddTest(tests, "QaFlowRegression/TheTextInputAreaIsOnTheWrappedRowOfTheCaret",
           TestTheTextInputAreaIsOnTheWrappedRowOfTheCaret);
   AddTest(tests, "QaFlowRegression/ACodeLensBelowAFoldTakesItsClick", TestACodeLensBelowAFoldTakesItsClick);
