@@ -100,13 +100,14 @@ DiffTabCoordinator WorkspaceShell::MakeDiffTabCoordinator() {
                      const std::string& base_content,
                      const std::string& incoming_content,
                      const std::string& current_content,
+                     compare::MergeSidesPresent sides_present,
                      const std::string& incoming_label,
                      const std::string& result_label,
                      const std::string& current_label,
                      std::size_t selected_hunk,
                      bool persistable) {
                 return BuildMergeTabFromBuffers(output_path, base_content, incoming_content,
-                                                current_content, incoming_label, result_label,
+                                                current_content, sides_present, incoming_label, result_label,
                                                 current_label, selected_hunk, persistable);
               },
           .finalize_git_merge_tab =

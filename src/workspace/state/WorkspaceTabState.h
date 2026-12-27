@@ -260,6 +260,7 @@ struct MergeTabState {
   std::string current_label;
   std::string base_label;
   compare::MergeFileConflictMetadata file_conflict;
+  compare::MergeSidesPresent sides_present;
   std::size_t remaining_conflicted_files = 0;
   bool follows_index = false;
   std::optional<MergeIndexConflict> expected_index;

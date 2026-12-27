@@ -366,6 +366,52 @@ void TestMergeHeaderRepaintsWhenTheResultGoesStale() {
 
 }
 
+std::filesystem::path RepoWithAFileRemoteDeleted(const TemporaryDirectory& temp_dir) {
+  const auto repo_path = temp_dir.path() / "repo";
+  WriteFile(repo_path / "conflict.txt", "base\n");
+  WriteFile(repo_path / "keep.txt", "keep\n");
+  InitializeGitRepo(repo_path);
+  CommitAll(repo_path, "base", "base commit");
+  RequireGitCommandSuccess(repo_path, {"checkout", "-b", "theirs"}, "create theirs branch");
+  RequireGitCommandSuccess(repo_path, {"rm", "-q", "conflict.txt"}, "theirs deletes the file");
+  CommitAll(repo_path, "theirs", "theirs commit");
+  RequireGitCommandSuccess(repo_path, {"checkout", "main"}, "back to main");
+  WriteFile(repo_path / "conflict.txt", "ours change\n");
+  CommitAll(repo_path, "ours", "ours commit");
+  RunGitCommand(repo_path, {"merge", "theirs"});
+  return repo_path;
+}
+
+void TestAFileRemoteDeletedOpensAsAChoiceToKeepOrDelete() {
+  TemporaryDirectory temp_dir;
+  const auto repo_path = RepoWithAFileRemoteDeleted(temp_dir);
+  WorkspaceShell shell;
+  TestAccess::SetProjectRoot(shell, repo_path);
+  TestAccess::SetWindowSize(shell, 1280, 720);
+  Expect(TestAccess::OpenGitConflictMerge(shell, repo_path / "conflict.txt"), "the open is accepted");
+  TestAccess::FlushPendingFileReads(shell);
+  Expect(TestAccess::ActiveTabIsMerge(shell), "the merge tab opens");
+  if (!TestAccess::ActiveTabIsMerge(shell)) {
+    return;
+  }
+  const auto& conflict = TestAccess::ActiveMerge(shell).file_conflict;
+  Expect(conflict.kind == compare::MergeFileConflictKind::DeletedByThem && conflict.requires_existence_choice,
+         "a file Remote deleted is a choice between keeping and deleting it, whatever git state the shell has: " +
+             conflict.summary);
+}
+
+void TestAFileResolvedOutsideOpensNoMerge() {
+  TemporaryDirectory temp_dir;
+  const auto repo_path = RepoWithAFileRemoteDeleted(temp_dir);
+  RequireGitCommandSuccess(repo_path, {"add", "conflict.txt"}, "resolve the conflict outside");
+  WorkspaceShell shell;
+  TestAccess::SetProjectRoot(shell, repo_path);
+  TestAccess::SetWindowSize(shell, 1280, 720);
+  (void)TestAccess::OpenGitConflictMerge(shell, repo_path / "conflict.txt");
+  TestAccess::FlushPendingFileReads(shell);
+  Expect(!TestAccess::ActiveTabIsMerge(shell), "a file with no conflict stages left opens no merge");
+}
+
 void TestReviewCommitTabsCarryTheirOwnReviewFileIndex() {
   TemporaryDirectory temp_dir;
   const auto repo_path = temp_dir.path() / "repo";
@@ -2091,6 +2137,9 @@ void RegisterReviewSessionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ReviewSession/AReviewOpensItsTabsWithoutReadingThem", TestAReviewOpensItsTabsWithoutReadingThem);
   AddTest(tests, "ReviewSession/BranchOpensAndCleansCompareTabs",
           TestReviewBranchOpensAndCleansCompareTabs);
+  AddTest(tests, "ReviewSession/AFileRemoteDeletedOpensAsAChoiceToKeepOrDelete",
+          TestAFileRemoteDeletedOpensAsAChoiceToKeepOrDelete);
+  AddTest(tests, "ReviewSession/AFileResolvedOutsideOpensNoMerge", TestAFileResolvedOutsideOpensNoMerge);
   AddTest(tests, "ReviewSession/AFetchKeepsTheLauncherOfAProjectClosedUnderIt",
           TestAFetchKeepsTheLauncherOfAProjectClosedUnderIt);
   AddTest(tests, "ReviewSession/ACommitKeepsTheLauncherOfAProjectClosedUnderIt",

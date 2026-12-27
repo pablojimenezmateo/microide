@@ -2683,6 +2683,20 @@ void TestAConflictWithWindowsLineEndingsOpensUnresolved() {
          "the result holds one side of it, not both: " + std::to_string(merge.result_viewport.line_count()) + " lines");
 }
 
+void TestAnEmptySideOfAMergeIsAFileThatExists() {
+  FlowFixture fixture("notes.txt", "notes\n");
+  WriteFile(fixture.root / "base.txt", "one\n");
+  WriteFile(fixture.root / "incoming.txt", "");
+  WriteFile(fixture.root / "current.txt", "one changed\n");
+  WriteFile(fixture.root / "result.txt", "one changed\n");
+  Expect(TestAccess::OpenMergeEditor(fixture.shell, fixture.root / "base.txt", fixture.root / "incoming.txt",
+                                     fixture.root / "current.txt", fixture.root / "result.txt"),
+         "the merge editor opens");
+  const auto& conflict = TestAccess::ActiveMerge(fixture.shell).file_conflict;
+  Expect(!conflict.requires_existence_choice && conflict.kind != compare::MergeFileConflictKind::DeletedByThem,
+         "a side that is an empty file was not deleted: " + conflict.summary);
+}
+
 void TestAConflictGitTrimmedToItsDifferingLinesOpensUnresolved() {
   FlowFixture fixture("notes.txt", "notes\n");
   WriteFile(fixture.root / "base.txt", "1\n2\n3\n");
@@ -13709,6 +13723,7 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestDividersDraggedOverAStackedDiffDamageAllItsBackgroundPaints);
   AddTest(tests, "QaFlowRegression/DividersDraggedOverAStackedMergeDamageAllItsBackgroundPaints",
           TestDividersDraggedOverAStackedMergeDamageAllItsBackgroundPaints);
+  AddTest(tests, "QaFlowRegression/AnEmptySideOfAMergeIsAFileThatExists", TestAnEmptySideOfAMergeIsAFileThatExists);
   AddTest(tests, "QaFlowRegression/AConflictGitTrimmedToItsDifferingLinesOpensUnresolved",
           TestAConflictGitTrimmedToItsDifferingLinesOpensUnresolved);
   AddTest(tests, "QaFlowRegression/AConflictGitSplitInTwoBlocksOpensUnresolved",

@@ -365,7 +365,7 @@ std::optional<WorkspaceShell::TabEntry> WorkspaceShell::BuildMergeTabEntry(
 
   auto merge_tab = BuildMergeTabFromBuffers(
       normalized_output.empty() ? normalized_current : normalized_output, base_read.content,
-      incoming_read.content, current_read.content,
+      incoming_read.content, current_read.content, compare::MergeSidesPresent{},
       RelativePathLabel(context_.current_project_state.root, normalized_incoming),
       RelativePathLabel(context_.current_project_state.root, normalized_output.empty() ? normalized_current : normalized_output),
       RelativePathLabel(context_.current_project_state.root, normalized_current), 0, true);
@@ -383,6 +383,7 @@ std::optional<WorkspaceShell::TabEntry> WorkspaceShell::BuildMergeTabFromBuffers
     std::string base_content,
     std::string incoming_content,
     std::string current_content,
+    compare::MergeSidesPresent sides_present,
     std::string incoming_label,
     std::string result_label,
     std::string current_label,
@@ -409,14 +410,15 @@ std::optional<WorkspaceShell::TabEntry> WorkspaceShell::BuildMergeTabFromBuffers
   merge_tab.model = compare::BuildMergeModel(base_content, incoming_content, current_content);
   merge_tab.model.file_conflict = compare::ClassifyMergeFileConflict(
       compare::MergeConflictClassificationInput{
-          .base_exists = !base_content.empty(),
-          .incoming_exists = !incoming_content.empty(),
-          .current_exists = !current_content.empty(),
+          .base_exists = sides_present.base,
+          .incoming_exists = sides_present.incoming,
+          .current_exists = sides_present.current,
           .base_content = base_content,
           .incoming_content = incoming_content,
           .current_content = current_content,
       });
   merge_tab.file_conflict = merge_tab.model.file_conflict;
+  merge_tab.sides_present = sides_present;
   merge_tab.incoming_token_window.Reset(
       merge_tab.model.incoming_lines.size(),
       editor::SyntaxHighlighter::InitialState(normalized_output, merge_tab.model.incoming_lines));
@@ -532,9 +534,9 @@ void WorkspaceShell::FinalizeGitMergeTab(MergeTabState& merge_tab,
       util::SerializeLinesStreaming(merge_tab.model.current_lines, merge_tab.result_line_ending);
   const compare::MergeConflictClassificationInput classification{
       .repository_entry = entry.has_value() ? &*entry : nullptr,
-      .base_exists = !merge_tab.model.base_lines.empty(),
-      .incoming_exists = !merge_tab.model.incoming_lines.empty(),
-      .current_exists = !merge_tab.model.current_lines.empty(),
+      .base_exists = merge_tab.sides_present.base,
+      .incoming_exists = merge_tab.sides_present.incoming,
+      .current_exists = merge_tab.sides_present.current,
       .base_content = base_content,
       .incoming_content = incoming_content,
       .current_content = current_content,

@@ -739,11 +739,17 @@ bool DiffTabCoordinator::OpenGitConflictMerge(const std::filesystem::path& path,
       (base_content.has_value() && base_content->truncated)) {
     return false;
   }
+  const compare::MergeSidesPresent sides_present{.base = base_content.has_value() && base_content->exists,
+                                                 .incoming = incoming_content->exists,
+                                                 .current = current_content->exists};
+  if (!sides_present.base && !sides_present.incoming && !sides_present.current) {
+    return false;
+  }
 
   auto merge_tab = operations_.build_merge_tab_from_buffers(
-      normalized_path, base_content.has_value() && base_content->exists ? base_content->content : "",
-      incoming_content->exists ? incoming_content->content : "",
-      current_content->exists ? current_content->content : "", "Remote", "Result", "Local", 0,
+      normalized_path, sides_present.base ? base_content->content : "",
+      sides_present.incoming ? incoming_content->content : "",
+      sides_present.current ? current_content->content : "", sides_present, "Remote", "Result", "Local", 0,
       false);
   if (!merge_tab.has_value() || !merge_tab->merge.has_value()) {
     return false;
