@@ -544,6 +544,18 @@ mobile::Host SavedHost(const Fixture& fixture, const std::string& id) {
   return host != nullptr ? *host : mobile::Host{};
 }
 
+void TestAForcedCommandReachesTheHostsShellAsItIsWritten() {
+  Fixture fixture;
+  const std::string id = fixture.AddHost(false);
+  Expect(fixture.Pin(id, "target", fixture.target().pin())["ok"].AsBool(), "the host's key is pinned");
+  const JsonValue keys = Call(mi_keys_list(fixture.keys().c_str()));
+  const std::string command = R"(printf '%s' 'a\b "c" d')";
+  fixture.target().Authorize("restrict,command=" + mobile::QuotedOption(command) + " " +
+                             keys["terminal"]["public_key"].AsString() + "\n");
+  const std::string ran = OutputOf(SavedHost(fixture, id), fixture.UnwrappedKey("terminal"), "ignored");
+  Expect(ran == R"(a\b "c" d)", "sshd hands the shell the command with its backslash and its quotes as written: " + ran);
+}
+
 project::remote::RemoteStreamLink::Config LinkTo(const Fixture& fixture, const std::string& id,
                                                  const mobile::SecretBytes& key) {
   return project::remote::RemoteStreamLink::Config{
@@ -1307,6 +1319,8 @@ void RegisterMobileSshTests(std::vector<TestCase>& tests) {
           TestWhatAServerSaysWhileItsStartIsConfirmedIsNotLost);
   AddTest(tests, "MobileSsh/WhatATargetSaysWhileTheForwardIsConfirmedIsNotLost",
           TestWhatATargetSaysWhileTheForwardIsConfirmedIsNotLost);
+  AddTest(tests, "MobileSsh/AForcedCommandReachesTheHostsShellAsItIsWritten",
+          TestAForcedCommandReachesTheHostsShellAsItIsWritten);
   AddTest(tests, "MobileSsh/TheSavedKeyIsOnlyEverTheWrappedOne", TestTheSavedKeyIsOnlyEverTheWrappedOne);
   AddTest(tests, "MobileSsh/TheLinkReattachesItsTerminalsAfterTheConnectionDrops",
           TestTheLinkReattachesItsTerminalsAfterTheConnectionDrops);
