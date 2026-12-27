@@ -6,6 +6,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -31,25 +32,34 @@ struct DebugBreakpointRowView {
   bool failed = false;
 };
 
+struct ExceptionFilterChoice {
+  std::vector<std::string> enabled;
+  std::map<std::string, std::string> conditions;
+  bool seeded = false;
+
+  bool IsUnset() const { return enabled.empty() && conditions.empty() && !seeded; }
+  bool operator==(const ExceptionFilterChoice&) const = default;
+};
+
 class DebugBreakpointsModel {
  public:
-  const std::vector<std::string>& EnabledFilterIds() const { return enabled_filter_ids_; }
-  bool Seeded() const { return seeded_; }
-  void SetEnabledFilterIds(std::vector<std::string> ids, bool seeded);
+  using FilterChoices = std::map<std::string, ExceptionFilterChoice, std::less<>>;
+  const FilterChoices& FilterChoicesByAdapter() const { return choices_; }
+  void SetFilterChoices(FilterChoices choices) { choices_ = std::move(choices); }
+  const ExceptionFilterChoice& ChoiceOf(std::string_view adapter) const;
 
-  bool SetAdvertisedFilters(const std::vector<dap_protocol::DapExceptionFilter>& filters);
+  bool SetAdvertisedFilters(std::string_view adapter, const std::vector<dap_protocol::DapExceptionFilter>& filters);
   const std::vector<dap_protocol::DapExceptionFilter>& AdvertisedFilters() const {
     return advertised_;
   }
+  const std::string& ShownAdapter() const { return shown_adapter_; }
 
   bool ToggleFilter(const std::string& filter_id);
   bool IsEnabled(const std::string& filter_id) const;
-  std::vector<std::string> EnabledAdvertisedIds() const;
 
-  const std::map<std::string, std::string>& FilterConditions() const { return filter_conditions_; }
-  void SetFilterConditions(std::map<std::string, std::string> conditions);
+  const std::map<std::string, std::string>& FilterConditions() const { return ChoiceOf(shown_adapter_).conditions; }
   bool SetFilterCondition(const std::string& filter_id, std::optional<std::string> condition);
-  std::vector<std::pair<std::string, std::string>> EnabledFilterOptions() const;
+  std::vector<std::pair<std::string, std::string>> EnabledFilterOptions(std::string_view adapter) const;
 
   void Rebuild(const editor::BreakpointStore& breakpoints,
                const editor::FunctionBreakpointStore& function_breakpoints);
@@ -60,9 +70,10 @@ class DebugBreakpointsModel {
   std::size_t RowCount() const { return rows_.size(); }
 
  private:
-  std::vector<std::string> enabled_filter_ids_;
-  std::map<std::string, std::string> filter_conditions_;
-  bool seeded_ = false;
+  bool Advertises(const std::string& filter_id) const;
+
+  FilterChoices choices_;
+  std::string shown_adapter_;
   std::vector<dap_protocol::DapExceptionFilter> advertised_;
   std::vector<DebugBreakpointRowView> rows_;
   mutable std::vector<editor::BreakpointStore::FileBreakpointsView> file_views_scratch_;

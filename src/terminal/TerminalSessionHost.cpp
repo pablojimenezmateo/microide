@@ -142,9 +142,23 @@ void TakeBackHostRows(std::deque<TerminalLine>& lines, TerminalHostHistory& hist
   }
 }
 
+std::deque<TerminalLine> TakeClientWrittenRows(std::deque<TerminalLine>& primary, const TerminalHostHistory& history,
+                                               std::uint64_t trim_total) {
+  std::deque<TerminalLine> written;
+  for (const TerminalHostHistory::Gap& gap : history.gaps) {
+    if (gap.count == 0 && gap.row >= trim_total && gap.row - trim_total < primary.size()) {
+      written.push_back(std::move(primary[static_cast<std::size_t>(gap.row - trim_total)]));
+    }
+  }
+  return written;
+}
+
 void ForgetHostRows(std::deque<TerminalLine>& lines, std::uint64_t& trim_total, TerminalHostMode& host,
                     std::uint64_t first_line) {
-  lines.clear();
+  std::deque<TerminalLine> none;
+  std::deque<TerminalLine>& primary =
+      !host.alternate ? lines : host.primary_stash.has_value() ? *host.primary_stash : none;
+  lines = TakeClientWrittenRows(primary, host.history, trim_total);
   host.screen_lines = 0;
   host.primary_stash.reset();
   host.primary_stash_screen_lines = 0;
@@ -154,6 +168,9 @@ void ForgetHostRows(std::deque<TerminalLine>& lines, std::uint64_t& trim_total, 
   host.history.first_line = first_line;
   host.history.exhausted = false;
   trim_total = std::max(trim_total, TerminalHostHistory::kRowBase);
+  for (std::size_t row = 0; row < lines.size(); ++row) {
+    host.history.AddGap(trim_total + row, 0);
+  }
 }
 
 void SwitchHostScreen(std::deque<TerminalLine>& lines, TerminalHostMode& host) {

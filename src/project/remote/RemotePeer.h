@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -70,7 +71,17 @@ class RemotePeer {
   bool Flush(std::chrono::milliseconds stall, std::chrono::milliseconds limit) {
     return transport_.Flush(stall, limit);
   }
-  bool FlushForTeardown() { return Flush(teardown_.stall, teardown_.total); }
+  bool FlushForTeardown(std::optional<std::chrono::steady_clock::time_point> give_up_at = std::nullopt) {
+    return Flush(teardown_.stall, TeardownLimitBefore(give_up_at, std::chrono::steady_clock::now()));
+  }
+  std::chrono::milliseconds TeardownLimitBefore(std::optional<std::chrono::steady_clock::time_point> give_up_at,
+                                                std::chrono::steady_clock::time_point now) const {
+    if (!give_up_at.has_value()) {
+      return teardown_.total;
+    }
+    const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(*give_up_at - now);
+    return std::clamp(left, std::chrono::milliseconds(0), teardown_.total);
+  }
   void FailAfterFlush(std::string_view reason) {
     (void)FlushForTeardown();
     Fail(reason);

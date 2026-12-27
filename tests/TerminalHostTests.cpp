@@ -1067,6 +1067,72 @@ void TestALinkLostAgainBeforeAnyFrameIsOneOutage() {
   Expect(ShowsTheOutageOnce(mirror.client), "one line for the whole time, with what was typed in it:\n" + TextOf(mirror.client));
 }
 
+constexpr std::string_view kClosedOutage = ": the connection closed]";
+
+void LoseTheLinkAndReturn(Mirror& mirror, std::string_view reason) {
+  TerminalSessionTestAccess::SetDetachGrace(mirror.client, std::chrono::milliseconds(0));
+  mirror.client.HostEnded(terminal::HostEnd::LinkLost, reason, std::chrono::steady_clock::now());
+  ReattachFrom(mirror, mirror.client.host_resume_point());
+}
+
+std::optional<std::size_t> RowEndingWith(const std::vector<TerminalLine>& lines, std::string_view end) {
+  for (std::size_t row = 0; row < lines.size(); ++row) {
+    if (LineText(lines[row]).ends_with(end)) {
+      return row;
+    }
+  }
+  return std::nullopt;
+}
+
+void TestAWholeScreenSentLaterKeepsWhatTheClientWrote() {
+  Mirror mirror(4, 100);
+  WriteNumberedLines(mirror, 12);
+  Expect(mirror.Sync(), "sync");
+  LoseTheLinkAndReturn(mirror, "it stopped answering");
+  Expect(mirror.Sync(), "the first outage ends");
+  mirror.Write("between\r\n");
+  Expect(mirror.Sync(), "the host goes on");
+  LoseTheLinkAndReturn(mirror, "the connection closed");
+  Expect(mirror.Sync(), "the second outage ends");
+  mirror.Write("after\r\n");
+  Expect(mirror.Sync(), "the host goes on again");
+
+  mirror.builder.Reset();
+  Expect(mirror.Sync() && mirror.frame.has(TerminalHostFrame::kReset), "the host sends its whole screen again");
+  const std::vector<TerminalLine> lines = mirror.client.SnapshotLines();
+  const std::optional<std::size_t> first = RowEndingWith(lines, ": it stopped answering]");
+  const std::optional<std::size_t> second = RowEndingWith(lines, kClosedOutage);
+  Expect(first.has_value() && second.has_value() && *first + 1 == *second,
+         "both outages are still told, in their order:\n" + TextOf(mirror.client));
+  Expect(second.has_value() && lines.size() == *second + 1 + mirror.host.SnapshotLines().size() - mirror.frame.previous_top,
+         "directly above the rows the host sent:\n" + TextOf(mirror.client));
+  Expect(LineText(lines[lines.size() - 2]) == "after", "over the host's screen");
+
+  mirror.Write("later\r\n");
+  Expect(mirror.Sync(), "the next frame fits the rows that were kept");
+  Expect(TextOf(mirror.client).find("after\nlater\n") != std::string::npos &&
+             RowEndingWith(mirror.client.SnapshotLines(), kClosedOutage) == second,
+         "and leaves them where they are:\n" + TextOf(mirror.client));
+}
+
+void TestAWholeScreenSentToAFullScreenProgramKeepsWhatTheClientWrote() {
+  Mirror mirror(4, 100);
+  WriteNumberedLines(mirror, 12);
+  Expect(mirror.Sync(), "sync");
+  LoseTheLinkAndReturn(mirror, "the connection closed");
+  Expect(mirror.Sync(), "the outage ends");
+  mirror.Write("\x1b[?1049hfull screen");
+  Expect(mirror.Sync(), "a full-screen program starts");
+  mirror.builder.Reset();
+  Expect(mirror.Sync() && mirror.frame.has(TerminalHostFrame::kReset), "the host sends its whole screen again");
+  mirror.Write("\x1b[?1049l");
+  Expect(mirror.Sync(), "the program ends");
+  const std::vector<TerminalLine> lines = mirror.client.SnapshotLines();
+  const std::optional<std::size_t> outage = RowEndingWith(lines, kClosedOutage);
+  Expect(outage.has_value() && lines.size() > 4 && *outage < lines.size() - 4,
+         "the outage is still told above the screen the program left:\n" + TextOf(mirror.client));
+}
+
 class HostThatAnswersBeforeItReturns final : public platform::ProcessLauncher, public terminal::HostTerminalSource {
  public:
   std::vector<std::string> ResolveArgv(std::vector<std::string> argv) const override { return argv; }
@@ -1169,6 +1235,10 @@ void RegisterTerminalHostTests(std::vector<TestCase>& tests) {
           TestAScreenThatGrowsLaterLeavesTheOutageLineAboveIt);
   AddTest(tests, "TerminalHost/AnOutageLineOutlivesAFrameThatDoesNotFit", TestAnOutageLineOutlivesAFrameThatDoesNotFit);
   AddTest(tests, "TerminalHost/ALinkLostAgainBeforeAnyFrameIsOneOutage", TestALinkLostAgainBeforeAnyFrameIsOneOutage);
+  AddTest(tests, "TerminalHost/AWholeScreenSentLaterKeepsWhatTheClientWrote",
+          TestAWholeScreenSentLaterKeepsWhatTheClientWrote);
+  AddTest(tests, "TerminalHost/AWholeScreenSentToAFullScreenProgramKeepsWhatTheClientWrote",
+          TestAWholeScreenSentToAFullScreenProgramKeepsWhatTheClientWrote);
   AddTest(tests, "TerminalHost/ATerminalTheHostRefusedAtOnceIsNotRunning",
           TestATerminalTheHostRefusedAtOnceIsNotRunning);
   AddTest(tests, "TerminalHost/ModeChangeDuringABurstLeavesTheConfirmedScreenExact",

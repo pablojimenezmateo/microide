@@ -7,7 +7,7 @@ src/workspace/actions/WorkspaceActionServicesContextFactory.cpp	WorkspaceShell::
 src/workspace/registries/WorkspaceMenuRegistry.cpp	WorkspaceMenuSpecs	321
 src/compare/CompareModel.cpp	BuildCompareModelProfiledInto	302
 src/workspace/coordinators/WorkspaceKeyInputCoordinator.cpp	WorkspaceShell::MakeKeyInputCoordinator	299
-src/editor/TextViewportMultiCaret.cpp	TextViewport::ApplyMultiCaretEdit	296
+src/editor/TextViewportMultiCaret.cpp	TextViewport::ApplyMultiCaretEdit	292
 src/workspace/render/WorkspaceShellRenderMerge.cpp	WorkspaceShell::RenderMergeSurface	285
 src/workspace/shell/WorkspaceShellTerminalTabs.cpp	WorkspaceShell::MakeRemoteHostService	282
 src/workspace/render/WorkspaceShellRenderCompare.cpp	WorkspaceShell::PaintCompareRightSide	231
@@ -50,5 +50,4 @@ src/workspace/coordinators/WorkspaceKeyInputCoordinator.cpp	KeyInputCoordinator:
 src/plugin/PluginHostCallbacks.cpp	PluginHost::Impl::BuildRoutedCallbacks	157
 src/workspace/shell/WorkspaceShellPrompts.cpp	WorkspaceShell::ConfirmPromptSurface	156
 src/workspace/coordinators/WorkspaceKeyInputCoordinatorSurfaces.cpp	KeyInputCoordinator::HandleOverlayKeyDown	156
-src/compare/ComparePresentationModel.cpp	BuildComparePresentationModelInto	153
 src/terminal/TerminalHostWire.cpp	DecodeTerminalHostFrame	153

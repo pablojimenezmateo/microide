@@ -193,7 +193,7 @@ class RemoteHostService {
   bool ShowSignInTerminal(std::string_view host);
   bool AwaitsSignIn(std::string_view host = {}) const;
   void Disconnect(std::string_view host = {}, std::string_view reason = {});
-  void PersistMirrors();
+  void SettleForQuit();
   bool StopServer(std::string_view host, bool restart);
   std::optional<ServerStopRequest> ServerStop(std::string_view host, bool restart) const;
   std::optional<ServerEnds> LiveServerEnds(std::string_view host) const;

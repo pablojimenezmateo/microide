@@ -74,6 +74,8 @@ class BranchReviewStateService {
                     const BranchReviewHunkIdentity& from_hunk, const BranchReviewLineSpan& from_lines,
                     const BranchReviewHunkIdentity& to_hunk, const BranchReviewLineSpan& to_lines);
 
+  void PlaceNotesOfGoneChanges(const BranchReviewStateQueryInput& input);
+
   void ClearTarget(const BranchReviewTargetIdentity& target);
   void PruneForRepository(const std::filesystem::path& repository_root,
                           const BranchReviewTargetIdentity* active_target);

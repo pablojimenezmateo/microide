@@ -149,6 +149,14 @@ Quitting microide and closing a remote project's tab SHALL leave every running h
 - **WHEN** `terminal.restore_sessions` is off and the user quits, or closes the project, with a host terminal open
 - **THEN** the host terminal is closed, as closing its tab would
 
+#### Scenario: A close is still queued when the client ends
+- **WHEN** a terminal tab was closed and the user disconnects, closes the project or quits before the link has carried its `term/close`
+- **THEN** the client sends what it had queued before it drops the link, and gives up once the link carried nothing for 500 ms or after 5 s in all; a quit gives up no later than its own 2 s budget, the one the mirror saves share, so a quit never waits longer for a slow link than for a slow disk
+
+#### Scenario: The close never arrived
+- **WHEN** the link carried nothing until the client gave up
+- **THEN** the terminal stays on the host with no client, and the next connect of its project reopens it in a tab and says so in the connect's row ("1 terminal left running with no tab, reopened")
+
 ### Requirement: Reopening reattaches each terminal to its host shell
 The project session SHALL record, for each host pane, the server epoch and the host terminal handle, in addition to the layout, directory and command it records today. On reopen, each such pane SHALL be pending, showing the connection's pending line, until its connection is `Ready` and the one `server/status` reply of that connect (below) has listed the server's terminals; its fate SHALL then be decided once, from that listing:
 - the server's epoch equals the recorded one and the handle is listed: the pane SHALL cold-attach to it, showing the live screen plus `remote.scrollback_prefetch_lines` of history with a dim `reattached` rule beneath it, and older history fetched on scroll;
@@ -250,6 +258,10 @@ A host terminal whose link drops SHALL be detached only once the link has been d
 #### Scenario: The screen takes rows back from the scrollback
 - **WHEN** a later frame's screen starts above the previous one, as after the view grows taller
 - **THEN** a line the client wrote itself (the outage's line, the reattach mark) stays, directly above the screen, and only the host's rows move into the screen
+
+#### Scenario: The host sends its whole screen again later
+- **WHEN** a frame that replaces every row of the view arrives after the client wrote lines of its own into the scrollback (an earlier outage's line, the reattach mark), on the primary screen or while a full-screen program runs
+- **THEN** those lines stay, in their order, directly above the rows the host sent, and a rule standing for host lines not received is dropped with the rows it stood for
 
 #### Scenario: The terminal is gone on return
 - **WHEN** a detached terminal's server restarted while the link was down

@@ -102,7 +102,11 @@ MicroIDE SHALL allow optional local notes attached to reviewed files or hunks. N
 
 #### Scenario: A note whose hunk is gone is detached, not hidden
 - **WHEN** no hunk of the file's diff matches a hunk note by position, by content, or by the lines of the base it covers
-- **THEN** the note SHALL show at the top of the file's diff with its line, SHALL remain editable and deletable there, and SHALL be counted and exported with the review's other notes
+- **THEN** the note SHALL show reading "Comment (change gone)" under the line of the diff where its change was (the base line its change started at, followed through the current diff; at the top of the diff when the change was above the first base line or the file is binary), with the new-side line there as its line; it SHALL remain editable and deletable there, and SHALL be counted and exported with the review's other notes
+
+#### Scenario: A comment whose change is gone is sent with the line where the change was
+- **WHEN** a comment is written on an added line, the addition is deleted, three lines are added above it, and the review is run again
+- **THEN** the comment SHALL be drawn under the line its addition followed, three lines further down than before, Copy Review Comments SHALL name that line (`path:15: text`), and unchanged lines that would be hidden around it SHALL be shown
 
 ### Requirement: Marking A File Reviewed Marks Its Hunks In One Pass
 Marking or unmarking a whole file SHALL record or remove every hunk of the file's diff and the file's own mark in a single pass over the review state (no per-hunk re-resolve of the file), and each hunk SHALL keep an entry of its own so a later edit shows as changed on the hunk it touched.

@@ -255,6 +255,8 @@ void RefreshBranchReviewMarks(CompareTabState& compare_tab, compare::BranchRevie
   if (CompareTabTakesReviewMarks(compare_tab) && !ReviewMarkersAreCurrent(compare_tab, review_service)) {
     review_service.ReconcileFileMark(compare_tab.branch_target, compare_tab.path, compare_tab.model);
     WriteBackMovedLineNotes(compare_tab, review_service);
+    review_service.PlaceNotesOfGoneChanges(
+        {.target = compare_tab.branch_target, .path = compare_tab.path, .model = &compare_tab.model});
   }
   ApplyBranchReviewPresentationMarkers(compare_tab, review_service);
 }
@@ -330,10 +332,11 @@ void ApplyBranchReviewPresentationMarkers(
              line_note.text);
   }
   for (const compare::BranchReviewNote& detached : compare_tab.review_detached_notes) {
-    mix_note(~std::uint64_t{1} - static_cast<std::uint64_t>(detached.hunk_identity.has_value()
-                                                                ? detached.hunk_identity->new_start
-                                                                : 0),
-             detached.text);
+    const std::uint64_t base_line =
+        detached.hunk_identity.has_value() ? static_cast<std::uint64_t>(detached.hunk_identity->old_start) : 0;
+    const std::uint64_t new_line =
+        detached.hunk_identity.has_value() ? static_cast<std::uint64_t>(detached.hunk_identity->new_start) : 0;
+    mix_note(~std::uint64_t{1} - ((base_line << 32) ^ new_line), detached.text);
   }
   if (std::exchange(compare_tab.review_notes_fingerprint, fingerprint) != fingerprint) {
     RebuildPresentationForNotes(compare_tab);

@@ -454,6 +454,37 @@ void BranchReviewStateService::MoveLineNote(const BranchReviewTargetIdentity& ta
   }
 }
 
+void BranchReviewStateService::PlaceNotesOfGoneChanges(const BranchReviewStateQueryInput& input) {
+  BranchReviewTargetState* target_state = FindMutableTarget(input.target);
+  if (target_state == nullptr || input.model == nullptr) {
+    return;
+  }
+  const std::filesystem::path normalized = NormalizeReviewPath(input.target.repository_root, input.path);
+  std::optional<ModelHunkIndex> index;
+  bool moved = false;
+  for (BranchReviewNote& note : target_state->notes) {
+    if (note.scope == BranchReviewNoteScope::File || !note.hunk_identity.has_value() ||
+        !PathsEqual(note.path, normalized)) {
+      continue;
+    }
+    if (!index.has_value()) {
+      index = BuildModelHunkIndex(*input.model);
+    }
+    if (PlaceNote(*index, *note.hunk_identity).has_value()) {
+      continue;
+    }
+    BranchReviewHunkIdentity gone =
+        GoneChangeAt(*note.hunk_identity, PlaceOfGoneChange(*input.model, *note.hunk_identity).new_line);
+    if (!(gone == *note.hunk_identity)) {
+      note.hunk_identity = std::move(gone);
+      moved = true;
+    }
+  }
+  if (moved) {
+    ++revision_;
+  }
+}
+
 void BranchReviewStateService::PutNote(const BranchReviewTargetIdentity& target, const BranchReviewNoteKey& key,
                                        std::string_view text) {
   BranchReviewTargetState* target_state = FindOrCreateTarget(target);
@@ -920,7 +951,11 @@ std::string BranchReviewStateService::NotesAsReferences(const BranchReviewTarget
       text.push_back('\n');
     }
     text += note->path.generic_string();
-    if (note->scope == BranchReviewNoteScope::Line && note->hunk_identity.has_value() && note->lines.has_value()) {
+    if (note->scope != BranchReviewNoteScope::File && note->hunk_identity.has_value() &&
+        note->hunk_identity->ChangeIsGone()) {
+      text += ":" + std::to_string(note->hunk_identity->new_start);
+    } else if (note->scope == BranchReviewNoteScope::Line && note->hunk_identity.has_value() &&
+               note->lines.has_value()) {
       const int first = BranchReviewNoteFirstLine(*note);
       if (note->lines->side == BranchReviewLineSide::New) {
         text += ":" + BranchReviewLineRangeText(first, note->lines->line_count);

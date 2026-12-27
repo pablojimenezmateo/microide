@@ -17,6 +17,7 @@ struct RemoteHostServiceTestAccess {
     hosts.session_defaults_.teardown = {.flush = {.stall = std::chrono::minutes(10), .total = std::chrono::minutes(10)},
                                         .command_grace = std::chrono::minutes(10),
                                         .command_kill = std::chrono::minutes(10)};
+    hosts.quit_budget_ = std::chrono::minutes(10);
   }
 };
 

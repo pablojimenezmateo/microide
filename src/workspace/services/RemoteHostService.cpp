@@ -1608,11 +1608,12 @@ void RemoteHostService::Disconnect(std::string_view host, std::string_view reaso
   }
 }
 
-void RemoteHostService::PersistMirrors() {
+void RemoteHostService::SettleForQuit() {
   const auto deadline = std::chrono::steady_clock::now() + quit_budget_;
   std::vector<std::future<void>> saves;
   for (auto& [tree, project] : projects_) {
     (void)tree;
+    project.project->session().EndBy(deadline);
     saves.push_back(project.project->engine().PersistNow());
   }
   for (const std::future<void>& save : saves) {

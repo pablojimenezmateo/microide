@@ -175,15 +175,16 @@ bool DebugService::ShiftBreakpointsForViewportEdit(const editor::TextViewport& v
   }
   const std::uint64_t followed = it->second;
   it->second = revision;
-  const editor::AppliedEdit* edit = first ? nullptr : viewport.AppliedEditFromRevision(followed);
-  if (edit == nullptr) {
-    edit = viewport.LatestAppliedEdit();
-  }
-  if (edit != nullptr) {
-    return ShiftBreakpointsForAppliedEdit(path, *edit);
+  const std::span<const editor::AppliedLineMove> moves = viewport.LatestAppliedLineMoves();
+  if (moves.empty()) {
+    const editor::AppliedEdit* edit = first ? nullptr : viewport.AppliedEditFromRevision(followed);
+    if (edit == nullptr) {
+      edit = viewport.LatestAppliedEdit();
+    }
+    return edit != nullptr && ShiftBreakpointsForAppliedEdit(path, *edit);
   }
   bool moved = false;
-  for (const editor::AppliedLineMove& move : viewport.LatestAppliedLineMoves()) {
+  for (const editor::AppliedLineMove& move : moves) {
     moved = CurrentProjectState().breakpoint_store.ShiftForLineMove(path, move) || moved;
   }
   if (moved) {

@@ -191,13 +191,47 @@ void TestDebugSessionRunsWithoutConfigurationDoneSupport() {
   manager.ShutdownAll();
 }
 
-void TestAnAdapterWithoutFiltersLeavesTheDefaultsToTheNextOne() {
+void TestAnAdapterWithoutFiltersTakesNoDefaults() {
   microide::workspace::DebugBreakpointsModel model;
-  Expect(!model.SetAdvertisedFilters({}), "an adapter without exception filters enables none");
-  Expect(!model.Seeded(), "no defaults have been taken yet");
-  Expect(model.SetAdvertisedFilters({{.filter = "uncaught", .label = "Uncaught", .default_enabled = true}}),
-         "the first adapter that has filters gives their defaults");
+  Expect(!model.SetAdvertisedFilters("bare", {}), "an adapter without exception filters enables none");
+  Expect(!model.ChoiceOf("bare").seeded, "and has taken no defaults: a later version of it with filters gets them");
+  Expect(model.SetAdvertisedFilters("bare", {{.filter = "uncaught", .label = "Uncaught", .default_enabled = true}}),
+         "once it has filters their defaults are taken");
   Expect(model.IsEnabled("uncaught"), "a filter that is on by default is on");
+}
+
+void TestEachAdapterKeepsItsOwnExceptionFilters() {
+  using microide::workspace::DebugBreakpointsModel;
+  using Options = std::vector<std::pair<std::string, std::string>>;
+  DebugBreakpointsModel model;
+  const std::vector<codec::DapExceptionFilter> python = {
+      {.filter = "raised", .label = "Raised"},
+      {.filter = "uncaught", .label = "Uncaught", .default_enabled = true, .supports_condition = true},
+  };
+  const std::vector<codec::DapExceptionFilter> cpp = {
+      {.filter = "throw", .label = "Thrown", .default_enabled = true},
+      {.filter = "uncaught", .label = "Uncaught"},
+  };
+  Expect(model.SetAdvertisedFilters("debugpy", python), "the first adapter's defaults are taken");
+  Expect(model.ToggleFilter("raised") && model.SetFilterCondition("uncaught", "fatal"), "and the user changes them");
+
+  Expect(model.SetAdvertisedFilters("cppdbg", cpp), "a second adapter's own defaults are taken too");
+  Expect(model.ShownAdapter() == "cppdbg" && model.IsEnabled("throw"), "its filter that is on by default is on");
+  Expect(!model.IsEnabled("uncaught") && model.FilterConditions().empty(),
+         "and a filter both adapters call the same is its own switch, with its own condition");
+  Expect(model.ToggleFilter("uncaught"), "which the user turns on for this adapter");
+  Expect(model.ToggleFilter("throw"), "turning its default off");
+  Expect((model.EnabledFilterOptions("cppdbg") == Options{{"uncaught", ""}}), "its session is sent its choice");
+  Expect((model.EnabledFilterOptions("debugpy") == Options{{"uncaught", "fatal"}, {"raised", ""}}),
+         "and the first adapter's session is still sent what was chosen for it");
+  Expect(model.EnabledFilterOptions("lldb").empty(), "an adapter never seen is sent nothing");
+
+  Expect(!model.SetAdvertisedFilters("debugpy", python), "the first adapter comes back with its choice, not its defaults");
+  Expect(model.IsEnabled("raised") && model.IsEnabled("uncaught") && model.FilterConditions().size() == 1,
+         "and the panel shows it");
+  model.Rebuild(editor::BreakpointStore{}, editor::FunctionBreakpointStore{});
+  Expect(model.Rows().size() == 3 && model.Rows()[2].enabled && model.Rows()[2].secondary == "when fatal",
+         "in its rows");
 }
 
 void TestAnAdapterThatWaitsForTheLaunchIsLaunched() {
@@ -564,7 +598,7 @@ void TestTheSelectedBreakpointRowFollowsItsBreakpoint() {
   service.ResendBreakpointsForFile("/p/alpha.cpp");
   Expect(selected_row().display == "main.cpp:6", "a breakpoint set above it does not take its selection");
 
-  state.debug_breakpoints_panel.SetAdvertisedFilters({codec::DapExceptionFilter{.filter = "throw", .label = "Throw"}});
+  state.debug_breakpoints_panel.SetAdvertisedFilters("mock", {codec::DapExceptionFilter{.filter = "throw", .label = "Throw"}});
   service.SyncBreakpointsPanel();
   Expect(selected_row().display == "main.cpp:6", "nor do the exception filters of a session that starts");
 
@@ -664,6 +698,100 @@ void TestBreakpointsFollowCaretsOnNeighbouringLines() {
          "each caret splits its line");
   Expect(service.ShiftBreakpointsForViewportEdit(viewport) && lines() == "2,5",
          "each breakpoint stays on the first half of its line, got " + lines());
+}
+
+void TestBreakpointsFollowTheUndoOfCaretsOnNeighbouringLines() {
+  microide::workspace::WorkspaceContext context;
+  microide::workspace::DebugService service;
+  service.Configure(context, microide::workspace::DebugService::Operations{});
+  auto& store = context.current_project_state.breakpoint_store;
+  const std::filesystem::path path = "/p/main.cpp";
+  microide::editor::TextViewport viewport;
+  viewport.LoadContent("l0\nabcd\nefgh\nl3", path);
+  store.Set(path, 1);
+  store.Set(path, 2);
+  store.Set(path, 3);
+  const auto lines = [&] {
+    std::string joined;
+    for (const microide::editor::Breakpoint& breakpoint : *store.FindByPath(path)) {
+      joined += (joined.empty() ? "" : ",") + std::to_string(breakpoint.line);
+    }
+    return joined;
+  };
+  (void)service.ShiftBreakpointsForViewportEdit(viewport);
+
+  viewport.MoveCursorTo(1, 0);
+  viewport.SetSecondaryCarets({{2, 0}});
+  viewport.InsertNewline();
+  Expect(service.ShiftBreakpointsForViewportEdit(viewport) && lines() == "2,4,5",
+         "each breakpoint goes down with its line, got " + lines());
+  Expect(viewport.Undo() && viewport.lines().size() == 4, "the two new lines are undone");
+  Expect(service.ShiftBreakpointsForViewportEdit(viewport) && lines() == "1,2,3",
+         "each breakpoint comes back up with its line, got " + lines());
+  Expect(viewport.Redo() && viewport.lines().size() == 6, "the two new lines are redone");
+  Expect(service.ShiftBreakpointsForViewportEdit(viewport) && lines() == "2,4,5",
+         "each breakpoint goes down again with its line, got " + lines());
+  Expect(viewport.Undo(), "and undone again");
+  Expect(service.ShiftBreakpointsForViewportEdit(viewport) && lines() == "1,2,3",
+         "an entry that went through redo still knows each caret, got " + lines());
+
+  viewport.MoveCursorTo(1, 2);
+  viewport.SetSecondaryCarets({{2, 2}});
+  viewport.InsertNewline();
+  Expect(service.ShiftBreakpointsForViewportEdit(viewport) && lines() == "1,3,5",
+         "each breakpoint stays on the first half of its line, got " + lines());
+  Expect(viewport.Undo(), "the two splits are undone");
+  Expect(service.ShiftBreakpointsForViewportEdit(viewport) && lines() == "1,2,3",
+         "each breakpoint is on its joined line, got " + lines());
+
+  viewport.MoveCursorTo(2, 0);
+  viewport.SetSecondaryCarets({{3, 0}});
+  viewport.Backspace();
+  Expect(viewport.lines().size() == 2 && viewport.lines()[1] == "abcdefghl3", "both carets join their line to the one above");
+  Expect(service.ShiftBreakpointsForViewportEdit(viewport) && lines() == "1", "the joined lines share one breakpoint");
+  store.Set(path, 0);
+  Expect(viewport.Undo() && viewport.lines().size() == 4, "the joins are undone");
+  Expect(!service.ShiftBreakpointsForViewportEdit(viewport) && lines() == "0,1",
+         "the breakpoint stays on the first of the lines that were joined, got " + lines());
+}
+
+void TestBreakpointsFollowTheUndoOfDeletesAtCaretsOnNeighbouringLines() {
+  microide::workspace::WorkspaceContext context;
+  microide::workspace::DebugService service;
+  service.Configure(context, microide::workspace::DebugService::Operations{});
+  auto& store = context.current_project_state.breakpoint_store;
+  const std::filesystem::path path = "/p/main.cpp";
+  microide::editor::TextViewport viewport;
+  viewport.LoadContent("l0\nabcd\nefgh\nl3\nl4\nl5", path);
+  store.Set(path, 4);
+  store.Set(path, 5);
+  const auto lines = [&] {
+    std::string joined;
+    for (const microide::editor::Breakpoint& breakpoint : *store.FindByPath(path)) {
+      joined += (joined.empty() ? "" : ",") + std::to_string(breakpoint.line);
+    }
+    return joined;
+  };
+  (void)service.ShiftBreakpointsForViewportEdit(viewport);
+
+  viewport.MoveCursorTo(2, 1);
+  viewport.SetSecondaryCarets({{3, 1}});
+  viewport.Backspace();
+  (void)service.ShiftBreakpointsForViewportEdit(viewport);
+  viewport.Backspace();
+  Expect(viewport.lines().size() == 4 && viewport.lines()[1] == "abcdfgh3", "the second delete joins both lines");
+  Expect(service.ShiftBreakpointsForViewportEdit(viewport) && lines() == "2,3",
+         "the breakpoints under the joins go up two lines, got " + lines());
+  while (viewport.lines().size() < 6 || viewport.lines()[2] != "efgh") {
+    Expect(viewport.Undo(), "the deletes are undone");
+    (void)service.ShiftBreakpointsForViewportEdit(viewport);
+  }
+  Expect(lines() == "4,5", "the breakpoints come back down with the lines, got " + lines());
+  while (viewport.lines().size() > 4) {
+    Expect(viewport.Redo(), "the deletes are redone");
+    (void)service.ShiftBreakpointsForViewportEdit(viewport);
+  }
+  Expect(lines() == "2,3", "and go up again, got " + lines());
 }
 
 void TestDebugServiceStopAllDoesNotWaitOnAWedgedGdb() {
@@ -2234,19 +2362,16 @@ void TestDebugBreakpointsModelBehavior() {
       codec::DapExceptionFilter{.filter = "raised", .label = "Raised", .default_enabled = false},
       codec::DapExceptionFilter{.filter = "uncaught", .label = "Uncaught", .default_enabled = true},
   };
-  Expect(model.SetAdvertisedFilters(filters), "first advertise seeds defaults (a change)");
-  Expect(model.Seeded(), "the model records that defaults were seeded");
+  Expect(model.SetAdvertisedFilters("mock", filters), "first advertise seeds defaults (a change)");
+  Expect(model.ChoiceOf("mock").seeded, "the model records that defaults were seeded");
   Expect(model.IsEnabled("uncaught") && !model.IsEnabled("raised"),
          "the default-on filter is enabled, the default-off one is not");
-  Expect((model.EnabledAdvertisedIds() == std::vector<std::string>{"uncaught"}),
-         "EnabledAdvertisedIds returns only enabled advertised ids in advertised order");
 
-  Expect(!model.SetAdvertisedFilters(filters), "re-advertise after seeding is not a change");
+  Expect(!model.SetAdvertisedFilters("mock", filters), "re-advertise after seeding is not a change");
 
   Expect(model.ToggleFilter("raised"), "toggling an advertised filter changes the set");
   Expect(!model.ToggleFilter("nope"), "toggling an unadvertised filter is a no-op");
-  Expect((model.EnabledAdvertisedIds() == std::vector<std::string>{"raised", "uncaught"}),
-         "both filters are now enabled, in advertised order");
+  Expect(model.IsEnabled("raised") && model.IsEnabled("uncaught"), "both filters are now enabled");
 
   editor::BreakpointStore store;
   store.Set("/proj/a.py", 4);
@@ -3780,8 +3905,8 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
           TestDebugSessionDrivesLaunchLifecycleWithConfigurationDone);
   AddTest(tests, "DebugService/SessionRunsWithoutConfigurationDoneSupport",
           TestDebugSessionRunsWithoutConfigurationDoneSupport);
-  AddTest(tests, "DebugService/AnAdapterWithoutFiltersLeavesTheDefaultsToTheNextOne",
-          TestAnAdapterWithoutFiltersLeavesTheDefaultsToTheNextOne);
+  AddTest(tests, "DebugService/AnAdapterWithoutFiltersTakesNoDefaults", TestAnAdapterWithoutFiltersTakesNoDefaults);
+  AddTest(tests, "DebugService/EachAdapterKeepsItsOwnExceptionFilters", TestEachAdapterKeepsItsOwnExceptionFilters);
   AddTest(tests, "DebugService/AnAdapterThatWaitsForTheLaunchIsLaunched",
           TestAnAdapterThatWaitsForTheLaunchIsLaunched);
   AddTest(tests, "DebugService/AnAdapterThatEndsAndExitsIsHeardToTheEnd",
@@ -3790,6 +3915,10 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "DebugService/TheSelectedBreakpointRowFollowsItsBreakpoint",
           TestTheSelectedBreakpointRowFollowsItsBreakpoint);
   AddTest(tests, "DebugService/BreakpointsFollowCaretsOnNeighbouringLines", TestBreakpointsFollowCaretsOnNeighbouringLines);
+  AddTest(tests, "DebugService/BreakpointsFollowTheUndoOfCaretsOnNeighbouringLines",
+          TestBreakpointsFollowTheUndoOfCaretsOnNeighbouringLines);
+  AddTest(tests, "DebugService/BreakpointsFollowTheUndoOfDeletesAtCaretsOnNeighbouringLines",
+          TestBreakpointsFollowTheUndoOfDeletesAtCaretsOnNeighbouringLines);
   AddTest(tests, "DebugService/BreakpointsFollowAMultiCaretEditAndItsUndo",
           TestBreakpointsFollowAMultiCaretEditAndItsUndo);
   AddTest(tests, "DebugService/SessionLaunchHandshakeOrder",

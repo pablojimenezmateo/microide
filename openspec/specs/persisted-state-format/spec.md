@@ -302,6 +302,14 @@ The project-scoped persisted artifact SHALL accept and round-trip typed branch r
 - **WHEN** a project's state holds review targets written while the target identity still carried a merge base (target record tag 4), including two targets of one review that differ only by it
 - **THEN** the reader SHALL skip tag 4 as a retired field, and the targets that are now one review SHALL load as one, its most recently changed copy kept, as a roaming merge decides
 
+#### Scenario: Each debug adapter keeps its own exception filters
+- **WHEN** a project's debug state is saved after the user chose exception filters under two adapter types that name a filter the same
+- **THEN** the record SHALL hold one choice per adapter type (debug state tag 10: the adapter type, the enabled filter ids in order, whether the adapter's defaults were taken, and the condition of each filter), and a reload SHALL restore each adapter's choice apart from the other's
+
+#### Scenario: A debug state written with one shared choice still loads
+- **WHEN** a project's debug state holds the records every adapter shared (debug state tags 6, 7 and 9: an enabled filter id, the seeded flag, a filter's condition)
+- **THEN** the reader SHALL skip them as retired fields and load the rest, and each adapter SHALL take its own defaults when it next announces its filters
+
 #### Scenario: A note keeps when it was sent
 - **WHEN** a project saves a review note that was sent and one that was not, and reloads
 - **THEN** the sent note SHALL keep its sent time (note record tag 6, written only when the note was sent) and the other SHALL load as unsent; a reader without tag 6 SHALL skip it and read every note as unsent

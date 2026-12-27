@@ -1542,15 +1542,23 @@ void TestACommentWhoseCodeChangedStaysWhereItIsSent() {
     std::string drawn;
     std::string sent;
     int edit_on_line = 0;
+    std::string commented_text = {};
+    int commented_line = 9;
   };
   const std::string reviewed = WithLine(WithLine(WithLine(NumberedLines("l", 20), "l3", "L3"), "l9", "L9"), "l15", "L15");
+  const std::string with_an_addition = WithLine(reviewed, "l12", "l12\nadded");
+  const std::string three_lines_above = "header 1\nheader 2\nheader 3\n";
   const std::vector<Case> cases = {
       {"its line edited", WithLine(reviewed, "L9", "L9 edited"), "under line 9, Comment \u00b7 code changed: ",
        "long.cpp:9: Why L9?", 9},
       {"its line deleted", std::string(reviewed).erase(reviewed.find("L9\n"), 3),
        "under line 8, Comment \u00b7 code changed: ", "long.cpp (removed line 9): Why L9?"},
-      {"its line edited and moved down three", "header 1\nheader 2\nheader 3\n" + WithLine(reviewed, "L9", "L9 edited"),
+      {"its line edited and moved down three", three_lines_above + WithLine(reviewed, "L9", "L9 edited"),
        "under line 12, Comment \u00b7 code changed: ", "long.cpp:12: Why L9?", 12},
+      {"its addition deleted and three lines added above", three_lines_above + reviewed,
+       "under line 15, Comment (change gone), ", "long.cpp:15: Why L9?", 0, with_an_addition, 13},
+      {"its change undone and three lines added above", three_lines_above + WithLine(reviewed, "L9", "l9"),
+       "under line 12, Comment (change gone), ", "long.cpp:12: Why L9?"},
   };
   for (const Case& c : cases) {
     LongAndExtraReview review;
@@ -1558,8 +1566,12 @@ void TestACommentWhoseCodeChangedStaysWhereItIsSent() {
     WorkspaceShell& shell = review.shell;
     Expect(TestAccess::ExecuteCommandLine(shell, "diff-next-file"), "on to long.cpp");
     TestAccess::SettleCompareLoads(shell);
-    CommentOnRightLine(shell, 9, "Why L9?");
-    Expect(WhereTheCommentIsDrawn(shell, "Why L9?") == "under line 9, Comment: ",
+    if (!c.commented_text.empty()) {
+      RerunTheReviewOnLong(review, c.commented_text);
+    }
+    CommentOnRightLine(shell, c.commented_line, "Why L9?");
+    Expect(WhereTheCommentIsDrawn(shell, "Why L9?") ==
+               "under line " + std::to_string(c.commented_line) + ", Comment: ",
            std::string("the comment is drawn under its line: ") + WhereTheCommentIsDrawn(shell, "Why L9?"));
 
     RerunTheReviewOnLong(review, c.long_text);

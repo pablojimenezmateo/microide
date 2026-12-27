@@ -347,8 +347,14 @@ RemoteHostSession::~RemoteHostSession() {
   const auto client = connection_->client();
   connection_->Replace(nullptr);
   if (client != nullptr) {
+    (void)client->peer().FlushForTeardown(give_up_at_);
     client->peer().Stop();
   }
+}
+
+void RemoteHostSession::EndBy(std::chrono::steady_clock::time_point give_up_at) {
+  std::lock_guard lock(mutex_);
+  give_up_at_ = give_up_at;
 }
 
 void RemoteHostSession::LinkDied(std::string_view reason) {

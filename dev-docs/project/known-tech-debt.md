@@ -171,23 +171,6 @@ place by tab rather than rebuilt (9), and the sanitize writing into the session'
 existing title (2). Not worth doing until terminal title churn shows in a profile.
 
 
-### TD-2026-12-15-469 — a line comment whose change is gone shows at the top of the diff with its stored line.
-
-A line comment finds its change by position, by text, or by the base lines the
-change covers (batch R, "a comment whose code changed stays visible"). When none
-of the three finds a change, as when the agent deletes every line of an addition
-the comment was on, the comment is detached: it shows at the top of the file's
-diff as "line N: text", editable and deletable, and is sent with N, its stored
-new-side line. After lines were added above it, N names different code.
-
-The fix: place a detached line comment at the place its change was, by mapping
-its stored base line (`old_start`) through the current model's rows to the
-new-side line there. Draw it under that row and send it with that line. A line
-comment would then need an anchor that is not a hunk. `ResolveLineNotes` and the
-presentation's line-note anchors are where it goes, and
-`ReviewSession/ACommentWhoseCodeChangedStaysWhereItIsSent` is the harness: add an
-addition-deleted case.
-
 ### TD-2026-12-15-470 — sending review comments uses the place each comment had when its diff last loaded.
 
 `NotesAsReferences` reads each comment's stored change and lines. A comment's
@@ -211,18 +194,6 @@ channel for agents" while its bottom panel shows the debug console ("[debug]
 session ended"), not a shell running `microide control-send` as `shot-control`
 does. The fix: the video's control scene runs `control-send` in the terminal
 panel before that caption shows; then re-capture the video.
-
-### TD-2026-12-16-472 — the TerminalSession.h size cap guards nothing: every feature that touched the header raised it.
-
-`CheckTerminalSessionHeaderSize` (`tests/architecture/TerminalArchitectureRules.cpp`)
-caps `src/terminal/TerminalSession.h` at a code-line count, and each feature
-that added a member raised it by what it added: 300 in the ledger's day, then
-307, 309, 311, 314, ... 335, and 337 for the terminal start failure
-(`start_failure()`). A cap that moves with every change bounds nothing. The
-fix is what the rule's own message says: move the internal helpers out of the
-public header (the escape parser's states and `Consume*Locked` steps, the
-host-mirror state the 2026-11 ledger already named), then set the cap at the
-result and keep it there.
 
 ### TD-2026-12-19-476 — an overwriting tree op is still two steps on a filesystem with neither hard links nor `RENAME_EXCHANGE`.
 
@@ -294,16 +265,6 @@ record, and writes the table itself through `PutEntry`. Splitting it out means a
 snapshot going in and the entries to write coming back in the `Plan`. It
 was left out of notes-folders-and-sync (2026-12-20) so the remote flows that series
 passed stay valid.
-
-### TD-2026-12-23-482 — the exception filters of the breakpoints panel are shared by all adapters.
-
-Which filters are on, and whether an adapter's defaults were taken over, is one record
-per project (`enabled_exception_filters`, `exception_filters_seeded`). The defaults of the
-first adapter that announces filters are used; a second adapter in the same project, for
-another language, starts with its own default filters off, and a filter both know by the
-same id is one switch.
-
-To fix it, keep the choice per adapter type, in the panel and in the persisted record.
 
 ### TD-2026-12-27-483 — closing a project waits on the shell thread for a file read in flight.
 
