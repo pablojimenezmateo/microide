@@ -14,6 +14,7 @@
 #include <thread>
 #include <vector>
 
+#include "platform/ProcessLauncher.h"
 #include "project/remote/LinkHeartbeat.h"
 #include "project/remote/RemoteProtocol.h"
 #include "project/remote/RemoteConnection.h"
@@ -73,6 +74,7 @@ class RemoteHostSession {
   struct Config {
     RemoteHostTarget target;
     std::vector<std::string> ssh = {"ssh"};
+    std::shared_ptr<const platform::ProcessLauncher> launcher = platform::SharedLocalProcessLauncher();
     std::filesystem::path control_dir;
     std::string server_command;
     std::string server_socket_dir;

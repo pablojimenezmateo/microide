@@ -506,7 +506,7 @@ std::string RemoteHostSession::HostArchitecture() {
       return host_architecture_;
     }
   }
-  const platform::SubprocessResult result = platform::LocalProcessLauncher().Run(
+  const platform::SubprocessResult result = config_.launcher->Run(
       RemoteArgv("uname -m"), platform::SubprocessOptions{.timeout_ms = 20000});
   if (!result.success()) {
     return {};
@@ -519,7 +519,7 @@ std::string RemoteHostSession::HostArchitecture() {
 RemoteHostSession::MasterCheck RemoteHostSession::CheckMaster() {
   std::vector<std::string> argv = SshArgv(true);
   argv.insert(argv.end(), {"-O", "check", "--", config_.target.host});
-  const platform::SubprocessResult result = platform::LocalProcessLauncher().Run(
+  const platform::SubprocessResult result = config_.launcher->Run(
       argv, platform::SubprocessOptions{.capture_stdout = false,
                                         .capture_stderr = true,
                                         .timeout_ms = static_cast<int>(config_.master_check_timeout.count())});
@@ -554,8 +554,7 @@ bool RemoteHostSession::EndHungMaster() {
 }
 
 bool RemoteHostSession::MasterResponds() {
-  return platform::LocalProcessLauncher()
-      .Run(RemoteArgv("true"),
+  return config_.launcher->Run(RemoteArgv("true"),
            platform::SubprocessOptions{
                .capture_stdout = false,
                .capture_stderr = false,
@@ -567,7 +566,7 @@ bool RemoteHostSession::MasterResponds() {
 void RemoteHostSession::CloseMaster() {
   std::vector<std::string> argv = SshArgv(true);
   argv.insert(argv.end(), {"-O", "exit", "--", config_.target.host});
-  (void)platform::LocalProcessLauncher().Run(
+  (void)config_.launcher->Run(
       argv, platform::SubprocessOptions{.capture_stdout = false,
                                         .capture_stderr = false,
                                         .silence_stderr = true,
@@ -605,7 +604,7 @@ bool RemoteHostSession::BringUpMaster(bool reconnecting) {
   const std::filesystem::path log = control_path().string() + ".log";
   std::error_code ec_remove;
   std::filesystem::remove(log, ec_remove);
-  const platform::SubprocessResult master = platform::LocalProcessLauncher().Run(
+  const platform::SubprocessResult master = config_.launcher->Run(
       MasterArgv(true),
       platform::SubprocessOptions{.capture_stdout = false,
                                   .capture_stderr = false,
@@ -679,7 +678,7 @@ bool RemoteHostSession::Install(std::string* error) {
     *error = "no server to install: " + path.string() + " is not readable";
     return false;
   }
-  const platform::SubprocessResult result = platform::LocalProcessLauncher().Run(
+  const platform::SubprocessResult result = config_.launcher->Run(
       RemoteArgv(ShellScriptCommand(ServerInstallScript(), ServerInstallDirectory())),
       platform::SubprocessOptions{.stdin_text = *binary, .timeout_ms = 120000});
   if (!result.success()) {
@@ -791,7 +790,7 @@ bool RemoteHostSession::ForwardControl(std::string_view verb, const PortForward&
                            "127.0.0.1:" + std::to_string(forward.local_port) + ":localhost:" +
                                std::to_string(forward.host_port),
                            "--", config_.target.host});
-  const platform::SubprocessResult result = platform::LocalProcessLauncher().Run(
+  const platform::SubprocessResult result = config_.launcher->Run(
       argv, platform::SubprocessOptions{.capture_stdout = false, .timeout_ms = 10000});
   if (!result.success() && error != nullptr) {
     *error = result.stderr_text.empty() ? "ssh exited " + std::to_string(result.exit_code)
@@ -853,7 +852,7 @@ void RemoteHostSession::ReapplyForwards() {
 
 bool RemoteHostSession::StopServer(std::string* error) {
   const std::string command = ServerCommand("stop");
-  const platform::SubprocessResult result = platform::LocalProcessLauncher().Run(
+  const platform::SubprocessResult result = config_.launcher->Run(
       RemoteArgv(command), platform::SubprocessOptions{.timeout_ms = 30000});
   if (!result.success() && error != nullptr) {
     *error = result.stderr_text.empty() ? "exit " + std::to_string(result.exit_code)

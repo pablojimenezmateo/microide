@@ -18,12 +18,16 @@
 #include "project/remote/RemoteProtocol.h"
 #include "project/remote/RemoteTerminalChannel.h"
 #include "support/HostTerminalList.h"
+#include "support/LocalLauncherWrapper.h"
 #include "support/TerminalScreenText.h"
 #include "util/JsonValue.h"
 #include "support/TestPaths.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <string_view>
+#include <system_error>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
@@ -297,12 +301,38 @@ void TestNeedsAuthWaitsForTheInteractiveMaster() {
 
 void Touch(const std::filesystem::path& path) { std::ofstream{path}; }
 
+class StuckMasterTimesOut final : public LocalLauncherWrapper {
+ public:
+  explicit StuckMasterTimesOut(std::filesystem::path control_dir) : control_dir_(std::move(control_dir)) {}
+
+  platform::SubprocessResult Run(std::vector<std::string> argv, platform::SubprocessOptions options) const override {
+    const bool asks_the_master = std::ranges::find(argv, "-O") != argv.end();
+    const bool probes_the_link = argv.back() == "true";
+    if ((asks_the_master && MasterIs(".hung")) || (probes_the_link && (MasterIs(".hung") || MasterIs(".dead")))) {
+      return {.exit_code = -1, .timed_out = true};
+    }
+    return local().Run(std::move(argv), std::move(options));
+  }
+
+ private:
+  bool MasterIs(std::string_view state) const {
+    std::error_code absent;
+    return std::ranges::any_of(std::filesystem::directory_iterator(control_dir_, absent),
+                               [state](const auto& file) { return file.path().extension() == state; });
+  }
+
+  std::filesystem::path control_dir_;
+};
+
+RemoteHostSession::Config WithoutWaitingForAStuckMaster(RemoteHostSession::Config config) {
+  config.launcher = std::make_shared<StuckMasterTimesOut>(config.control_dir);
+  return config;
+}
+
 void TestAMasterWhoseLinkDiedIsReplaced() {
   FakeHost host;
   StateLog log;
-  RemoteHostSession::Config config = host.Config();
-  config.master_probe_timeout = std::chrono::milliseconds(500);
-  RemoteHostSession session(std::move(config), log.Listener());
+  RemoteHostSession session(WithoutWaitingForAStuckMaster(host.Config()), log.Listener());
   const std::vector<std::string> master = session.InteractiveMasterArgv();
   Expect(std::find(master.begin(), master.end(), "ServerAliveInterval=15") != master.end(),
          "the master probes its link, so a dead one closes on its own");
@@ -354,16 +384,10 @@ int FakeMasterPid(const std::filesystem::path& control) {
 }
 
 
-RemoteHostSession::Config QuickMasterProbes(RemoteHostSession::Config config) {
-  config.master_check_timeout = std::chrono::milliseconds(300);
-  config.master_probe_timeout = std::chrono::milliseconds(500);
-  return config;
-}
-
 void TestAFrozenMasterTheSessionUsedIsEndedAndReplaced() {
   FakeHost host;
   StateLog log;
-  RemoteHostSession session(QuickMasterProbes(host.Config()), log.Listener());
+  RemoteHostSession session(WithoutWaitingForAStuckMaster(host.Config()), log.Listener());
   session.Connect();
   AwaitState(session, State::Ready, [&] { return "ready: " + log.Error(); });
   const std::filesystem::path control = session.control_path();
@@ -387,7 +411,7 @@ void TestAFrozenMasterTheSessionUsedIsEndedAndReplaced() {
 void TestAFrozenMasterTheSessionDidNotRecordIsLeftAlone() {
   FakeHost host;
   StateLog log;
-  RemoteHostSession session(QuickMasterProbes(host.Config()), log.Listener());
+  RemoteHostSession session(WithoutWaitingForAStuckMaster(host.Config()), log.Listener());
   session.Connect();
   AwaitState(session, State::Ready, [&] { return "ready: " + log.Error(); });
   const std::filesystem::path control = session.control_path();
