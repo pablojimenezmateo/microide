@@ -4305,6 +4305,41 @@ void TestWorkspaceShellMarkResolvedAsksAboutUnresolvedConflicts() {
          "the second Mark Resolved keeps the result as shown, not '" + merge.status_message + "'");
 }
 
+void TestMarkResolvedAsksAboutTheMarkersOfTheResultAsItIs() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  WriteFile(root / "base.txt", "zero\none\ntwo\n");
+  WriteFile(root / "incoming.txt", "zero\none incoming\ntwo\n");
+  WriteFile(root / "current.txt", "zero\none current\ntwo\n");
+  WriteFile(root / "result.txt", "zero\n<<<<<<< HEAD\none current\n=======\none incoming\n>>>>>>> incoming\ntwo\n");
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  Expect(WorkspaceShellTestAccess::OpenMergeEditor(shell, root / "base.txt", root / "incoming.txt",
+                                                   root / "current.txt", root / "result.txt"),
+         "the merge editor opens");
+  auto& merge = WorkspaceShellTestAccess::ActiveMerge(shell);
+  const auto mark_and_expect_question = [&](const std::string& about, const std::string& when) {
+    merge.status_message.clear();
+    WorkspaceShellTestAccess::MarkMergeResolved(shell);
+    Expect(merge.status_message.find(about) != std::string::npos,
+           when + " asks about \"" + about + "\", not '" + merge.status_message + "'");
+  };
+  const auto type_at_top = [&](const char* text) {
+    merge.result_viewport.MoveCursorTo(0, 0);
+    merge.result_viewport.InsertText(text);
+  };
+  type_at_top("<<<<<<< HEAD\n");
+  mark_and_expect_question("still unresolved", "the first Mark Resolved");
+  mark_and_expect_question("markers remain", "the second Mark Resolved");
+  type_at_top(">>>>>>> other\n");
+  mark_and_expect_question("still unresolved", "Mark Resolved after an edit");
+  mark_and_expect_question("markers remain", "Mark Resolved after another marker was typed");
+  merge.status_message.clear();
+  WorkspaceShellTestAccess::MarkMergeResolved(shell);
+  Expect(merge.status_message.find("Choose Mark Resolved again") == std::string::npos,
+         "both questions are answered, so nothing is asked: '" + merge.status_message + "'");
+}
+
 void TestWorkspaceShellSavingASettingKeepsACommitDraftNotShownYet() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -6082,6 +6117,8 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellMergeResetConflictFromTheKeyAndTheCommand);
   AddTest(tests, "WorkspaceShell/MarkResolvedAsksAboutUnresolvedConflicts",
           TestWorkspaceShellMarkResolvedAsksAboutUnresolvedConflicts);
+  AddTest(tests, "WorkspaceShell/MarkResolvedAsksAboutTheMarkersOfTheResultAsItIs",
+          TestMarkResolvedAsksAboutTheMarkersOfTheResultAsItIs);
   AddTest(tests, "WorkspaceShell/RestoreSessionKeepsATypedGitConflictResult",
           TestWorkspaceShellRestoreSessionKeepsATypedGitConflictResult);
   AddTest(tests, "WorkspaceShell/RestoreSessionKeepsAConflictResultBesideTheFilesUnsavedBuffer",

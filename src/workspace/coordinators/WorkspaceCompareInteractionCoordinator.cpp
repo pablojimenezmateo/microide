@@ -712,7 +712,6 @@ void CompareInteractionCoordinator::MarkMergeResolved() {
     operations_.request_frame();
     return;
   }
-  merge_tab->unresolved_override_prompt.reset();
 
   const bool result_should_exist = ResolvedResultShouldExist(*merge_tab);
 
@@ -740,7 +739,6 @@ void CompareInteractionCoordinator::MarkMergeResolved() {
     const MergeValidationResult delete_validation = ValidateMergeResult(MergeValidationRequest{
         .merge_tab = *merge_tab,
         .project_root = state_.root,
-        .allow_conflict_marker_override = merge_tab->allow_conflict_marker_override,
         .result_should_exist = false,
     });
     if (!delete_validation.ok) {
@@ -757,8 +755,8 @@ void CompareInteractionCoordinator::MarkMergeResolved() {
       return;
     }
     NoteMergeMarkedResolved(*merge_tab);
-    merge_tab->marker_override_prompt_pending = false;
-    merge_tab->allow_conflict_marker_override = false;
+    merge_tab->markers_asked_about_at_revision.reset();
+    merge_tab->unresolved_override_prompt.reset();
     merge_tab->status_message = "Marked resolved (deleted).";
     util::InvokeIfSet(operations_.refresh_git_sidebar);
     operations_.request_frame();
@@ -775,30 +773,21 @@ void CompareInteractionCoordinator::MarkMergeResolved() {
     merge_tab->external_result_stale = false;
   }
 
-  MergeValidationRequest request{
+  const std::uint64_t result_revision = merge_tab->result_viewport.content_revision();
+  const MergeValidationResult validation = ValidateMergeResult(MergeValidationRequest{
       .merge_tab = *merge_tab,
       .project_root = state_.root,
-      .allow_conflict_marker_override = merge_tab->allow_conflict_marker_override,
+      .allow_conflict_marker_override = merge_tab->markers_asked_about_at_revision == result_revision,
       .result_should_exist = result_should_exist,
-  };
-  MergeValidationResult validation = ValidateMergeResult(request);
-  if (!validation.ok && validation.issue == MergeValidationIssue::ConflictMarkers &&
-      !merge_tab->allow_conflict_marker_override) {
-    if (merge_tab->marker_override_prompt_pending) {
-      merge_tab->allow_conflict_marker_override = true;
-      merge_tab->marker_override_prompt_pending = false;
-      request.allow_conflict_marker_override = true;
-      validation = ValidateMergeResult(request);
-    } else {
-      merge_tab->marker_override_prompt_pending = true;
-      merge_tab->status_message =
-          validation.message + " Choose Mark Resolved again to override.";
-      if (validation.marker_line.has_value()) {
-        merge_tab->result_viewport.JumpCursorTo(*validation.marker_line, 0);
-      }
-      operations_.request_frame();
-      return;
+  });
+  if (!validation.ok && validation.issue == MergeValidationIssue::ConflictMarkers) {
+    merge_tab->markers_asked_about_at_revision = result_revision;
+    merge_tab->status_message = validation.message + " Choose Mark Resolved again to override.";
+    if (validation.marker_line.has_value()) {
+      merge_tab->result_viewport.JumpCursorTo(*validation.marker_line, 0);
     }
+    operations_.request_frame();
+    return;
   }
   if (!validation.ok) {
     merge_tab->status_message = validation.message;
@@ -816,8 +805,8 @@ void CompareInteractionCoordinator::MarkMergeResolved() {
   }
 
   NoteMergeMarkedResolved(*merge_tab);
-  merge_tab->marker_override_prompt_pending = false;
-  merge_tab->allow_conflict_marker_override = false;
+  merge_tab->markers_asked_about_at_revision.reset();
+  merge_tab->unresolved_override_prompt.reset();
   merge_tab->status_message = "Marked resolved.";
   util::InvokeIfSet(operations_.refresh_git_sidebar);
   operations_.request_frame();
