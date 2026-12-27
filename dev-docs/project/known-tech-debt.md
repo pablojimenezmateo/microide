@@ -50,12 +50,6 @@ microide runs on, so the whole fix is to stop refusing it on both sides at once 
 server ship together), after which the gate's message and the name refusal go too. Not done with
 the soak's fix because it loosens the check every path from a host passes.
 
-### TD-2026-12-27-489 — two waits of the remote transport poll every millisecond.
-
-`RemoteFrameTransport::Flush` (the end of a link) and `RemoteServer::AwaitSendRoom` (a stream to a
-client that reads slowly) sleep a millisecond between two looks at what is unwritten. The rest of
-what the full read of `src/project/remote` and `src/server` found is fixed (2026-12-27).
-
 ### TD-2026-12-27-490 — what the full read of the editor, diff, merge, git and debug code left unfixed.
 
 Its 23 confirmed defects are fixed (2026-12-27). Reported by the reader, not checked by a second

@@ -495,6 +495,63 @@ void TestPendingRequestsAreAnsweredOnClose() {
          "nothing can be sent afterwards");
 }
 
+void TestAStreamWaitsForRoomUntilItsReaderCancels() {
+  Pair pair;
+  remote::RemotePeer host;
+  std::atomic<std::uint64_t> asked{0};
+  host.OnRequest("stream", [&](std::uint64_t id, const util::JsonValue&) { asked = id; });
+  Expect(host.Start(pair.a, pair.a, {}), "start");
+  const auto client_sends = [&](remote::FrameType type, std::uint64_t id, std::string_view body) {
+    std::string frame;
+    Expect(remote::AppendFrame(frame, type, remote::Lane::Interactive, id, body) &&
+               ::write(pair.b, frame.data(), frame.size()) == static_cast<ssize_t>(frame.size()),
+           "the client's frame is written");
+  };
+  client_sends(remote::FrameType::Request, 7, R"({"method":"stream","params":null})");
+  Expect(WaitUntil([&] { return asked.load() == 7; }), "the host has the request");
+  Expect(host.AwaitSendRoom(7, 0), "with nothing queued there is room");
+  Expect(host.SendContent(remote::FrameType::ObjectData, 7, std::string(4 * 1024 * 1024, 'o')), "queued");
+  Expect(host.unwritten() > 0, "the client reads nothing, so part of it is unsent");
+  std::atomic<bool> ended{false};
+  std::atomic<bool> room{true};
+  std::jthread stream([&] {
+    room = host.AwaitSendRoom(7, 0);
+    ended = true;
+  });
+  Expect(host.AwaitSendRoom(7, 8 * 1024 * 1024), "less than the limit is unsent, so there is room");
+  Expect(!ended.load(), "the stream with a lower limit still waits");
+  client_sends(remote::FrameType::Notification, 0, R"({"method":"op/cancel","params":{"id":7}})");
+  Expect(WaitUntil([&] { return ended.load(); }) && !room.load(), "a cancel ends the wait");
+  host.Stop();
+  ::close(pair.b);
+}
+
+void TestAStreamWaitsForRoomUntilItsReaderReads() {
+  Pair pair;
+  remote::RemotePeer host;
+  Expect(host.Start(pair.a, pair.a, {}), "start");
+  Expect(host.SendContent(remote::FrameType::ObjectData, 7, std::string(4 * 1024 * 1024, 'o')), "queued");
+  std::atomic<bool> room{false};
+  std::jthread stream([&] { room = host.AwaitSendRoom(7, 0); });
+  remote::RemotePeer client;
+  Expect(client.Start(pair.b, pair.b, {}), "the client starts reading");
+  stream.join();
+  Expect(room.load(), "what the client read made room");
+}
+
+void TestAStreamStopsWaitingWhenItsPeerStops() {
+  Pair pair;
+  remote::RemotePeer host;
+  Expect(host.Start(pair.a, pair.a, {}), "start");
+  Expect(host.SendContent(remote::FrameType::ObjectData, 7, std::string(4 * 1024 * 1024, 'o')), "queued");
+  std::atomic<bool> room{true};
+  std::jthread stream([&] { room = host.AwaitSendRoom(7, 0); });
+  host.Stop();
+  stream.join();
+  Expect(!room.load(), "a stopped peer has no room to give");
+  ::close(pair.b);
+}
+
 void TestADisconnectSendsWhatWasQueuedFirst() {
   Pair pair;
   std::atomic<bool> last_heard{false};
@@ -584,6 +641,10 @@ void TestHeartbeatMeasuresRttAndDetectsADeadPeer() {
 }
 
 void RegisterRemotePeerTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "RemotePeer/AStreamWaitsForRoomUntilItsReaderCancels",
+          TestAStreamWaitsForRoomUntilItsReaderCancels);
+  AddTest(tests, "RemotePeer/AStreamWaitsForRoomUntilItsReaderReads", TestAStreamWaitsForRoomUntilItsReaderReads);
+  AddTest(tests, "RemotePeer/AStreamStopsWaitingWhenItsPeerStops", TestAStreamStopsWaitingWhenItsPeerStops);
   AddTest(tests, "RemotePeer/LastHeardIsWhenTheOtherSideLastAnswered", TestLastHeardIsWhenTheOtherSideLastAnswered);
   AddTest(tests, "RemotePeer/ACrowdedPeerTurnsARequestAwayAndGoesOn", TestACrowdedPeerTurnsARequestAwayAndGoesOn);
   AddTest(tests, "RemotePeer/AnAdmittedSetTurnsAwayEveryOtherMethod", TestAnAdmittedSetTurnsAwayEveryOtherMethod);

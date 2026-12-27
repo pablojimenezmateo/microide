@@ -189,6 +189,10 @@ bool RemotePeer::SendContent(FrameType type, std::uint64_t handle, std::string_v
   return transport_.Send(type, lane, handle, bytes);
 }
 
+bool RemotePeer::AwaitSendRoom(std::uint64_t request_id, std::size_t max_unwritten) {
+  return transport_.AwaitUnwrittenAtMost(max_unwritten, [&] { return IsCancelled(request_id); });
+}
+
 bool RemotePeer::IsCancelled(std::uint64_t id) const {
   std::lock_guard lock(mutex_);
   return incoming_cancelled_.count(id) != 0;
@@ -278,7 +282,11 @@ void RemotePeer::HandleFrame(Frame frame) {
             incoming_cancelled_.insert(static_cast<std::uint64_t>(id));
           }
         }
-        if (live && cancel_handler_) {
+        if (!live) {
+          return;
+        }
+        transport_.RecheckAbandonedWaits();
+        if (cancel_handler_) {
           cancel_handler_(static_cast<std::uint64_t>(id));
         }
         return;
