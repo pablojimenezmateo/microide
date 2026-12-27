@@ -17,7 +17,6 @@ std::string ToLower(std::string_view text);
 
 std::string CollapseWhitespace(std::string_view text);
 
-bool QuerySupportsLiteralReplace(std::string_view query);
 bool UsesCaseSensitiveLiteralMatch(std::string_view query);
 std::size_t ReplaceLiteralMatchesInText(std::string& content,
                                         std::string_view query,

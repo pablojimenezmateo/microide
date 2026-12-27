@@ -28,7 +28,6 @@ using GitSidebarLineKind = microide::workspace::GitSidebarLine::Kind;
 using microide::workspace::GitSidebarState;
 using microide::compare::BranchReviewStateService;
 using microide::workspace::QueryExtendsCaseInsensitive;
-using microide::workspace::QuerySupportsLiteralReplace;
 using microide::workspace::RefineLiteralSearchMatches;
 using microide::workspace::FindRegexSearchMatches;
 using microide::workspace::ReplaceLiteralMatchesInText;
@@ -437,12 +436,6 @@ void TestWorkspaceSharedRegexHighlightFragments() {
 }
 
 void TestWorkspaceSharedLiteralReplaceModeHelpers() {
-  Expect(QuerySupportsLiteralReplace("alpha"),
-         "literal replace helper should accept plain queries");
-  Expect(!QuerySupportsLiteralReplace("alpha.*"),
-         "literal replace helper should reject regex metacharacters");
-  Expect(!QuerySupportsLiteralReplace(""),
-         "literal replace helper should reject empty queries");
   Expect(UsesCaseSensitiveLiteralMatch("Alpha"),
          "uppercase queries should enable case-sensitive mode");
   Expect(!UsesCaseSensitiveLiteralMatch("alpha"),

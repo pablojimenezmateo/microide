@@ -22,12 +22,6 @@ std::string CollapseWhitespace(std::string_view text) {
   return util::CollapseAsciiWhitespace(text);
 }
 
-bool QuerySupportsLiteralReplace(std::string_view query) {
-  static constexpr std::string_view kRegexMetacharacters = R"(\.^$|()[]{}*+?)";
-  return !query.empty() &&
-         query.find_first_of(kRegexMetacharacters) == std::string_view::npos;
-}
-
 bool UsesCaseSensitiveLiteralMatch(std::string_view query) {
   return util::Utf8QueryHasCaseVariation(query);
 }
