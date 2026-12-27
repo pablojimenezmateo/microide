@@ -8587,6 +8587,25 @@ void TestClosedContentOverThePoolsKeepLimitIsUnmappedOnTheWorker() {
              std::to_string(after.kept_bytes) + " bytes still kept");
 }
 
+void TestACancelledReleaseOfClosedContentStillReleasesWhatThePoolKeeps() {
+  if (!util::LargeBlockPool::Serves(util::LargeBlockPool::kMinBlockBytes)) {
+    return;
+  }
+  project::ProjectBackgroundExecutor executor;
+  std::promise<void> worker_may_run;
+  executor.Post([gate = worker_may_run.get_future().share()]() { gate.wait(); });
+  util::FreedHeapTally tally;
+  workspace::TabEntry megabytes = EditorTabOfEmptyLines(util::FreedHeapTally::kReleaseAfterBytes + 1024 * 1024);
+  workspace::ReleaseClosedContent(tally, executor, megabytes);
+  executor.Cancel();
+  worker_may_run.set_value();
+  RunEveryPostedJob(executor);
+  const util::LargeBlockPool::Stats after = util::LargeBlockPool::Process().stats();
+  Expect(after.kept_blocks == 0 && after.kept_bytes == 0,
+         "a release cancelled in the queue still hands the closed content's blocks back: " +
+             std::to_string(after.kept_bytes) + " bytes still kept");
+}
+
 void TestWorkspaceShellClosingBigContentReleasesTheFreedHeap() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -10001,6 +10020,8 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellClosingBigContentReleasesTheFreedHeap);
   AddTest(tests, "WorkspaceShell/ClosedContentOverThePoolsKeepLimitIsUnmappedOnTheWorker",
           TestClosedContentOverThePoolsKeepLimitIsUnmappedOnTheWorker);
+  AddTest(tests, "WorkspaceShell/ACancelledReleaseOfClosedContentStillReleasesWhatThePoolKeeps",
+          TestACancelledReleaseOfClosedContentStillReleasesWhatThePoolKeeps);
   AddTest(tests, "WorkspaceShell/AnIndexLandingBesideARepositoryChangeRefreshesGoToFile",
           TestWorkspaceShellAnIndexLandingBesideARepositoryChangeRefreshesGoToFile);
   AddTest(tests, "WorkspaceShell/AProjectWhoseFolderIsDeletedSaysSo", TestWorkspaceShellAProjectWhoseFolderIsDeletedSaysSo);

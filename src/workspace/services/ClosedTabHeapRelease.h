@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <iterator>
 #include <memory>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -15,42 +16,103 @@
 
 namespace microide::workspace {
 
+inline std::uint64_t TextBytes(const compare::CompareTextBuffer& text) { return text != nullptr ? text->size() : 0; }
+
 inline std::uint64_t TabContentBytes(const TabEntry& tab) {
   if (tab.kind == TabEntry::Kind::Editor && tab.editor_state.has_value()) {
     return tab.editor_state->viewport.content_bytes();
   }
   if (tab.kind == TabEntry::Kind::Compare && tab.compare.has_value()) {
-    return tab.compare->right_viewport.content_bytes();
+    return tab.compare->right_viewport.content_bytes() + TextBytes(tab.compare->left_content);
   }
   if (tab.kind == TabEntry::Kind::Merge && tab.merge.has_value()) {
-    return tab.merge->result_viewport.content_bytes();
+    const compare::MergeModel& model = tab.merge->model;
+    return tab.merge->result_viewport.content_bytes() + TextBytes(model.base_source) +
+           TextBytes(model.incoming_source) + TextBytes(model.current_source);
   }
   return 0;
 }
 
+struct ClosedContent {
+  std::vector<editor::TextViewport> viewports;
+  std::vector<std::unique_ptr<editor::FoldingModel>> folding_models;
+  std::vector<compare::CompareModel> compare_models;
+  std::vector<compare::ComparePresentationModel> presentations;
+  std::vector<compare::MergeModel> merge_models;
+  std::vector<DiffWrapLayout> wrap_layouts;
+  std::vector<SurfaceTokenWindow> token_windows;
+  std::vector<util::LargeVector<std::uint32_t>> line_rows;
+  std::vector<compare::CompareTextBuffer> texts;
+};
+
+inline void TakeClosedContent(TabEntry& tab, ClosedContent& content) {
+  if (tab.editor_state.has_value()) {
+    content.viewports.push_back(std::move(tab.editor_state->viewport));
+    content.folding_models.push_back(std::move(tab.editor_state->folding_model));
+    tab.editor_state.reset();
+  }
+  if (tab.compare.has_value()) {
+    CompareTabState& compare = *tab.compare;
+    content.viewports.push_back(std::move(compare.right_viewport));
+    content.compare_models.push_back(std::move(compare.model));
+    content.presentations.push_back(std::move(compare.presentation));
+    content.wrap_layouts.push_back(std::move(compare.wrap_layout));
+    content.token_windows.push_back(std::move(compare.left_token_window));
+    content.token_windows.push_back(std::move(compare.right_token_window));
+    content.line_rows.push_back(std::move(compare.left_line_rows));
+    content.line_rows.push_back(std::move(compare.right_line_rows));
+    content.texts.push_back(std::move(compare.left_content));
+    content.texts.push_back(std::move(compare.derived_left_content));
+    content.texts.push_back(std::move(compare.census.left_source));
+    content.texts.push_back(std::move(compare.census.right_source));
+    tab.compare.reset();
+  }
+  if (tab.merge.has_value()) {
+    MergeTabState& merge = *tab.merge;
+    content.viewports.push_back(std::move(merge.result_viewport));
+    content.merge_models.push_back(std::move(merge.model));
+    content.wrap_layouts.push_back(std::move(merge.wrap_layout));
+    content.token_windows.push_back(std::move(merge.incoming_token_window));
+    content.token_windows.push_back(std::move(merge.current_token_window));
+    tab.merge.reset();
+  }
+}
+
+class ClosedContentRelease {
+ public:
+  explicit ClosedContentRelease(ClosedContent content) : content_(std::move(content)) {}
+  ClosedContentRelease(const ClosedContentRelease&) = delete;
+  ClosedContentRelease& operator=(const ClosedContentRelease&) = delete;
+  ~ClosedContentRelease() {
+    content_ = ClosedContent{};
+    (void)util::LargeBlockPool::Process().ReleaseKeptBlocks();
+  }
+
+ private:
+  ClosedContent content_;
+};
+
 inline void ReleaseClosedContent(util::FreedHeapTally& tally, project::ProjectBackgroundExecutor& executor,
-                                 std::vector<TabEntry> closed) {
+                                 std::span<TabEntry> closed) {
   std::uint64_t bytes = 0;
-  std::erase_if(closed, [&bytes](const TabEntry& tab) {
-    const std::uint64_t tab_bytes = TabContentBytes(tab);
-    bytes += tab_bytes;
-    return tab_bytes < util::FreedHeapTally::kReleaseAfterBytes;
-  });
+  for (const TabEntry& tab : closed) {
+    bytes += TabContentBytes(tab);
+  }
   if (!tally.NoteFreed(bytes)) {
     return;
   }
-  executor.Post([content = std::make_shared<std::vector<TabEntry>>(std::move(closed))]() mutable {
-    content.reset();
-    (void)util::LargeBlockPool::Process().ReleaseKeptBlocks();
-  });
+  ClosedContent content;
+  for (TabEntry& tab : closed) {
+    if (TabContentBytes(tab) >= util::FreedHeapTally::kReleaseAfterBytes) {
+      TakeClosedContent(tab, content);
+    }
+  }
+  executor.Post([release = std::make_shared<ClosedContentRelease>(std::move(content))]() mutable { release.reset(); });
 }
 
 inline void ReleaseClosedContent(util::FreedHeapTally& tally, project::ProjectBackgroundExecutor& executor,
                                  TabEntry& closed) {
-  std::vector<TabEntry> tabs;
-  tabs.push_back(std::move(closed));
-  closed = TabEntry{};
-  ReleaseClosedContent(tally, executor, std::move(tabs));
+  ReleaseClosedContent(tally, executor, std::span<TabEntry>(&closed, 1));
 }
 
 inline std::vector<TabEntry> TakeOpenTabs(ProjectWorkspaceState& state) {

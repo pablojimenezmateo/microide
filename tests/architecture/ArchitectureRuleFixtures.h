@@ -52,6 +52,7 @@ void RunDerivedSurfacePaintRuleFixtures();
 void RunBetweenFrameReadRuleFixtures();
 void RunEditorRowDrawRuleFixtures();
 void RunDrawRecorderRuleFixtures();
+void RunClosedContentRuleFixtures();
 
 void RunAllRuleFixtures();
 

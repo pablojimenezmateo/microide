@@ -123,14 +123,22 @@ the worker a `TextViewport::TextSnapshot` (the piece tree's spans, shared), and 
 worker serializes it into the pooled text (`RunCompareModelBuild`). The counter
 `editor.document_serialized_bytes` counts what is serialized, on either thread.
 
-Closing content hands the kept blocks back: `TabCoordinator` hands the closed tab
+Closing content hands the kept blocks back: `TabCoordinator` gives the closed tab
 to `ReleaseClosedContent` (`services/ClosedTabHeapRelease.h`),
 `util::FreedHeapTally` adds the bytes up, and at 4 MB the shell posts one job to a
-background executor. The job owns every closed tab of 4 MB or more, destroys it
-there, so the shell thread unmaps none of its buffers, and then calls
-`LargeBlockPool::ReleaseKeptBlocks()`; closing a project hands its open tabs over
-the same way. A `TabEntry` does not move its document (a moved-from viewport still
-shares it), so the hand-over empties the caller's tab before it posts. The release takes the list under the pool's mutex and unmaps outside it
+background executor. The job does not own the tab. `TakeClosedContent` moves the
+large parts of every closed tab of 4 MB or more into a `ClosedContent` (the
+viewports with their documents, the folding model, the compare and merge models,
+the presentation rows, the wrap layouts, the token windows, the line maps, the
+texts) and the `TabEntry` dies where it lived, on the shell thread; what the
+worker destroys only frees memory, which `CheckClosedContentHoldsOnlyInertBuffers`
+holds for the type (`dev-docs/project/architecture-invariants.md`). The job's
+`ClosedContentRelease` destroys the content and calls
+`LargeBlockPool::ReleaseKeptBlocks()` in its destructor, so a release that is
+cancelled in the queue (`Cancel`, `Drain`, shutdown) still releases; closing a
+project hands its open tabs over the same way. A moved-from viewport still shares
+its document, so the hand-over resets the tab's `editor_state`, `compare` and
+`merge` before it posts. The release takes the list under the pool's mutex and unmaps outside it
 (`madvise(MADV_DONTNEED)` first, so the pages go under the shared mapping lock and
 the `munmap` that follows has nothing to zap). No allocator lock is held over any
 of it. Nothing runs while nothing closes.
