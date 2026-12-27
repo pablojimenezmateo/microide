@@ -79,13 +79,9 @@ history of a host terminal and a pull cut inside a file are now faults of the `r
 
 ### TD-2026-12-27-489 — what the full read of `src/project/remote` and `src/server` left unfixed.
 
-Read against the code and true:
-
-- `RemoteServer::RunListener` leaves its accept loop on any error, so with no descriptor left
-  (`EMFILE`) the waiting client keeps the listener readable and the loop spins.
-- `RemoteHostSession::CancelForward` drops the result of the cancel and answers true, so a forward
-  that is still open is gone from the list.
-- `microide-edit` writes a file in place with `O_TRUNC`, so a write cut short loses the old text.
+Its three confirmed defects are fixed (2026-12-27): the accept loop that spun without a free
+descriptor, a refused cancel of a port forward reported as done, and `microide-edit` losing the
+old text to a write cut short.
 
 Reported by the reader, not checked by a second one:
 

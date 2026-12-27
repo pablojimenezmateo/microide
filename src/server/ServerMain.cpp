@@ -20,6 +20,7 @@
 #include "project/remote/RemoteProtocol.h"
 #include "project/remote/RemoteServerPaths.h"
 #include "project/remote/ServerStatusText.h"
+#include "server/OverwriteInPlace.h"
 #include "server/RemoteServer.h"
 #include "server/ServerLogLine.h"
 #include "terminal/TerminalHostWire.h"
@@ -614,21 +615,8 @@ static int EditFile(char** arguments) {
   if (!text.IsString() || (exists && text.AsString() == original) || (!exists && text.AsString().empty())) {
     return 0;
   }
-  const microide::util::UniqueFd out(::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666));
-  const std::string& bytes = text.AsString();
-  std::size_t written = 0;
-  while (out.IsValid() && written < bytes.size()) {
-    const ssize_t count = ::write(out.Get(), bytes.data() + written, bytes.size() - written);
-    if (count < 0 && errno == EINTR) {
-      continue;
-    }
-    if (count <= 0) {
-      break;
-    }
-    written += static_cast<std::size_t>(count);
-  }
-  if (!out.IsValid() || written != bytes.size()) {
-    std::cerr << "microide-edit: cannot write " << path.string() << ": " << std::strerror(errno) << '\n';
+  if (const std::error_code failure = microide::server::OverwriteInPlace(path, text.AsString(), original)) {
+    std::cerr << "microide-edit: cannot write " << path.string() << ": " << failure.message() << '\n';
     return 1;
   }
   return 0;

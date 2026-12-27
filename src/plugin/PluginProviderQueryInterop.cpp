@@ -17,7 +17,6 @@ constexpr lua_Integer kMaxCodeActions = 4096;
 constexpr lua_Integer kMaxCodeActionArguments = 256;
 constexpr lua_Integer kMaxDiscoveredTests = 20000;
 constexpr lua_Integer kMaxTestRunResults = 20000;
-constexpr lua_Integer kMaxAuthScopes = 4096;
 
 constexpr lua_Integer kMaxAggregateCompletionCandidates = 20000;
 constexpr lua_Integer kMaxAggregateCodeActions = 4096;

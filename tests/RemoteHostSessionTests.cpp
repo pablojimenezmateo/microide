@@ -489,6 +489,11 @@ void TestPortForwardsRideTheMasterAndSurviveANewOne() {
   AwaitState(session, State::Ready, [&] { return "ready once more: " + log.Error(); });
   Expect(ReadFile(held) == spec + "\n", "and forwarded again: '" + ReadFile(held) + "'");
 
+  const std::filesystem::path refuses = session.control_path().string() + ".refuses-cancel";
+  WriteFile(refuses, "");
+  Expect(!session.CancelForward(39217, &error) && session.forwards().size() == 1 && ReadFile(held) == spec + "\n",
+         "a cancel the master refuses is a failure, and the port stays listed as the open one it is");
+  std::filesystem::remove(refuses);
   Expect(session.CancelForward(39217, &error), "cancel: " + error);
   Expect(ReadFile(held).empty() && session.forwards().empty(), "and it is gone from both");
   Expect(!session.CancelForward(39217, &error), "a port that is not forwarded is refused");
