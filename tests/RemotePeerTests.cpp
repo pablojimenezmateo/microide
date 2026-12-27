@@ -477,7 +477,7 @@ void TestACancelledRequestIsKnownToTheServer() {
   Expect(WaitUntil([&]() { return held.load() == id; }), "the handler holds the request");
   Expect(!server.IsCancelled(id), "not cancelled yet");
   Expect(client.Cancel(id), "cancel is sent");
-  Expect(WaitUntil([&]() { return server.IsCancelled(id); }), "the server knows the request is cancelled");
+  Await([&]() { return server.IsCancelled(id); }, "the server knows the request is cancelled");
   Expect(server.ReplyError(id, remote::kErrorCancelled, "cancelled"), "the terminal reply is sent");
   Expect(WaitUntil([&]() { return result.done.load(); }), "the terminal reply arrives");
   std::lock_guard lock(result.mutex);
