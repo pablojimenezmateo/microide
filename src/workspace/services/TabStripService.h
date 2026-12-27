@@ -223,18 +223,6 @@ class TabStripService {
       std::size_t active_index,
       std::span<const std::string> display_titles,
       std::span<const std::string> tooltip_labels) const;
-  std::vector<VisibleStripTab> BuildVisibleStripTabs(
-      const std::vector<float>& widths,
-      float start_x,
-      float gap,
-      float max_tab_x,
-      std::size_t scroll_index,
-      float tab_y,
-      float tab_height,
-      std::span<const std::size_t> model_indices,
-      std::size_t active_index,
-      std::span<const std::string> display_titles,
-      std::span<const std::string> tooltip_labels) const;
   void RefreshEditorGeometryCache(const EditorGroup& group,
                                   std::size_t group_index,
                                   float strip_width,

@@ -177,24 +177,6 @@ void TabStripService::BuildVisibleStripTabsInto(
   }
 }
 
-std::vector<VisibleStripTab> TabStripService::BuildVisibleStripTabs(
-    const std::vector<float>& widths,
-    float start_x,
-    float gap,
-    float max_tab_x,
-    std::size_t scroll_index,
-    float tab_y,
-    float tab_height,
-    std::span<const std::size_t> model_indices,
-    std::size_t active_index,
-    std::span<const std::string> display_titles,
-    std::span<const std::string> tooltip_labels) const {
-  std::vector<VisibleStripTab> tabs;
-  BuildVisibleStripTabsInto(tabs, widths, start_x, gap, max_tab_x, scroll_index, tab_y, tab_height,
-                            model_indices, active_index, display_titles, tooltip_labels);
-  return tabs;
-}
-
 void TabStripService::EnsureActiveProjectVisible(ProjectCatalogState& catalog,
                                                  float strip_width,
                                                  const std::vector<float>& widths) const {
