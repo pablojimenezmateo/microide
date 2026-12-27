@@ -45,6 +45,16 @@ bool WriteKeyFile(std::string_view keys_dir, std::string_view kind, std::string_
   return util::WriteTextFileAtomically(KeyFile(keys_dir, kind, ".key"), text, error);
 }
 
+bool RemoveKeyFiles(std::string_view keys_dir, std::string_view kind, std::error_code* error) {
+  for (const std::string_view extension : {".pub", ".key"}) {
+    std::filesystem::remove(KeyFile(keys_dir, kind, extension), *error);
+    if (*error) {
+      return false;
+    }
+  }
+  return true;
+}
+
 std::optional<PublicKeys> ReadPublicKeys(std::string_view keys_dir) {
   std::optional<std::string> terminal = util::ReadTextFile(KeyFile(keys_dir, "terminal", ".pub"));
   std::optional<std::string> background = util::ReadTextFile(KeyFile(keys_dir, "background", ".pub"));

@@ -99,7 +99,6 @@ struct PersistedUserConfigState {
 };
 
 struct PersistedProjectConfigState {
-  std::string legacy_colorscheme_name;
   std::vector<std::pair<std::string, std::string>> settings;
   std::optional<PersistedCommitDraftState> commit_draft;
   PersistedBranchReviewState branch_review;

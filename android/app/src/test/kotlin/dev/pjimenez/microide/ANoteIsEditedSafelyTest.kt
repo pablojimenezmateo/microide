@@ -27,6 +27,8 @@ class ANoteIsEditedSafelyTest {
     private val writes = mutableListOf<Pair<String, String>>()
     private val written = mutableListOf<String>()
     private var answer: suspend (String) -> Loaded<SavedNote> = { Loaded.Ready(SavedNote(it, "")) }
+    private val replaced = mutableListOf<String>()
+    private var notOpen: Loaded.Failed? = null
     private val editors = NoteEditors { path -> newEditor(path) }
     private val editor = newEditor("n.md")
 
@@ -39,6 +41,7 @@ class ANoteIsEditedSafelyTest {
             written += editor.path
             answer(text)
         },
+        wasSaved = { _, kept -> notOpen ?: Loaded.Ready(disk != kept.base && kept.text in replaced + disk) },
         onSaved = {},
     )
 
@@ -249,6 +252,52 @@ class ANoteIsEditedSafelyTest {
         restored.content.edit { replace(0, length, "mine and more") }
         restored.save()
         assertEquals("and the next edit begins from what is on disk", listOf("mine" to "mine and more"), writes)
+    }
+
+    @Test
+    fun textThatWasSavedAndThenChangedElsewhereGivesWayToTheChange() {
+        replaced += "mine"
+        disk = "theirs"
+        val afterwards = NoteEditors { path -> newEditor(path) }
+        afterwards.restore(listOf(UnsavedText("n.md", "first", "mine")))
+
+        afterwards.saveAll()
+
+        assertEquals("the save landed before the change: it is not written over it", emptyList<Pair<String, String>>(), writes)
+        assertEquals("theirs", afterwards.open("n.md").content.text.toString())
+    }
+
+    @Test
+    fun whatIsTypedAfterARestoreIsAnEditOfTheTextThatWasSaved() {
+        replaced += "mine"
+        disk = "theirs"
+        val afterwards = NoteEditors { path -> newEditor(path) }
+        afterwards.restore(listOf(UnsavedText("n.md", "first", "mine")))
+        val restored = afterwards.open("n.md")
+        restored.content.edit { append(" and more") }
+
+        restored.save()
+
+        assertEquals(listOf("mine" to "mine and more"), writes)
+    }
+
+    @Test
+    fun aRestoredTextIsStillLookedForOnceTheNotesOpenAtASecondTry() {
+        replaced += "mine"
+        disk = "theirs"
+        val afterwards = NoteEditors { path -> newEditor(path) }
+        afterwards.restore(listOf(UnsavedText("n.md", "first", "mine")))
+        notOpen = Loaded.Failed("no space")
+        answer = { Loaded.Failed("no space") }
+        afterwards.saveAll()
+        assertEquals("no space", afterwards.open("n.md").problem)
+        writes.clear()
+
+        notOpen = null
+        afterwards.saveAll()
+
+        assertEquals(emptyList<Pair<String, String>>(), writes)
+        assertEquals("theirs", afterwards.open("n.md").content.text.toString())
     }
 
     @Test

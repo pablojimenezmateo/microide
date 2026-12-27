@@ -40,7 +40,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   microide::workspace::PersistedProjectConfigState config;
   if (microide::workspace::DecodeProjectConfigRecord(std::span<const std::byte>(bytes.data(), bytes.size()),
                                                      &config) &&
-      config.legacy_colorscheme_name.size() > size) {
+      config.settings.size() > size) {
     __builtin_trap();
   }
   microide::workspace::PersistedProjectSessionState state;

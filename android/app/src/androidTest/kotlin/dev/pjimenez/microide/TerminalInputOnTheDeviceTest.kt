@@ -1,10 +1,14 @@
 package dev.pjimenez.microide
 
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RenderNode
 import android.graphics.Typeface
 import android.os.SystemClock
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.View
+import android.view.inputmethod.CorrectionInfo
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import androidx.activity.ComponentActivity
@@ -26,6 +30,18 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 private const val END = "|"
+
+private class DrawnWords : Canvas() {
+    val words = ArrayList<String>()
+
+    override fun isHardwareAccelerated(): Boolean = true
+
+    override fun drawRenderNode(renderNode: RenderNode) = Unit
+
+    override fun drawText(text: String, x: Float, y: Float, paint: Paint) {
+        words += text
+    }
+}
 
 @RunWith(AndroidJUnit4::class)
 class TerminalInputOnTheDeviceTest {
@@ -105,6 +121,92 @@ class TerminalInputOnTheDeviceTest {
             keyboard.finishComposingText()
         })
     }
+
+    @Test
+    fun aChosenSuggestionReplacesTheWordBeingComposed() {
+        assertEquals("hello world", typed {
+            for (word in listOf("h", "he", "hel")) {
+                keyboard.setComposingText(word, 1)
+            }
+            keyboard.commitText("hello ", 1)
+            keyboard.setComposingText("wrld", 1)
+            keyboard.commitCorrection(CorrectionInfo(6, "wrld", "world"))
+            keyboard.commitText("world", 1)
+        })
+    }
+
+    @Test
+    fun aWordMarkedAsComposedAgainIsTypedOnce() {
+        assertEquals("the", typed {
+            keyboard.setComposingText("teh", 1)
+            keyboard.setComposingRegion(0, 3)
+            keyboard.setComposingText("the", 1)
+            keyboard.finishComposingText()
+        })
+    }
+
+    @Test
+    fun anEmptyRegionFinishesWhatWasComposed() {
+        assertEquals("abcd", typed {
+            keyboard.setComposingText("abc", 1)
+            keyboard.setComposingRegion(3, 3)
+            keyboard.setComposingText("d", 1)
+            keyboard.finishComposingText()
+        })
+    }
+
+    @Test
+    fun aSentenceChosenPieceByPieceArrivesInOrder() {
+        assertEquals("你好吗", typed {
+            keyboard.setComposingText("ni'hao", 1)
+            keyboard.commitText("你", 1)
+            keyboard.setComposingText("hao", 1)
+            keyboard.commitText("好", 1)
+            keyboard.setComposingText("ma", 1)
+            keyboard.setComposingText("吗", 1)
+            keyboard.finishComposingText()
+            keyboard.setComposingText("x", 1)
+            keyboard.setComposingText("", 1)
+            keyboard.finishComposingText()
+        })
+    }
+
+    @Test
+    fun deletingAroundTheCursorLeavesWhatIsComposed() {
+        assertEquals("\u007f\u007f\u001b[3~你", typed {
+            keyboard.setComposingText("ni", 1)
+            keyboard.deleteSurroundingTextInCodePoints(2, 1)
+            keyboard.commitText("你", 1)
+        })
+    }
+
+    @Test
+    fun aKeyOfTheKeyboardArrivesBetweenTheTextAroundIt() {
+        assertEquals("a\rb\rc", typed {
+            keyboard.commitText("a", 1)
+            keyboard.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+            keyboard.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+            keyboard.commitText("b", 1)
+            keyboard.performEditorAction(EditorInfo.IME_ACTION_UNSPECIFIED)
+            keyboard.commitText("c", 1)
+        })
+    }
+
+    @Test
+    fun whatIsComposedIsDrawnUntilItIsTyped() {
+        instrumentation.runOnMainSync {
+            assertEquals(emptyList<String>(), notYetTypedAsDrawn())
+            keyboard.setComposingText("ni", 1)
+            assertTrue("the view asks to be drawn again", view.isDirty)
+            assertEquals(listOf("ni"), notYetTypedAsDrawn())
+            keyboard.setComposingText("nih", 1)
+            assertEquals(listOf("nih"), notYetTypedAsDrawn())
+            keyboard.commitText("你", 1)
+            assertEquals(emptyList<String>(), notYetTypedAsDrawn())
+        }
+    }
+
+    private fun notYetTypedAsDrawn(): List<String> = DrawnWords().also { view.draw(it) }.words
 
     @Test
     fun hardwareKeysReachTheProgram() {

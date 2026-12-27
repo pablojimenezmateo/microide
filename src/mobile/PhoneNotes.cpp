@@ -9,6 +9,7 @@
 #include "mobile/NoteView.h"
 #include "mobile/ShownText.h"
 #include "platform/Trash.h"
+#include "project/NoteHistory.h"
 #include "project/NotesSyncPolicy.h"
 #include "util/StringUtil.h"
 #include "util/TextFileIO.h"
@@ -52,6 +53,10 @@ std::optional<std::filesystem::path> FreePlace(const std::filesystem::path& want
 }
 
 constexpr std::string_view kGone = "It is not there any more.";
+
+bool Shows(const std::string& on_disk, std::string_view shown) {
+  return on_disk == shown || ShownText(on_disk) == shown;
+}
 
 std::string WithParagraph(std::string note, std::string_view text) {
   while (!note.empty() && !note.ends_with("\n\n")) {
@@ -502,6 +507,30 @@ PhoneNotes::Saved PhoneNotes::Save(std::string_view path, const std::string& bas
     return {.problem = std::move(problem), .text = {}, .copy = {}};
   }
   return {.problem = {}, .text = std::move(saved.text), .copy = {}};
+}
+
+bool PhoneNotes::WasSaved(std::string_view path, std::string_view base, std::string_view text) const {
+  const std::filesystem::path note = root_ / path;
+  if (!notes::NoteFolderOf(note, root_).has_value()) {
+    return false;
+  }
+  const std::optional<std::string> current = util::ReadTextFile(note);
+  if (!current.has_value() || Shows(*current, base)) {
+    return false;
+  }
+  if (Shows(*current, text)) {
+    return true;
+  }
+  for (const notes::NoteVersion& version : notes::ListVersions(root_, path)) {
+    const std::string held = util::ReadTextFile(version.file).value_or(std::string());
+    if (Shows(held, base)) {
+      return false;
+    }
+    if (Shows(held, text)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 PhoneNotes::Saved PhoneNotes::KeepAsCopy(const std::filesystem::path& note, const std::string& text,

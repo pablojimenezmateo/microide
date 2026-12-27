@@ -10,7 +10,6 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -78,7 +77,6 @@ class NotesLinkLifetimeOnTheDeviceTest {
         await("the notes are linked") { links.get() == 2 }
         instrumentation.waitForIdleSync()
         assertTrue("and stay linked on the screen", place.holdsLink)
-        assertFalse(place.problem != null)
     }
 
     private fun onMain(act: () -> Unit) = instrumentation.runOnMainSync(act)

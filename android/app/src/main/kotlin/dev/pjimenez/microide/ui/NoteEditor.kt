@@ -12,13 +12,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-private const val NOT_OPEN = "The notes are not open yet."
-
 class NoteEditor(
     path: String,
     private val scope: CoroutineScope,
-    private val read: suspend (NoteEditor) -> Loaded<String>?,
-    private val write: suspend (NoteEditor, base: String, text: String) -> Loaded<SavedNote>?,
+    private val read: suspend (NoteEditor) -> Loaded<String>,
+    private val write: suspend (NoteEditor, base: String, text: String) -> Loaded<SavedNote>,
+    private val wasSaved: suspend (NoteEditor, UnsavedText) -> Loaded<Boolean>,
     private val onSaved: () -> Unit,
 ) {
     var path by mutableStateOf(path)
@@ -29,7 +28,7 @@ class NoteEditor(
     private val order = Mutex()
     private var base by mutableStateOf("")
     private var attaching = 0
-    private var isRestored = false
+    private var restored: UnsavedText? = null
 
     var isLoaded by mutableStateOf(false)
         private set
@@ -51,36 +50,42 @@ class NoteEditor(
         show(unsaved.text)
         base = unsaved.base
         isLoaded = true
-        isRestored = true
+        restored = unsaved
     }
 
     fun refresh(): Job = scope.launch {
         order.withLock {
-            if (hasUnsaved) {
-                return@withLock
+            if (!hasUnsaved) {
+                showWhatIsOnDisk()
             }
-            when (val note = read(this@NoteEditor)) {
-                null -> Unit
-                is Loaded.Failed -> problem = note.message
-                is Loaded.Ready -> {
-                    if (!hasUnsaved) {
-                        show(note.value)
-                    }
-                    isLoaded = true
-                    problem = null
+        }
+    }
+
+    private suspend fun showWhatIsOnDisk() {
+        when (val note = read(this)) {
+            is Loaded.Failed -> problem = note.message
+            is Loaded.Ready -> {
+                if (!hasUnsaved) {
+                    show(note.value)
                 }
+                isLoaded = true
+                problem = null
             }
         }
     }
 
     fun save(): Job = scope.launch {
         order.withLock {
-            val sent = text
-            if (!hasUnsaved || wasSavedBeforeTheAppEnded(sent)) {
+            if (!hasUnsaved) {
                 return@withLock
             }
+            learnWhatWasSaved()
+            if (!hasUnsaved) {
+                showWhatIsOnDisk()
+                return@withLock
+            }
+            val sent = text
             when (val done = write(this@NoteEditor, base, sent)) {
-                null -> Unit
                 is Loaded.Failed -> problem = done.message
                 is Loaded.Ready -> {
                     val saved = done.value
@@ -98,16 +103,16 @@ class NoteEditor(
         }
     }
 
-    private suspend fun wasSavedBeforeTheAppEnded(sent: String): Boolean {
-        if (!isRestored) {
-            return false
+    private suspend fun learnWhatWasSaved() {
+        val kept = restored ?: return
+        val landed = wasSaved(this, kept) as? Loaded.Ready ?: return
+        restored = null
+        if (landed.value) {
+            base = kept.text
         }
-        val onDisk = read(this) ?: return true
-        isRestored = false
-        return (onDisk is Loaded.Ready && onDisk.value == sent).also { if (it) base = sent }
     }
 
-    fun attach(store: suspend () -> Loaded<String>?): Job {
+    fun attach(store: suspend () -> Loaded<String>): Job {
         attaching++
         pictureProblem = null
         return scope.launch {
@@ -118,7 +123,7 @@ class NoteEditor(
                 if (isLoaded) {
                     insertStored(store())
                 } else {
-                    reportPicture(problem ?: NOT_OPEN)
+                    pictureProblem = problem
                 }
             } finally {
                 attaching--
@@ -126,8 +131,7 @@ class NoteEditor(
         }
     }
 
-    private suspend fun insertStored(link: Loaded<String>?) = when (link) {
-        null -> reportPicture(NOT_OPEN)
+    private suspend fun insertStored(link: Loaded<String>) = when (link) {
         is Loaded.Failed -> reportPicture(link.message)
         is Loaded.Ready -> {
             insert(link.value)

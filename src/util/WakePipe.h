@@ -1,14 +1,13 @@
 #pragma once
 
-#include <algorithm>
-#include <cerrno>
-#include <chrono>
-#include <cstdint>
+#include <cstddef>
+#include <span>
 
 #include <fcntl.h>
 #include <poll.h>
 #include <unistd.h>
 
+#include "util/Poll.h"
 #include "util/PosixPipe.h"
 
 #include <mutex>
@@ -92,14 +91,7 @@ class WakePipe {
       fds[nfds].events = POLLIN;
       ++nfds;
     }
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
-    int ready = ::poll(fds, nfds, timeout_ms);
-    while (ready < 0 && errno == EINTR) {
-      const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
-      ready = timeout_ms < 0 ? ::poll(fds, nfds, -1)
-                             : ::poll(fds, nfds, static_cast<int>(std::max<std::int64_t>(0, left.count())));
-    }
-    if (ready <= 0) {
+    if (PollThroughSignals(std::span(fds, static_cast<std::size_t>(nfds)), timeout_ms) <= 0) {
       return false;
     }
     if (wake_index >= 0 && (fds[wake_index].revents & POLLIN) != 0) {

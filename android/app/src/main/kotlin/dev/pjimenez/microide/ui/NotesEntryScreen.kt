@@ -26,25 +26,20 @@ fun moveDestinations(path: String, isFolder: Boolean, folders: List<String>): Li
     (listOf("") + folders).filter { it != parentOf(path) && !(isFolder && (it == path || it.startsWith("$path/"))) }
 
 @Composable
-fun NotesEntryScreen(notes: NotesPlace, path: String, isFolder: Boolean, onGone: () -> Unit) {
+fun NotesEntryScreen(notes: NotesPlace, path: String, isFolder: Boolean) {
     var doing by rememberSaveable { mutableStateOf(Doing.Nothing) }
     var problem by rememberSaveable { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     fun change(act: suspend () -> String?) {
-        scope.launch {
-            problem = act()
-            if (problem == null) {
-                onGone()
-            }
-        }
+        scope.launch { problem = act() }
     }
 
     Page {
         Line("In ${folderDisplay(parentOf(path))}", Tone.Muted)
         when (doing) {
             Doing.Renaming -> NameEditor("New name", entryName(path, isFolder), "Rename", onDone = { doing = Doing.Nothing }) { name ->
-                notes.rename(path, isFolder, name).also { if (it == null) onGone() }
+                notes.rename(path, isFolder, name)
             }
             Doing.Moving -> {
                 Destinations(notes, path, isFolder) { destination -> change { notes.move(path, isFolder, destination) } }

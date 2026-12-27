@@ -300,6 +300,9 @@ void TestMirrorStoreDefaultDirectory() {
   const auto other = MirrorStore::DefaultDirectory(long_host + "2223", "/srv/app");
   Expect(one != other, "two hosts alike in all that fits a name do not share a mirror: " + one.string());
   Expect(one.parent_path().filename().string().size() <= 64, "and the name still fits");
+  const auto with_a_port = MirrorStore::DefaultDirectory("box:22", "/srv/app");
+  Expect(with_a_port != MirrorStore::DefaultDirectory("box_22", "/srv/app"),
+         "a host with a port and a host named like it do not share a mirror: " + with_a_port.string());
 }
 
 }

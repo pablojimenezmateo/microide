@@ -264,6 +264,10 @@ char* mi_notes_save(MiNotes* notes, MiText path, MiText base, MiText text) {
   return mobile::Done(JsonObject{{"text", std::move(saved.text)}, {"copy", std::move(saved.copy)}});
 }
 
+int mi_notes_was_saved(MiNotes* notes, MiText path, MiText base, MiText text) {
+  return notes->phone.WasSaved(Text(path), Text(base), Text(text)) ? 1 : 0;
+}
+
 char* mi_notes_toggle_task(MiNotes* notes, MiText path, int line, MiText shown) {
   return Outcome(notes->phone.ToggleTask(Text(path), static_cast<std::uint32_t>(line), Text(shown)));
 }

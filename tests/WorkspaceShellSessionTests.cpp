@@ -812,10 +812,7 @@ void PlantProjectConfigFromBeforeGlobalThemes(const std::filesystem::path& root,
          "the older project config is on disk");
 }
 
-enum class UserConfigBefore { None, WithoutATheme };
-
-std::string ColorschemeAfterOpening(std::string_view saved_in_project, std::optional<std::string> user_level,
-                                    UserConfigBefore before = UserConfigBefore::None) {
+std::string ColorschemeAfterOpening(std::string_view saved_in_project, std::optional<std::string> user_level) {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "front-project";
   WriteFile(root / "README.md", "front\n");
@@ -824,17 +821,8 @@ std::string ColorschemeAfterOpening(std::string_view saved_in_project, std::opti
   if (!saved_in_project.empty()) {
     PlantProjectConfigFromBeforeGlobalThemes(root.lexically_normal(), saved_in_project);
   }
-  if (before == UserConfigBefore::WithoutATheme) {
-    WorkspaceShell writer;
-    WorkspaceShellTestAccess::SetRawUserSetting(writer, "editor.tab_size", "3");
-    WorkspaceShellTestAccess::SaveUserConfig(writer);
-    WorkspaceShellTestAccess::FlushPendingStateWrites(writer);
-  }
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
-  if (before == UserConfigBefore::WithoutATheme) {
-    Expect(WorkspaceShellTestAccess::RestoreUserConfig(shell), "the older user config is read");
-  }
   if (user_level.has_value()) {
     WorkspaceShellTestAccess::SetRawUserSetting(shell, "editor.colorscheme", *user_level);
     WorkspaceShellTestAccess::SaveUserConfig(shell);
@@ -847,7 +835,8 @@ std::string ColorschemeAfterOpening(std::string_view saved_in_project, std::opti
   Expect(light_painted == (chosen == "light"), "the window paints the theme the setting names: " + chosen);
   WorkspaceShellTestAccess::FlushPendingStateWrites(shell);
   WorkspaceShell next_start;
-  Expect(WorkspaceShellTestAccess::RestoreUserConfig(next_start), "the user config was written");
+  Expect(WorkspaceShellTestAccess::RestoreUserConfig(next_start) == user_level.has_value(),
+         "the user config is written when the user chose something");
   WorkspaceShellTestAccess::LoadThemes(next_start);
   Expect(WorkspaceShellTestAccess::GetSettingValue(next_start, "editor.colorscheme").value_or("?") == chosen,
          "the choice is the global value from now on");
@@ -1078,30 +1067,14 @@ void TestToggleThemeFlipsToTheLastUsedThemeOfTheOtherPolarity() {
   Expect(active() == "dusk", "and back to the dark theme used last, not dark: " + active());
 }
 
-void TestAnOldLightSchemeInTheFrontProjectBecomesTheGlobalTheme() {
-  const std::string chosen = ColorschemeAfterOpening("dukelight-tc", std::nullopt);
-  Expect(chosen == "light", "an old light scheme saved in the front project gives light, got " + chosen);
-}
-
 void TestNoSavedSchemeGivesSoftDark() {
   const std::string chosen = ColorschemeAfterOpening({}, std::nullopt);
   Expect(chosen == "dark-soft", "with nothing saved the global theme is the default, dark-soft, got " + chosen);
 }
 
-void TestAnOldDarkSchemeInTheFrontProjectBecomesSoftDark() {
-  const std::string chosen = ColorschemeAfterOpening("monokai", std::nullopt);
-  Expect(chosen == "dark-soft", "an old dark scheme saved in the front project gives the default dark, got " + chosen);
-  const std::string named_default = ColorschemeAfterOpening("default", std::nullopt);
-  Expect(named_default == "dark-soft", "a project that saved \"default\" gives dark-soft, got " + named_default);
-}
-
-void TestAnOlderUserConfigWithoutAThemeAdoptsSoftDark() {
-  const std::string nothing = ColorschemeAfterOpening({}, std::nullopt, UserConfigBefore::WithoutATheme);
-  Expect(nothing == "dark-soft", "an older config with no theme line and a project with none gives dark-soft, got " +
-                                     nothing);
-  const std::string named_default = ColorschemeAfterOpening("default", std::nullopt, UserConfigBefore::WithoutATheme);
-  Expect(named_default == "dark-soft",
-         "an older config with no theme line and a project that saved default gives dark-soft, got " + named_default);
+void TestASchemeSavedInAProjectIsNotRead() {
+  const std::string chosen = ColorschemeAfterOpening("light", std::nullopt);
+  Expect(chosen == "dark-soft", "the theme is not project state, so the default stands, got " + chosen);
 }
 
 void TestTheSettingsQueryNamesEachThemeAsTheRowShowsIt() {
@@ -1232,8 +1205,6 @@ void TestAReloadWarnsPerFileUpToThreeThenOnce() {
 }
 
 void TestALiteralDarkStaysDark() {
-  const std::string adopted = ColorschemeAfterOpening("dark", std::nullopt);
-  Expect(adopted == "dark", "a project that saved dark is adopted as Dark, not the default, got " + adopted);
   const std::string saved = ColorschemeAfterOpening({}, std::string("dark"));
   Expect(saved == "dark", "a user-level dark stays Dark, got " + saved);
 }
@@ -4305,6 +4276,41 @@ void TestWorkspaceShellMarkResolvedAsksAboutUnresolvedConflicts() {
          "the second Mark Resolved keeps the result as shown, not '" + merge.status_message + "'");
 }
 
+void TestMarkResolvedAsksAboutTheMarkersOfTheResultAsItIs() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  WriteFile(root / "base.txt", "zero\none\ntwo\n");
+  WriteFile(root / "incoming.txt", "zero\none incoming\ntwo\n");
+  WriteFile(root / "current.txt", "zero\none current\ntwo\n");
+  WriteFile(root / "result.txt", "zero\n<<<<<<< HEAD\none current\n=======\none incoming\n>>>>>>> incoming\ntwo\n");
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  Expect(WorkspaceShellTestAccess::OpenMergeEditor(shell, root / "base.txt", root / "incoming.txt",
+                                                   root / "current.txt", root / "result.txt"),
+         "the merge editor opens");
+  auto& merge = WorkspaceShellTestAccess::ActiveMerge(shell);
+  const auto mark_and_expect_question = [&](const std::string& about, const std::string& when) {
+    merge.status_message.clear();
+    WorkspaceShellTestAccess::MarkMergeResolved(shell);
+    Expect(merge.status_message.find(about) != std::string::npos,
+           when + " asks about \"" + about + "\", not '" + merge.status_message + "'");
+  };
+  const auto type_at_top = [&](const char* text) {
+    merge.result_viewport.MoveCursorTo(0, 0);
+    merge.result_viewport.InsertText(text);
+  };
+  type_at_top("<<<<<<< HEAD\n");
+  mark_and_expect_question("still unresolved", "the first Mark Resolved");
+  mark_and_expect_question("markers remain", "the second Mark Resolved");
+  type_at_top(">>>>>>> other\n");
+  mark_and_expect_question("still unresolved", "Mark Resolved after an edit");
+  mark_and_expect_question("markers remain", "Mark Resolved after another marker was typed");
+  merge.status_message.clear();
+  WorkspaceShellTestAccess::MarkMergeResolved(shell);
+  Expect(merge.status_message.find("Choose Mark Resolved again") == std::string::npos,
+         "both questions are answered, so nothing is asked: '" + merge.status_message + "'");
+}
+
 void TestWorkspaceShellSavingASettingKeepsACommitDraftNotShownYet() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -6082,6 +6088,8 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellMergeResetConflictFromTheKeyAndTheCommand);
   AddTest(tests, "WorkspaceShell/MarkResolvedAsksAboutUnresolvedConflicts",
           TestWorkspaceShellMarkResolvedAsksAboutUnresolvedConflicts);
+  AddTest(tests, "WorkspaceShell/MarkResolvedAsksAboutTheMarkersOfTheResultAsItIs",
+          TestMarkResolvedAsksAboutTheMarkersOfTheResultAsItIs);
   AddTest(tests, "WorkspaceShell/RestoreSessionKeepsATypedGitConflictResult",
           TestWorkspaceShellRestoreSessionKeepsATypedGitConflictResult);
   AddTest(tests, "WorkspaceShell/RestoreSessionKeepsAConflictResultBesideTheFilesUnsavedBuffer",
@@ -6156,11 +6164,8 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellARestoredUnsavedBufferIsNotAutosaved);
   AddTest(tests, "WorkspaceShell/RestoredProjectTabBadgeColorsHydrateOnStartup",
           TestWorkspaceShellRestoredProjectTabBadgeColorsHydrateOnStartup);
-  AddTest(tests, "WorkspaceShell/Theme/AnOldLightSchemeInTheFrontProjectBecomesTheGlobalTheme",
-          TestAnOldLightSchemeInTheFrontProjectBecomesTheGlobalTheme);
   AddTest(tests, "WorkspaceShell/Theme/NoSavedSchemeGivesSoftDark", TestNoSavedSchemeGivesSoftDark);
-  AddTest(tests, "WorkspaceShell/Theme/AnOldDarkSchemeInTheFrontProjectBecomesSoftDark",
-          TestAnOldDarkSchemeInTheFrontProjectBecomesSoftDark);
+  AddTest(tests, "WorkspaceShell/Theme/ASchemeSavedInAProjectIsNotRead", TestASchemeSavedInAProjectIsNotRead);
   AddTest(tests, "WorkspaceShell/Theme/ALiteralDarkStaysDark", TestALiteralDarkStaysDark);
   AddTest(tests, "WorkspaceShell/Theme/AThemeFailingTheContrastCheckLoadsAndWarnsOnceWhenChosen",
           TestAThemeFailingTheContrastCheckLoadsAndWarnsOnceWhenChosen);
@@ -6169,8 +6174,6 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/Theme/AReloadWarnsPerFileUpToThreeThenOnce", TestAReloadWarnsPerFileUpToThreeThenOnce);
   AddTest(tests, "WorkspaceShell/Theme/TheSettingsQueryNamesEachThemeAsTheRowShowsIt",
           TestTheSettingsQueryNamesEachThemeAsTheRowShowsIt);
-  AddTest(tests, "WorkspaceShell/Theme/AnOlderUserConfigWithoutAThemeAdoptsSoftDark",
-          TestAnOlderUserConfigWithoutAThemeAdoptsSoftDark);
   AddTest(tests, "WorkspaceShell/Theme/TheColorschemeDefaultIsSoftDark", TestTheColorschemeDefaultIsSoftDark);
   AddTest(tests, "WorkspaceShell/Theme/ToggleFromLightWithNoDarkUsedGoesToSoftDark",
           TestToggleFromLightWithNoDarkUsedGoesToSoftDark);

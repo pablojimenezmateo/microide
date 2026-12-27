@@ -70,6 +70,55 @@ std::optional<std::string> RealInRootPath(const std::filesystem::path& root, con
   return text;
 }
 
+class RealFolders {
+ public:
+  explicit RealFolders(int root_fd) : root_fd_(root_fd) {}
+
+  bool Hold(std::string_view path) {
+    const std::size_t slash = path.rfind('/');
+    if (slash == std::string_view::npos) {
+      return true;
+    }
+    const std::string_view folder = path.substr(0, slash);
+    if (folder == last_folder_) {
+      return last_is_real_;
+    }
+    std::string key(folder);
+    const auto known = is_real_.find(key);
+    const bool real = known != is_real_.end() ? known->second : Hold(folder) && IsAFolder(key);
+    if (known == is_real_.end()) {
+      is_real_.emplace(key, real);
+    }
+    last_folder_ = std::move(key);
+    last_is_real_ = real;
+    return real;
+  }
+
+ private:
+  bool IsAFolder(const std::string& path) const {
+    struct stat info {};
+    return ::fstatat(root_fd_, path.c_str(), &info, AT_SYMLINK_NOFOLLOW) == 0 && S_ISDIR(info.st_mode);
+  }
+
+  int root_fd_;
+  std::unordered_map<std::string, bool> is_real_;
+  std::string last_folder_;
+  bool last_is_real_ = true;
+};
+
+void LeaveOutWriteTemporaries(const std::filesystem::path& root, std::vector<std::string>& paths) {
+  std::erase_if(paths, [&](const std::string& path) {
+    const std::string_view name = std::string_view(path).substr(path.rfind('/') + 1);
+    if (!project::remote::TreeWriteTemporaryOwner(name).has_value()) {
+      return false;
+    }
+    if (project::remote::TreeWriteTemporaryIsAbandoned(name)) {
+      (void)project::remote::DeleteTreeEntry(root, path, project::remote::Precondition::Anything());
+    }
+    return true;
+  });
+}
+
 constexpr int kMaxLinkHops = 40;
 
 struct HashedFile {
@@ -349,16 +398,7 @@ std::optional<std::vector<std::string>> WorkspaceTree::ContentSet(bool* git, std
 std::optional<std::vector<ManifestRow>> WorkspaceTree::RowsFor(
     std::vector<std::string> paths, int root_fd, const std::function<bool()>& cancelled,
     std::string* error, std::unordered_map<std::string, CacheEntry>& out_cache) {
-  std::erase_if(paths, [&](const std::string& path) {
-    const std::string_view name = std::string_view(path).substr(path.rfind('/') + 1);
-    if (!project::remote::TreeWriteTemporaryOwner(name).has_value()) {
-      return false;
-    }
-    if (project::remote::TreeWriteTemporaryIsAbandoned(name)) {
-      (void)project::remote::DeleteTreeEntry(root_, path, project::remote::Precondition::Anything());
-    }
-    return true;
-  });
+  LeaveOutWriteTemporaries(root_, paths);
   struct PendingHash {
     std::size_t row = 0;
     bool follow = false;
@@ -385,12 +425,13 @@ std::optional<std::vector<ManifestRow>> WorkspaceTree::RowsFor(
     }
     pending.push_back(PendingHash{rows.size(), follow});
   };
+  RealFolders folders(root_fd);
   for (std::string& path : paths) {
     if (cancelled && (rows.size() & 255) == 0 && cancelled()) {
       *error = "cancelled";
       return std::nullopt;
     }
-    if (!IsSafeRelativePath(path)) {
+    if (!IsSafeRelativePath(path) || !folders.Hold(path)) {
       continue;
     }
     struct stat info {};

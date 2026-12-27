@@ -11,8 +11,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import dev.pjimenez.microide.bridge.KeyKind
 import dev.pjimenez.microide.bridge.KeyRing
+import dev.pjimenez.microide.bridge.KeyState
 import dev.pjimenez.microide.bridge.KeystoreKeys
-import dev.pjimenez.microide.bridge.SavedKey
 import dev.pjimenez.microide.ui.theme.Line
 import dev.pjimenez.microide.ui.theme.Page
 import dev.pjimenez.microide.ui.theme.PickOne
@@ -24,39 +24,48 @@ import kotlinx.coroutines.launch
 internal sealed interface KeysPage {
     data class Failed(val message: String) : KeysPage
 
-    data object MakeKeys : KeysPage
+    data class MakeKeys(val lost: List<KeyKind>) : KeysPage
 
     data object Made : KeysPage
 }
 
-internal fun keysPage(loaded: Loaded<Map<KeyKind, SavedKey?>>): KeysPage =
+internal fun keysPage(loaded: Loaded<Map<KeyKind, KeyState>>): KeysPage =
     when (loaded) {
         is Loaded.Failed -> KeysPage.Failed(loaded.message)
-        is Loaded.Ready -> if (loaded.value.values.any { it == null }) KeysPage.MakeKeys else KeysPage.Made
+        is Loaded.Ready -> if (loaded.value.values.all { it == KeyState.Made }) {
+            KeysPage.Made
+        } else {
+            KeysPage.MakeKeys(loaded.value.filterValues { it == KeyState.Lost }.keys.toList())
+        }
     }
 
 @Composable
 fun KeysScreen(keys: KeyRing, unlock: suspend () -> Boolean) {
     var generation by remember { mutableIntStateOf(0) }
     var problem by remember { mutableStateOf("") }
+    var isMaking by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val page = keysPage(loadedOffScreen(generation) { keys.saved() } ?: return)
+    val page = keysPage(loadedOffScreen(generation) { keys.states() } ?: return)
     val context = LocalContext.current
     val locked = remember(generation) { context.getSystemService(KeyguardManager::class.java).isDeviceSecure }
 
     Page {
         if (page is KeysPage.Failed) {
             Line(page.message, Tone.Error)
-        } else if (page == KeysPage.MakeKeys) {
+        } else if (page is KeysPage.MakeKeys) {
             Line("The phone makes two keys: the terminal key, which needs your fingerprint or screen lock, and the background key, which the host allows only to sync notes and report activity.")
+            page.lost.forEach {
+                Line("The phone's keystore lost the ${it.wire} key. Make it again, then replace its line on each host.", Tone.Warning)
+            }
             if (!locked) {
                 Line("Set a screen lock in the phone's settings first: the terminal key is usable only after you unlock.", Tone.Warning)
             }
-            PrimaryAction("Make keys", enabled = locked) {
+            PrimaryAction("Make keys", enabled = locked && !isMaking) {
+                isMaking = true
                 scope.launch {
                     problem = attempt({ it }) {
                         for (kind in offScreen { keys.missing() }) {
-                            val keystore = offScreen { keys.prepare(kind) }
+                            val keystore = offScreen { keys.startOver(kind) }
                             if (KeystoreKeys.needsUnlock(keystore) && !unlock()) {
                                 return@attempt "The terminal key is made once you unlock the phone."
                             }
@@ -64,6 +73,7 @@ fun KeysScreen(keys: KeyRing, unlock: suspend () -> Boolean) {
                         }
                         ""
                     }
+                    isMaking = false
                     generation++
                 }
             }

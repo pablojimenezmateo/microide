@@ -262,10 +262,9 @@ bool TerminalScreen::WriteHeader(const terminal::TerminalCursorSnapshot& cursor,
   header[frame::kLocked] = static_cast<std::int32_t>(modifiers_.locked());
   header[frame::kSelecting] = selection_.has_value() ? 1 : 0;
   header[frame::kBell] = bell ? 1 : 0;
-  const bool shown = cursor.visible && cursor.row >= first_row && cursor.row - first_row < rows_ &&
-                     cursor.column < columns_;
-  if (shown) {
-    header[frame::kCursorShown] = 1;
+  const bool in_view = cursor.row >= first_row && cursor.row - first_row < rows_ && cursor.column < columns_;
+  if (in_view) {
+    header[frame::kCursorShown] = cursor.visible ? 1 : 0;
     header[frame::kCursorRow] = Int(cursor.row - first_row);
     header[frame::kCursorColumn] = Int(cursor.column);
     header[frame::kCursorShape] = static_cast<std::int32_t>(cursor.shape);

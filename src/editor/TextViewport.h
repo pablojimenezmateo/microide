@@ -326,6 +326,8 @@ class TextViewport {
   bool PlainAsciiThroughColumn(std::size_t line, std::size_t column) const;
   std::size_t PlainAsciiPrefixEnd(std::size_t line, std::size_t probe) const;
   std::size_t cursor_visual_row() const;
+  std::size_t CursorVisualRowForCaret(const TextPosition& caret,
+                                      WrapRowAffinity affinity = WrapRowAffinity::kNextRow) const;
   std::size_t scroll_line() const { return scroll_line_; }
   std::size_t horizontal_scroll() const { return horizontal_scroll_; }
   std::size_t visible_lines() const { return visible_lines_; }
@@ -882,8 +884,6 @@ class TextViewport {
   };
   std::size_t VisualColumnFrom(std::size_t line, std::size_t column, VisualColumnMark from) const;
   std::size_t CursorVisualRow() const;
-  std::size_t CursorVisualRowForCaret(const TextPosition& caret,
-                                      WrapRowAffinity affinity = WrapRowAffinity::kNextRow) const;
   std::size_t CaretVisualRow(const TextPosition& caret,
                              WrapRowAffinity affinity,
                              std::optional<std::size_t> caret_visual) const;

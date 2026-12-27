@@ -22,42 +22,8 @@ TD-462 (won't-do) and TD-463 (resolved) moved on 2026-12-09 to
 `guidelines/tech-debt/archive/2026-12-09-resolved-debt-ledger.md`.
 TD-459, 474, 475 and 479 (resolved) moved on 2026-12-22 to
 `guidelines/tech-debt/archive/2026-12-22-resolved-debt-ledger.md`.
-TD-464 and TD-481 (resolved) moved on 2026-12-27 to
+TD-464, TD-478 and TD-481 (resolved) moved on 2026-12-27 to
 `guidelines/tech-debt/archive/2026-12-27-resolved-debt-ledger.md`.
-
-### TD-2026-12-20-478 — a hung name lookup holds a phone's connection attempt past its budget and its cancel.
-
-The phone's ssh opener (`src/mobile/SshLink.cpp`, `ConnectSocket`) resolves the
-host with a blocking `getaddrinfo` before it creates the socket that the open's
-budget and its cancel act on. A resolver that does not answer therefore holds the
-attempt for its own timeouts. In AOSP's DnsResolver (`res_send.cpp`) those are 5 s
-per name server per try, with 2 tries. Measured on the API 33 emulator, whose one
-name server forwarded to an address that never answers: `getaddrinfo` as
-`ConnectSocket` calls it gave up after 10.0 s (four lookups, 10012-10035 ms). A
-network with more silent name servers was not measured. Nothing blocks a tap: `Stop()`
-returns at once, and the app closes a link on its own `link-close` thread. But the
-host reads Connecting… until the lookup gives up, then Disconnected, and closing
-the link waits for it on that thread. A detached resolver thread is rejected.
-The fix without one is Android's own asynchronous lookup (`android_res_nquery`,
-API 29, below the app's minimum of 33): it returns a descriptor the opener can poll
-together with the budget and a socket registered with the cancel, and
-`android_res_cancel` drops the query. Its cost is a second, Android-only resolver
-path that the desktop tests cannot reach.
-
-Looked at again on 2026-12-27, and not fixed, because every cancellable lookup
-resolves fewer names than `getaddrinfo` does. `android_res_nquery` and the Java
-`DnsResolver.query` (API 29, with a `CancellationSignal`) are the same path in the
-platform: one raw query through `resolv_res_nsend`. In the DnsResolver module's
-sources that path sets no mDNS flag, walks no search domains and reads no hosts
-table; all three live in `getaddrinfo.cpp` only (`setMdnsFlag` and `res_searchN`
-in `dns_getaddrinfo`, `files_getaddrinfo`). So a host saved as `desk.local`, or by
-a short name that the network's search domain completes, would stop resolving.
-`android_getaddrinfofornetwork` keeps the semantics and blocks like `getaddrinfo`.
-What keeps every name is the blocking platform lookup on a thread that the attempt
-does not wait for (on the Kotlin side `InetAddress.getAllByName`, the addresses
-handed to the bridge), which is the parked thread that was rejected. The choice is
-the user's: fewer names with a real cancel, or every name with a pool thread held
-until the platform gives up (10 s measured).
 
 ### TD-2026-12-27-485 — what the soak still does not reach on purpose.
 
@@ -84,20 +50,26 @@ microide runs on, so the whole fix is to stop refusing it on both sides at once 
 server ship together), after which the gate's message and the name refusal go too. Not done with
 the soak's fix because it loosens the check every path from a host passes.
 
-### TD-2026-12-27-489 — what the full read of `src/project/remote` and `src/server` left unfixed.
+### TD-2026-12-27-489 — two waits of the remote transport poll every millisecond.
 
-Its three confirmed defects are fixed (2026-12-27): the accept loop that spun without a free
-descriptor, a refused cancel of a port forward reported as done, and `microide-edit` losing the
-old text to a write cut short.
+`RemoteFrameTransport::Flush` (the end of a link) and `RemoteServer::AwaitSendRoom` (a stream to a
+client that reads slowly) sleep a millisecond between two looks at what is unwritten. The rest of
+what the full read of `src/project/remote` and `src/server` found is fixed (2026-12-27).
 
-Reported by the reader, not checked by a second one:
+### TD-2026-12-27-490 — what the full read of the editor, diff, merge, git and debug code left unfixed.
 
-- a `RemoteServerClient::Spawn` that times out leaves a host process nobody holds a handle to;
-- the output of an orphan past 4 MiB is dropped without a word;
-- `HashAt` and `RowsFor` guard only the last component of a path against symbolic links;
-- a mirror's folder maps `:` to `_`, so the hosts `h:22` and `h_22` share one;
-- `Flush` and `AwaitSendRoom` poll every millisecond;
-- the server's status table prints process arguments with their control characters.
+Its 23 confirmed defects are fixed (2026-12-27). Reported by the reader, not checked by a second
+one:
+
+- file or git work on the shell thread: the file watcher's path, `OpenGitConflictMerge` and
+  `ApplyCompareTabRefresh`;
+- the language server and debugger managers hold a raw launcher pointer;
+- the marks of a diff with more than 1024 hunks are pruned;
+- the flat fallback of `StructuralDiff` allocates per call;
+- `ShowFileInOpenReview` does not sync the open review with the disk;
+- a git refresh that is cancelled asks for no frame;
+- `CaretRectAt` does not count the hints between the caret and the place it is asked about;
+- undo restores a numeric scroll row, which is another place when the rows wrap differently.
 
 ## Guardrails — rejected experiments, do not retry
 

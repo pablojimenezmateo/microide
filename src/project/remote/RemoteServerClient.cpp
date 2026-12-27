@@ -405,11 +405,13 @@ std::optional<util::JsonValue> RemoteServerClient::Call(std::string_view method,
                                                         const util::JsonValue& params,
                                                         std::string* error,
                                                         std::chrono::milliseconds timeout,
-                                                        std::int64_t* error_code) {
+                                                        std::int64_t* error_code,
+                                                        std::function<void(const util::JsonValue&)> answered_late) {
   struct State {
     std::mutex mutex;
     std::condition_variable done;
     bool finished = false;
+    bool given_up = false;
     std::optional<util::JsonValue> result;
     std::string error;
     std::int64_t code = 0;
@@ -417,8 +419,16 @@ std::optional<util::JsonValue> RemoteServerClient::Call(std::string_view method,
   auto state = std::make_shared<State>();
   const std::uint64_t id = peer_.Request(
       method, params, Lane::Interactive,
-      [state](std::optional<util::JsonValue> result, std::optional<RemotePeer::RpcError> rpc) {
-        std::lock_guard lock(state->mutex);
+      [state, answered_late = std::move(answered_late)](std::optional<util::JsonValue> result,
+                                                        std::optional<RemotePeer::RpcError> rpc) {
+        std::unique_lock lock(state->mutex);
+        if (state->given_up) {
+          lock.unlock();
+          if (result.has_value() && answered_late) {
+            answered_late(*result);
+          }
+          return;
+        }
         state->result = std::move(result);
         if (rpc.has_value()) {
           state->error = rpc->message;
@@ -433,6 +443,7 @@ std::optional<util::JsonValue> RemoteServerClient::Call(std::string_view method,
   }
   std::unique_lock lock(state->mutex);
   if (!state->done.wait_for(lock, timeout, [&]() { return state->finished; })) {
+    state->given_up = true;
     *error = std::string(method) + " timed out";
     return std::nullopt;
   }
@@ -446,7 +457,7 @@ std::optional<util::JsonValue> RemoteServerClient::Call(std::string_view method,
 RemoteServerClient::Spawned RemoteServerClient::Spawn(
     const std::vector<std::string>& argv, const std::filesystem::path& host_cwd,
     const std::vector<std::pair<std::string, std::optional<std::string>>>& env,
-    bool keep_on_detach, ProcessEvents events) {
+    bool keep_on_detach, ProcessEvents events, std::chrono::milliseconds timeout) {
   util::JsonArray args;
   for (const std::string& arg : argv) {
     args.push_back(util::JsonValue(arg));
@@ -470,7 +481,8 @@ RemoteServerClient::Spawned RemoteServerClient::Spawn(
   }
   std::string error;
   const std::optional<util::JsonValue> reply =
-      Call("proc/spawn", util::JsonValue(std::move(params)), &error);
+      Call("proc/spawn", util::JsonValue(std::move(params)), &error, timeout, nullptr,
+           [this](const util::JsonValue& late) { EndUnclaimedProcess(late["handle"].AsInt(0)); });
   if (!reply.has_value() || (*reply)["handle"].AsInt(0) <= 0) {
     EndSpawn();
     return Spawned{.error = error.empty() ? "proc/spawn failed" : error};
@@ -479,6 +491,17 @@ RemoteServerClient::Spawned RemoteServerClient::Spawn(
   RegisterProcess(handle, std::move(events));
   EndSpawn();
   return Spawned{.handle = handle, .pid = static_cast<int>((*reply)["pid"].AsInt(-1))};
+}
+
+void RemoteServerClient::EndUnclaimedProcess(std::int64_t handle) {
+  if (handle <= 0) {
+    return;
+  }
+  const auto unclaimed = static_cast<std::uint64_t>(handle);
+  RegisterProcess(unclaimed, ProcessEvents{.output = {}, .exit = [this, unclaimed](std::optional<int>, std::optional<int>) {
+                                             Release(unclaimed);
+                                           }});
+  (void)Signal(unclaimed, "KILL");
 }
 
 void RemoteServerClient::EndSpawn() {

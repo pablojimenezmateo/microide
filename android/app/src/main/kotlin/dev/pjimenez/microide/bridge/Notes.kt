@@ -161,6 +161,8 @@ class Notes internal constructor(internal val handle: Long) {
     fun save(path: String, base: String, text: String): SavedNote =
         answer(NativeBridge.notesSave(handle, path, base, text)).let { SavedNote(it.getString("text"), it.getString("copy")) }
 
+    fun wasSaved(path: String, base: String, text: String): Boolean = NativeBridge.notesWasSaved(handle, path, base, text)
+
     fun toggleTask(path: String, line: Int, shown: String) {
         answer(NativeBridge.notesToggleTask(handle, path, line, shown))
     }

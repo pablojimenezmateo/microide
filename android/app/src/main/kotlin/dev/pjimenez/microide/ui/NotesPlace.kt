@@ -19,17 +19,19 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-class NotesPlace {
+class NotesPlace(private val onGone: (String) -> Unit = {}) {
     private val executor = Executors.newSingleThreadExecutor { Thread(it, "notes") }
     private val worker = executor.asCoroutineDispatcher()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var openedOnWorker: Notes? = null
-    private var notes: Notes? = null
+    private val opening = OnceOpen<Notes>(worker)
+    private val notes: Notes? get() = opening.opened
     private var wake: WakeWatch? = null
     private var starting = false
     private var closed = false
@@ -39,8 +41,6 @@ class NotesPlace {
     private var pulled by mutableLongStateOf(0)
     private var changed by mutableIntStateOf(0)
 
-    var problem by mutableStateOf<String?>(null)
-        private set
     var sync by mutableStateOf<NotesStatus?>(null)
         private set
     var syncProblem by mutableStateOf<String?>(null)
@@ -66,34 +66,31 @@ class NotesPlace {
         Companion.open?.takeIf { it !== this }?.shutDown()
         Companion.open = this
         starting = true
-        problem = null
+        opening.begin()
         scope.launch {
-            val opening = withContext(worker) {
+            val opened = withContext(worker) {
                 load { open().also { openedOnWorker = it }.also { it.syncUnder(conditions) } }
             }
-            when (val opened = opening) {
-                is Loaded.Failed -> {
-                    problem = opened.message
-                    endBackgroundSync()
-                }
+            opening.end(opened)
+            when (opened) {
+                is Loaded.Failed -> endBackgroundSync()
                 is Loaded.Ready -> {
-                    notes = opened.value
                     wake = WakeWatch(opened.value.wakeFd) { readNews(opened.value) }
                     changed++
                     editors.saveAll()
-                    relink(link)
+                    relink()
                 }
             }
             starting = false
         }
     }
 
-    fun relink(link: (Notes) -> Unit) {
-        this.link = link
+    fun relink() {
         val opened = notes ?: return
+        val linking = link ?: return
         holdsLink = true
         scope.launch {
-            val linked = withContext(worker) { load { link(opened) } }
+            val linked = withContext(worker) { load { linking(opened) } }
             syncProblem = (linked as? Loaded.Failed)?.message
             if (!isShown && backgroundSync == null) {
                 backgroundSync = BackgroundSync {}
@@ -108,7 +105,7 @@ class NotesPlace {
         endBackgroundSync()
         syncUnder(SyncConditions(inBackground = false, onWifi = false))
         if (linkStep(isShown, holdsLink, syncIsOver = false) == LinkStep.Relink) {
-            link?.also { relink(it) }
+            relink()
         }
     }
 
@@ -127,7 +124,8 @@ class NotesPlace {
     fun syncInBackground(onWifi: Boolean, open: () -> Notes, link: (Notes) -> Unit, done: () -> Unit) {
         backgroundSync = BackgroundSync(done)
         syncUnder(SyncConditions(inBackground = true, onWifi))
-        if (notes == null) start(open, link) else relink(link)
+        this.link = link
+        if (notes == null) start(open, link) else relink()
     }
 
     fun stopBackgroundSync() {
@@ -154,10 +152,7 @@ class NotesPlace {
         dropWhenHidden(syncIsOver = true)
     }
 
-    suspend fun <T> read(ask: (Notes) -> T): Loaded<T>? {
-        val opened = notes ?: return null
-        return withContext(worker) { load { ask(opened) } }
-    }
+    suspend fun <T> read(ask: (Notes) -> T): Loaded<T> = opening.ask(ask)
 
     val editors = NoteEditors { path ->
         NoteEditor(
@@ -165,15 +160,22 @@ class NotesPlace {
             scope,
             read = { editor -> read { it.read(editor.path).text } },
             write = { editor, base, text -> read { if (editor.isGone) SavedNote(text, "") else it.save(editor.path, base, text) } },
+            wasSaved = { editor, kept -> read { it.wasSaved(editor.path, kept.base, kept.text) } },
             onSaved = { changed++ },
         )
     }
 
-    suspend fun change(act: (Notes) -> Unit): String? {
+    suspend fun change(act: (Notes) -> Unit): String? = scope.async { changed(act) }.await()
+
+    private suspend fun changed(act: (Notes) -> Unit): String? {
         val done = read(act)
         changed++
         return (done as? Loaded.Failed)?.message
     }
+
+    private suspend fun takeAway(path: String, act: (Notes) -> Unit): String? = scope.async {
+        changed(act).also { if (it == null) onGone(path) }
+    }.await()
 
     suspend fun rename(path: String, isFolder: Boolean, name: String): String? =
         relocate(path, childPath(parentOf(path), if (isFolder) name else "$name.md"), isFolder) { it.rename(path, name) }
@@ -181,12 +183,12 @@ class NotesPlace {
     suspend fun move(path: String, isFolder: Boolean, destination: String): String? =
         relocate(path, childPath(destination, path.substringAfterLast('/')), isFolder) { it.move(path, destination) }
 
-    suspend fun delete(path: String): String? = change {
+    suspend fun delete(path: String): String? = takeAway(path) {
         it.delete(path)
         editors.follow(path, null)
     }
 
-    private suspend fun relocate(from: String, to: String, isFolder: Boolean, act: (Notes) -> Unit): String? = change {
+    private suspend fun relocate(from: String, to: String, isFolder: Boolean, act: (Notes) -> Unit): String? = takeAway(from) {
         try {
             act(it)
         } finally {
@@ -224,7 +226,7 @@ class NotesPlace {
         scope.cancel()
         wake?.close()
         wake = null
-        notes = null
+        opening.begin()
         executor.execute { openedOnWorker?.close() }
         executor.shutdown()
     }

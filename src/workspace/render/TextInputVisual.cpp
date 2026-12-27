@@ -56,9 +56,16 @@ SDL_FRect CaretRectAt(SDL_FRect caret, const editor::TextViewport& viewport, con
   if (at.line != viewport.cursor_line()) {
     return caret;
   }
-  const double columns = static_cast<double>(viewport.VisualColumnAt(at.line, at.column)) -
-                         static_cast<double>(viewport.cursor_visual_column());
-  caret.x += static_cast<float>(columns) * char_width;
+  const std::size_t caret_row = viewport.cursor_visual_row();
+  const std::size_t row = viewport.CursorVisualRowForCaret(at);
+  const auto column_shown = [&viewport](std::size_t visual_row, std::size_t visual_column) {
+    const auto placed = viewport.WrappedVisualRowLayout(visual_row);
+    return static_cast<double>(visual_column + placed.indent) - static_cast<double>(placed.visual_start);
+  };
+  caret.x += static_cast<float>(column_shown(row, viewport.VisualColumnAt(at.line, at.column)) -
+                                column_shown(caret_row, viewport.cursor_visual_column())) *
+             char_width;
+  caret.y += static_cast<float>(static_cast<double>(row) - static_cast<double>(caret_row)) * caret.h;
   return caret;
 }
 

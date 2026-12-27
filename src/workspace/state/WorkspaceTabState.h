@@ -276,8 +276,7 @@ struct MergeTabState {
   bool marked_resolved = false;
   bool index_stale = false;
   bool external_result_stale = false;
-  bool allow_conflict_marker_override = false;
-  bool marker_override_prompt_pending = false;
+  std::optional<std::uint64_t> markers_asked_about_at_revision;
   std::optional<MergeUnresolvedPrompt> unresolved_override_prompt;
   std::string status_message;
   editor::TextViewport::LineEnding result_line_ending = editor::TextViewport::LineEnding::LF;

@@ -81,6 +81,10 @@ JNIEXPORT void JNICALL Java_dev_pjimenez_microide_bridge_TerminalNative_scroll(J
   mi_terminal_scroll(Handle(handle), rows);
 }
 
+JNIEXPORT void JNICALL Java_dev_pjimenez_microide_bridge_TerminalNative_followOutput(JNIEnv*, jclass, jlong handle) {
+  mi_terminal_follow_output(Handle(handle));
+}
+
 JNIEXPORT jboolean JNICALL Java_dev_pjimenez_microide_bridge_TerminalNative_frame(JNIEnv*, jclass, jlong handle) {
   return mi_terminal_frame(Handle(handle)) != 0 ? JNI_TRUE : JNI_FALSE;
 }

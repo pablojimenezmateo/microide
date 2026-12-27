@@ -17,10 +17,6 @@ namespace microide::mobile {
 
 namespace {
 
-struct AddressesFree {
-  void operator()(addrinfo* addresses) const { ::freeaddrinfo(addresses); }
-};
-
 constexpr std::chrono::milliseconds kNextAddressAfter{250};
 constexpr std::string_view kDialTimedOut = "Timed out connecting";
 
@@ -106,20 +102,15 @@ std::optional<DialedSocket> DialFirstReachable(const addrinfo* addresses,
   return std::nullopt;
 }
 
-std::optional<DialedSocket> DialHost(const std::string& address, std::uint16_t port,
+std::optional<DialedSocket> DialHost(HostLookup& lookup, const std::string& address, std::uint16_t port,
                                      const std::shared_ptr<project::remote::StreamCancel>& cancel,
                                      std::chrono::steady_clock::time_point deadline, std::string* error) {
-  addrinfo hints{};
-  hints.ai_family = AF_UNSPEC;
-  hints.ai_socktype = SOCK_STREAM;
-  addrinfo* found = nullptr;
-  const std::string service = std::to_string(port);
-  if (const int failed = ::getaddrinfo(address.c_str(), service.c_str(), &hints, &found); failed != 0) {
-    *error = "Could not resolve " + address + ": " + ::gai_strerror(failed);
+  HostAddresses found = lookup.Find(address, port, cancel, deadline);
+  if (found.first == nullptr) {
+    *error = std::move(found.problem);
     return std::nullopt;
   }
-  const std::unique_ptr<addrinfo, AddressesFree> addresses(found);
-  return DialFirstReachable(addresses.get(), cancel, deadline, error);
+  return DialFirstReachable(found.first.get(), cancel, deadline, error);
 }
 
 }

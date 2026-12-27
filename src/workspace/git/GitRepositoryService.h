@@ -93,7 +93,6 @@ class GitRepositoryService {
   std::optional<GitSidebarState::RefreshSnapshot> pending_sidebar_snapshot_;
   std::uint64_t refresh_generation_ = 0;
   bool refresh_in_flight_ = false;
-  bool follow_up_refresh_pending_ = false;
   std::optional<RefreshRequest> deferred_refresh_;
   std::filesystem::path active_project_root_;
   GitSidebarRefreshScope owed_scope_ = GitSidebarRefreshScope::StatusOnly;

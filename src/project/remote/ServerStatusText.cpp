@@ -282,10 +282,28 @@ std::vector<std::string> StatusRoots(const ServerStatus& status) {
   return roots;
 }
 
+namespace {
+
+std::string WithoutControlCharacters(std::string_view text) {
+  std::string shown;
+  shown.reserve(text.size());
+  for (std::size_t i = 0; i < text.size(); ++i) {
+    const auto byte = static_cast<unsigned char>(text[i]);
+    const auto next = i + 1 < text.size() ? static_cast<unsigned char>(text[i + 1]) : 0;
+    const bool two_byte_control = byte == 0xC2 && next >= 0x80 && next < 0xA0;
+    const bool control = byte < 0x20 || byte == 0x7F || two_byte_control;
+    shown.push_back(control ? '?' : text[i]);
+    i += two_byte_control ? 1 : 0;
+  }
+  return shown;
+}
+
+}
+
 std::string FormatServerStatusTable(const ServerStatus& status) {
   std::string out = "microide-server";
   if (!status.release.empty()) {
-    out += " " + status.release;
+    out += " " + WithoutControlCharacters(status.release);
   }
   if (status.pid.has_value()) {
     out += std::string(kFieldSeparator) + "pid " + std::to_string(*status.pid);
@@ -308,7 +326,7 @@ std::string FormatServerStatusTable(const ServerStatus& status) {
   constexpr std::size_t kStateColumn = 56;
   constexpr std::size_t kFiguresColumn = 76;
   for (const std::string& root : roots) {
-    out += "\n" + (root.empty() ? std::string("(no workspace)") : root);
+    out += "\n" + (root.empty() ? std::string("(no workspace)") : WithoutControlCharacters(root));
     const auto workspace = std::find_if(status.workspaces.begin(), status.workspaces.end(),
                                         [&](const ServerWorkspace& w) { return w.root == root; });
     if (workspace != status.workspaces.end()) {
@@ -317,9 +335,9 @@ std::string FormatServerStatusTable(const ServerStatus& status) {
       out += std::string(kFieldSeparator) + "not open";
     }
     out += "\n";
-    const auto row = [&](std::string name, std::optional<int> pid, std::string state, const ActivityFigures& figures) {
+    const auto row = [&](const std::string& name, std::optional<int> pid, std::string state, const ActivityFigures& figures) {
       std::string line(kNameColumn, ' ');
-      line += name;
+      line += WithoutControlCharacters(name);
       Pad(line, kPidColumn);
       line += pid.has_value() ? "pid " + std::to_string(*pid) : std::string("-");
       Pad(line, kStateColumn);

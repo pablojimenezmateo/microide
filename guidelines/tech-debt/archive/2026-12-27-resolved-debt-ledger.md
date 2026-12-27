@@ -148,3 +148,48 @@ regenerated where a screenshot shows it), the cap lowered to the new count.
 Closed on 2026-12-27, the user having decided that they move to the grid: all 102 moved in
 one change, with the shared geometry named (`kDiffPaneInset`, `kPromptDialogInset`,
 `kStatusItemPadding`, the editor's text insets), and the cap is zero.
+
+### TD-2026-12-20-478 — a hung name lookup holds a phone's connection attempt past its budget and its cancel. [RESOLVED 2026-12-27]
+
+The phone's ssh opener (`src/mobile/SshLink.cpp`, `ConnectSocket`) resolves the
+host with a blocking `getaddrinfo` before it creates the socket that the open's
+budget and its cancel act on. A resolver that does not answer therefore holds the
+attempt for its own timeouts. In AOSP's DnsResolver (`res_send.cpp`) those are 5 s
+per name server per try, with 2 tries. Measured on the API 33 emulator, whose one
+name server forwarded to an address that never answers: `getaddrinfo` as
+`ConnectSocket` calls it gave up after 10.0 s (four lookups, 10012-10035 ms). A
+network with more silent name servers was not measured. Nothing blocks a tap: `Stop()`
+returns at once, and the app closes a link on its own `link-close` thread. But the
+host reads Connecting… until the lookup gives up, then Disconnected, and closing
+the link waits for it on that thread. A detached resolver thread is rejected.
+The fix without one is Android's own asynchronous lookup (`android_res_nquery`,
+API 29, below the app's minimum of 33): it returns a descriptor the opener can poll
+together with the budget and a socket registered with the cancel, and
+`android_res_cancel` drops the query. Its cost is a second, Android-only resolver
+path that the desktop tests cannot reach.
+
+Looked at again on 2026-12-27, and not fixed, because every cancellable lookup
+resolves fewer names than `getaddrinfo` does. `android_res_nquery` and the Java
+`DnsResolver.query` (API 29, with a `CancellationSignal`) are the same path in the
+platform: one raw query through `resolv_res_nsend`. In the DnsResolver module's
+sources that path sets no mDNS flag, walks no search domains and reads no hosts
+table; all three live in `getaddrinfo.cpp` only (`setMdnsFlag` and `res_searchN`
+in `dns_getaddrinfo`, `files_getaddrinfo`). So a host saved as `desk.local`, or by
+a short name that the network's search domain completes, would stop resolving.
+`android_getaddrinfofornetwork` keeps the semantics and blocks like `getaddrinfo`.
+What keeps every name is the blocking platform lookup on a thread that the attempt
+does not wait for (on the Kotlin side `InetAddress.getAllByName`, the addresses
+handed to the bridge), which is the parked thread that was rejected. The choice is
+the user's: fewer names with a real cancel, or every name with a pool thread held
+until the platform gives up (10 s measured).
+
+Closed (2026-12-27), as the user decided: every name keeps the platform's own lookup,
+and the attempt does not wait for it. `HostLookup` (`src/mobile/HostLookup.h`) runs
+`getaddrinfo` on a pool of 4 threads and waits for the answer together with the cancel
+and the budget, so a hung lookup ends its attempt at once. The lookup copies the name
+and holds the answer weakly: once the attempt is gone it has nothing to write to. At most
+4 lookups hang at a time; a fifth name waits for a place within its own budget, and a
+lookup nobody waits for any more is not begun. An address that is a number is read where
+the attempt runs and needs no place. The pool is never destroyed, since that would wait
+for a hung lookup. `MobileSsh/AnAttemptLeavesALookupThatHangs` and
+`MobileSsh/LookupsThatHangDoNotPileUp` hold it with an injected resolver.

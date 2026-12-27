@@ -7,8 +7,10 @@ import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -72,6 +74,18 @@ class LeavingEndsWhatTheHostWasAskedTest {
         connecting.cancel()
         mayOpen.countDown()
         connecting.join()
+
+        assertEquals(null, adopted)
+        assertEquals(listOf("link"), dropped)
+    }
+
+    @Test
+    fun aLinkThatOpensWithoutTheScreenEverWaitingIsClosedToo() = runBlocking {
+        val dropped = ArrayList<String>()
+        var adopted: String? = null
+        screen.launch(Dispatchers.IO) {
+            adopted = handedOver({ "link".also { coroutineContext.job.cancel() } }, { dropped += it })
+        }.join()
 
         assertEquals(null, adopted)
         assertEquals(listOf("link"), dropped)

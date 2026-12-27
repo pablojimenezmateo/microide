@@ -24,6 +24,7 @@
 
 #include <csignal>
 #include <functional>
+#include <future>
 #include <mutex>
 
 #include <sys/ioctl.h>
@@ -208,6 +209,32 @@ void TestOutputOfAProgramBeingRegisteredKeepsItsOrder() {
   };
   Expect(WaitUntil([&] { return text().size() == 12; }, std::chrono::seconds(30)), "all of it arrives");
   Expect(text() == "first second", "in the order the host sent it: " + text());
+}
+
+void TestAProgramStartedTooLateIsEnded() {
+  std::promise<void> asked;
+  std::promise<void> given_up;
+  std::promise<std::string> signalled;
+  std::promise<void> released;
+  FakeHost host;
+  host.on_spawn = [&] {
+    asked.set_value();
+    given_up.get_future().wait();
+  };
+  host.server.OnNotification("proc/signal", [&](std::uint64_t, const util::JsonValue& params) {
+    signalled.set_value(std::to_string(params["handle"].AsInt()) + " " + params["signal"].AsString());
+    (void)host.server.Notify("proc/exit", util::JsonValue(util::JsonObject{{"signal", util::JsonValue(std::int64_t{9})}}),
+                             remote::Lane::Bulk, static_cast<std::uint64_t>(params["handle"].AsInt()));
+  });
+  host.server.OnNotification("proc/release", [&](std::uint64_t, const util::JsonValue&) { released.set_value(); });
+  const auto spawned = host.client->Spawn({"program"}, {}, {}, true, {}, std::chrono::milliseconds(0));
+  Expect(spawned.handle == 0 && spawned.error.find("timed out") != std::string::npos,
+         "the start is given up: " + spawned.error);
+  asked.get_future().wait();
+  given_up.set_value();
+  Expect(signalled.get_future().get() == std::to_string(kFakeProcess) + " KILL",
+         "the host is told to end the program that nobody waits for");
+  released.get_future().wait();
 }
 
 void TestOutputOfAReleasedProgramIsNotKept() {
@@ -643,6 +670,7 @@ void RegisterRemoteLauncherTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteLauncher/OutputOfAProgramBeingRegisteredKeepsItsOrder",
           TestOutputOfAProgramBeingRegisteredKeepsItsOrder);
   AddTest(tests, "RemoteLauncher/OutputOfAReleasedProgramIsNotKept", TestOutputOfAReleasedProgramIsNotKept);
+  AddTest(tests, "RemoteLauncher/AProgramStartedTooLateIsEnded", TestAProgramStartedTooLateIsEnded);
   AddTest(tests, "RemoteLauncher/TypingHeldThroughAnOutageComesFirst", TestTypingHeldThroughAnOutageComesFirst);
   AddTest(tests, "RemoteLauncher/AnInputEndedInAnOutageEndsOnTheHost", TestAnInputEndedInAnOutageEndsOnTheHost);
   AddTest(tests, "RemoteLauncher/AProgramIsNotReattachedToARestartedServer",

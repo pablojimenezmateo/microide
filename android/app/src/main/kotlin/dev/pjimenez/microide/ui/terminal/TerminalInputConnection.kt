@@ -21,6 +21,12 @@ class ComposedText(private val terminal: TerminalTyping) {
         terminal.showComposing(text)
     }
 
+    fun composeRegion(start: Int, end: Int) {
+        if (start == end) {
+            finish()
+        }
+    }
+
     fun finish() = commit(composing)
 
     fun commit(text: String) {
@@ -45,7 +51,7 @@ class ComposedText(private val terminal: TerminalTyping) {
     }
 }
 
-class TerminalInputConnection(view: TerminalView) : BaseInputConnection(view, false) {
+class TerminalInputConnection(private val view: TerminalView) : BaseInputConnection(view, false) {
     private val text = ComposedText(view)
 
     override fun setComposingText(text: CharSequence, newCursorPosition: Int): Boolean {
@@ -53,7 +59,10 @@ class TerminalInputConnection(view: TerminalView) : BaseInputConnection(view, fa
         return true
     }
 
-    override fun setComposingRegion(start: Int, end: Int): Boolean = true
+    override fun setComposingRegion(start: Int, end: Int): Boolean {
+        text.composeRegion(start, end)
+        return true
+    }
 
     override fun finishComposingText(): Boolean {
         text.finish()
@@ -74,4 +83,6 @@ class TerminalInputConnection(view: TerminalView) : BaseInputConnection(view, fa
         text.delete(beforeLength, afterLength)
         return true
     }
+
+    override fun sendKeyEvent(event: KeyEvent): Boolean = view.dispatchKeyEvent(event) || super.sendKeyEvent(event)
 }
