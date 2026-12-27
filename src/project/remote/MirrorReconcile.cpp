@@ -88,16 +88,6 @@ ListingDiff AgainstListing(const MirrorStore& store, const std::vector<ManifestR
   return diff;
 }
 
-std::vector<std::string> PushedAndNeverListed(const MirrorStore& store, const std::vector<ManifestRow>& rows) {
-  std::vector<std::string> paths;
-  for (Unlisted& unlisted : AgainstListing(store, rows).unlisted) {
-    if (unlisted.host_held == HostHeld::ThePushToo && store.Find(unlisted.path)->local_only) {
-      paths.push_back(std::move(unlisted.path));
-    }
-  }
-  return paths;
-}
-
 std::vector<Unlisted> UnlistedByDelta(const MirrorStore& store, const std::vector<std::string>& deleted,
                                       std::uint64_t manifest_id) {
   std::vector<Unlisted> unlisted;

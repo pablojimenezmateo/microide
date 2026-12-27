@@ -73,8 +73,6 @@ struct ListingDiff {
   std::vector<Unlisted> unlisted;
 };
 [[nodiscard]] ListingDiff AgainstListing(const MirrorStore& store, const std::vector<ManifestRow>& rows);
-[[nodiscard]] std::vector<std::string> PushedAndNeverListed(const MirrorStore& store,
-                                                             const std::vector<ManifestRow>& rows);
 [[nodiscard]] std::vector<Unlisted> UnlistedByDelta(const MirrorStore& store, const std::vector<std::string>& deleted,
                                                     std::uint64_t manifest_id);
 

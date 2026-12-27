@@ -333,7 +333,8 @@ RuleResult CheckWorkerRunUnitsReadNoEnvironment(const std::filesystem::path& rep
   RuleResult result;
   result.label = "the units that run on workers are handed their folders and flags and read no environment";
   result.hard_fail = true;
-  static constexpr std::array<std::string_view, 31> kWorkerRunUnits = {
+  static constexpr std::array<std::string_view, 32> kWorkerRunUnits = {
+      "src/project/remote/HostListing.cpp",
       "src/plugin/PluginHostLuaApi.inc",
       "src/plugin/PluginProcessInterop.cpp",
       "src/platform/SubprocessSandbox.cpp",

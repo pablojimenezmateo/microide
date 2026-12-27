@@ -522,6 +522,7 @@ set(MICROIDE_KERNEL_SOURCES
   src/project/remote/MirrorConflictSettler.cpp
   src/project/remote/MirrorDeleter.cpp
   src/project/remote/HostCopies.cpp
+  src/project/remote/HostListing.cpp
   src/project/remote/MirrorPuller.cpp
   src/project/remote/MirrorTreeOps.cpp
   src/project/remote/MirrorPusher.cpp

@@ -19,6 +19,7 @@
 #include <tuple>
 #include <utility>
 
+#include "project/remote/HostListing.h"
 #include "project/remote/MirrorTrace.h"
 #include "project/remote/RemoteTrace.h"
 #include "project/remote/TreeFiles.h"
@@ -895,12 +896,8 @@ void MirrorSyncEngine::SyncNow(std::optional<UntrackedFiles> swept) {
   }
   tree_ops_.Drain();
   std::string error;
-  std::optional<RemoteWorkspace::Manifest> manifest = workspace_.FetchManifestSync(&error);
-  std::optional<std::set<std::string>> ignored_by_host;
-  if (manifest.has_value()) {
-    ignored_by_host = workspace_.HeldByHostSync(PushedAndNeverListed(store_, manifest->rows), &error);
-  }
-  if (!ignored_by_host.has_value()) {
+  std::optional<HostListing> manifest = FetchHostListing(workspace_, store_, &error);
+  if (!manifest.has_value()) {
     {
       std::lock_guard lock(mutex_);
       status_.error = error.empty() ? "the host did not send its manifest" : std::move(error);
@@ -939,7 +936,7 @@ void MirrorSyncEngine::SyncNow(std::optional<UntrackedFiles> swept) {
     host_unreadable_.EndListing();
   }
   for (const Unlisted& gone : diff.unlisted) {
-    ReconcileDelete(gone.path, plan, ignored_by_host->contains(gone.path) ? HostHeld::AsListed : gone.host_held);
+    ReconcileDelete(gone.path, plan, manifest->held_unlisted.contains(gone.path) ? HostHeld::AsListed : gone.host_held);
   }
   HoldMassDelete(plan, previously_remote);
   TraceListing({.event = "listing",
