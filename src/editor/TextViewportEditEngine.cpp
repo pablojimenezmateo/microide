@@ -873,7 +873,8 @@ TextViewport::HistoryEntry TextViewport::BuildLineHistoryEntry(
   const std::size_t clamped_end = std::clamp(end_line, clamped_start, document_->lines.size());
 
   LineBlob after_lines = std::move(replacement);
-  if (after_lines.empty()) {
+  const bool leaves_no_line = clamped_start == 0 && clamped_end == document_->lines.size();
+  if (after_lines.empty() && leaves_no_line) {
     after_lines.push_back("");
   }
 

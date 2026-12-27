@@ -2696,6 +2696,42 @@ void TestAnEmptySideOfAMergeIsAFileThatExists() {
          "a side that is an empty file was not deleted: " + conflict.summary);
 }
 
+void TestAcceptingTheSideThatDeletedLinesLeavesNoBlankLine() {
+  FlowFixture fixture("notes.txt", "notes\n");
+  WriteFile(fixture.root / "base.txt", "1\n2\n3\n");
+  WriteFile(fixture.root / "incoming.txt", "1\n3\n");
+  WriteFile(fixture.root / "current.txt", "1\n2 changed\n3\n");
+  WriteFile(fixture.root / "result.txt", "1\n<<<<<<< HEAD\n2 changed\n=======\n>>>>>>> in\n3\n");
+  Expect(TestAccess::OpenMergeEditor(fixture.shell, fixture.root / "base.txt", fixture.root / "incoming.txt",
+                                     fixture.root / "current.txt", fixture.root / "result.txt"),
+         "the merge editor opens");
+  const auto& merge = TestAccess::ActiveMerge(fixture.shell);
+  TestAccess::ApplyMergeChoice(fixture.shell, compare::MergeChoice::Incoming);
+  Expect(merge.result_viewport.SerializeDocumentText() == "1\n3\n",
+         "accepting Remote, which deleted the line, leaves Remote's text: " +
+             merge.result_viewport.SerializeDocumentText());
+  TestAccess::ApplyMergeChoice(fixture.shell, compare::MergeChoice::Current);
+  Expect(merge.result_viewport.SerializeDocumentText() == "1\n2 changed\n3\n",
+         "and accepting Local after it brings the line back: " + merge.result_viewport.SerializeDocumentText());
+}
+
+void TestAcceptingTheDeletedSideOfAFileLeavesItEmpty() {
+  FlowFixture fixture("notes.txt", "notes\n");
+  WriteFile(fixture.root / "base.txt", "one\ntwo\n");
+  WriteFile(fixture.root / "incoming.txt", "");
+  WriteFile(fixture.root / "current.txt", "one\ntwo changed\n");
+  WriteFile(fixture.root / "result.txt", "one\ntwo changed\n");
+  Expect(TestAccess::OpenMergeEditor(fixture.shell, fixture.root / "base.txt", fixture.root / "incoming.txt",
+                                     fixture.root / "current.txt", fixture.root / "result.txt"),
+         "the merge editor opens");
+  auto& merge = TestAccess::ActiveMerge(fixture.shell);
+  merge.file_conflict.requires_existence_choice = true;
+  TestAccess::ApplyMergeChoice(fixture.shell, compare::MergeChoice::Incoming);
+  Expect(!workspace::ResolvedResultShouldExist(merge),
+         "accepting the side that deleted the file resolves to its deletion, not to '" +
+             merge.result_viewport.SerializeDocumentText() + "'");
+}
+
 void TestAConflictGitTrimmedToItsDifferingLinesOpensUnresolved() {
   FlowFixture fixture("notes.txt", "notes\n");
   WriteFile(fixture.root / "base.txt", "1\n2\n3\n");
@@ -14423,6 +14459,10 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/DividersDraggedOverAStackedMergeDamageAllItsBackgroundPaints",
           TestDividersDraggedOverAStackedMergeDamageAllItsBackgroundPaints);
   AddTest(tests, "QaFlowRegression/AnEmptySideOfAMergeIsAFileThatExists", TestAnEmptySideOfAMergeIsAFileThatExists);
+  AddTest(tests, "QaFlowRegression/AcceptingTheSideThatDeletedLinesLeavesNoBlankLine",
+          TestAcceptingTheSideThatDeletedLinesLeavesNoBlankLine);
+  AddTest(tests, "QaFlowRegression/AcceptingTheDeletedSideOfAFileLeavesItEmpty",
+          TestAcceptingTheDeletedSideOfAFileLeavesItEmpty);
   AddTest(tests, "QaFlowRegression/AConflictGitTrimmedToItsDifferingLinesOpensUnresolved",
           TestAConflictGitTrimmedToItsDifferingLinesOpensUnresolved);
   AddTest(tests, "QaFlowRegression/AConflictGitSplitInTwoBlocksOpensUnresolved",

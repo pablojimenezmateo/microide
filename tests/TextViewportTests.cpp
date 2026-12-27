@@ -7372,6 +7372,22 @@ void TestTextViewportReplaceAllWithALoneCarriageReturnKeepsTheCaretInTheDocument
   Expect(viewport.CaretBoundsFault().empty(), "no caret fault: " + viewport.CaretBoundsFault());
 }
 
+void TestReplacingLinesWithNoneRemovesThem() {
+  TextViewport viewport;
+  viewport.LoadContent("one\ntwo\nthree\n", {});
+  Expect(viewport.ReplaceLines(1, 2, std::vector<std::string>{}), "the line goes");
+  Expect(viewport.SerializeDocumentText() == "one\nthree\n",
+         "no blank line takes its place: " + viewport.SerializeDocumentText());
+  Expect(viewport.Undo() && viewport.SerializeDocumentText() == "one\ntwo\nthree\n", "undo brings it back");
+  Expect(viewport.Redo() && viewport.SerializeDocumentText() == "one\nthree\n", "redo removes it again");
+  Expect(!viewport.ReplaceLines(1, 1, std::vector<std::string>{}), "no lines for no lines is no edit");
+
+  Expect(viewport.ReplaceLines(0, viewport.line_count(), std::vector<std::string>{}), "every line goes");
+  Expect(viewport.line_count() == 1 && viewport.SerializeDocumentText().empty(), "the document is empty");
+  Expect(viewport.Undo() && viewport.SerializeDocumentText() == "one\nthree\n",
+         "undo brings back what was there and nothing more: " + viewport.SerializeDocumentText());
+}
+
 void TestTextViewportReplaceAllOnAPlaceholderMakesItARealBuffer() {
   TextViewport viewport;
   viewport.SetPlaceholderText("abc");
@@ -7931,6 +7947,7 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverEveryEditKind",
           TestTextViewportAHeadLineEditThatChangesTheLanguageRehighlights);
   AddTest(tests, "TextViewport/ReplaceAllWithALoneCarriageReturnKeepsTheCaretInTheDocument",
           TestTextViewportReplaceAllWithALoneCarriageReturnKeepsTheCaretInTheDocument);
+  AddTest(tests, "TextViewport/ReplacingLinesWithNoneRemovesThem", TestReplacingLinesWithNoneRemovesThem);
   AddTest(tests, "TextViewport/ReplaceAllOnAPlaceholderMakesItARealBuffer",
           TestTextViewportReplaceAllOnAPlaceholderMakesItARealBuffer);
 }
