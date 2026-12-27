@@ -1352,6 +1352,36 @@ std::optional<std::size_t> ReviewTabIndexFor(const WorkspaceShell& shell,
   return std::nullopt;
 }
 
+void TestAFileShownInAnOpenReviewIsReadAgain() {
+  using microide::compare::ReviewKind;
+  TemporaryDirectory temp_dir;
+  const auto repo_path = temp_dir.path() / "repo";
+  WriteFile(repo_path / "a.cpp", "a1\n");
+  WriteFile(repo_path / "b.cpp", "b1\n");
+  InitializeGitRepo(repo_path);
+  CommitAll(repo_path, "base", "base commit");
+  RequireGitCommandSuccess(repo_path, {"checkout", "-b", "feature"}, "create feature branch");
+  WriteFile(repo_path / "a.cpp", "a2\n");
+  WriteFile(repo_path / "b.cpp", "b2\n");
+  CommitAll(repo_path, "feature edits", "feature commit");
+  WorkspaceShell shell;
+  TestAccess::SetProjectRoot(shell, repo_path);
+  Expect(TestAccess::ExecuteCommandLine(shell, "review-branch main"), "the branch review opens");
+  TestAccess::FlushPendingFileReads(shell);
+  Expect(TestAccess::ShowFileInOpenReview(shell, repo_path / "b.cpp"), "b.cpp is in the review");
+  TestAccess::SettleCompareLoads(shell);
+  Expect(TestAccess::ShowFileInOpenReview(shell, repo_path / "a.cpp"), "a.cpp is in the review");
+  TestAccess::SettleCompareLoads(shell);
+  WriteFile(repo_path / "b.cpp", "b3\n");
+  Expect(TestAccess::ShowFileInOpenReview(shell, repo_path / "b.cpp"), "b.cpp is shown again");
+  TestAccess::SettleCompareLoads(shell);
+  const auto& shown = TestAccess::ActiveCompare(shell);
+  Expect(shown.path == repo_path / "b.cpp" && shown.right_viewport.SerializeDocumentText() == "b3\n",
+         "with the file's text of now, as every other way to open a diff: " +
+             shown.right_viewport.SerializeDocumentText());
+  Expect(shown.review_kind == ReviewKind::Branch && shown.review_files.size() == 2, "and still as a file of the review");
+}
+
 void TestStartingAReviewClosesTheLastReviewsCleanTabs() {
   using microide::compare::ReviewKind;
   TemporaryDirectory temp_dir;
@@ -2178,6 +2208,7 @@ void RegisterReviewSessionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ReviewSession/CommitOpensCompareTabsPerChangedFile",
           TestReviewCommitOpensCompareTabsPerChangedFile);
   AddTest(tests, "ReviewSession/AReviewOpensItsTabsWithoutReadingThem", TestAReviewOpensItsTabsWithoutReadingThem);
+  AddTest(tests, "ReviewSession/AFileShownInAnOpenReviewIsReadAgain", TestAFileShownInAnOpenReviewIsReadAgain);
   AddTest(tests, "ReviewSession/BranchOpensAndCleansCompareTabs",
           TestReviewBranchOpensAndCleansCompareTabs);
   AddTest(tests, "ReviewSession/AFileRemoteDeletedOpensAsAChoiceToKeepOrDelete",

@@ -270,18 +270,13 @@ bool DiffTabCoordinator::ShowFileInOpenReview(const std::filesystem::path& path)
   const std::string left_label = review.left_label;
   const std::string right_ref = review.right_ref;
   const std::string right_label = review.right_label;
-  std::optional<std::size_t> index = FindOpenCompareTabIndex(normalized_path, left_ref, right_ref);
-  if (index.has_value()) {
-    ActivateCompareTab(*index, false);
-  } else {
-    const bool opened = right_ref == "WORKTREE"
-                            ? OpenWorkingTreeComparison(normalized_path, left_ref, left_label)
-                            : OpenBranchHeadComparison(normalized_path, left_ref, left_label, right_ref, right_label,
-                                                       &files);
-    index = FindOpenCompareTabIndex(normalized_path, left_ref, right_ref);
-    if (!opened || !index.has_value()) {
-      return false;
-    }
+  const bool opened = right_ref == "WORKTREE"
+                          ? OpenWorkingTreeComparison(normalized_path, left_ref, left_label)
+                          : OpenBranchHeadComparison(normalized_path, left_ref, left_label, right_ref, right_label,
+                                                     &files);
+  const std::optional<std::size_t> index = FindOpenCompareTabIndex(normalized_path, left_ref, right_ref);
+  if (!opened || !index.has_value()) {
+    return false;
   }
   CompareTabState& shown = *state_.focused_group().open_tabs[*index].compare;
   if (shown.review_kind == compare::ReviewKind::None) {
@@ -698,14 +693,14 @@ bool DiffTabCoordinator::ShowMergeWithUnsavedEdits(const std::filesystem::path& 
   return true;
 }
 
-  operations_.begin_git_conflict_prefetch(normalized_path, edits == MergeEdits::Discard);
-  return true;
-}
 bool DiffTabCoordinator::RequestGitConflictMerge(const std::filesystem::path& path, MergeEdits edits) {
   const std::filesystem::path normalized_path = util::NormalizedPath(path);
   if (edits == MergeEdits::Keep && ShowMergeWithUnsavedEdits(normalized_path)) {
     return true;
   }
+  operations_.begin_git_conflict_prefetch(normalized_path, edits == MergeEdits::Discard);
+  return true;
+}
 
 bool DiffTabCoordinator::OpenGitConflictMerge(const std::filesystem::path& path,
                                               const project::GitRevisionBlobCache& stages, MergeEdits edits) {
