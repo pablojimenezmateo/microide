@@ -68,6 +68,38 @@ void TestResolveRowAccountsForSurfaceGap() {
   Expect(gap.hit.row == 2 && gap.hit.in_gap, "a click in the inert inset gap is reported in_gap");
 }
 
+void TestTwoInsetsBelowOneLineStackInTheirOrder() {
+  const char* path = "/tmp/inset_stacked.txt";
+  TextViewport viewport = MakeViewport(path);
+  PluginSurfaceStore surfaces;
+  PluginDecorationStore decorations;
+  SurfaceContent first = AnchoredInset(path, 2, 20.0f);
+  first.intrinsic_width = 1;
+  SurfaceContent second = AnchoredInset(path, 2, 30.0f);
+  second.intrinsic_width = 2;
+  surfaces.ReplaceForOwnerSurface("p", "b", second);
+  surfaces.ReplaceForOwnerSurface("p", "a", first);
+  const InsetGapOptions options{.inline_surfaces = true};
+  const auto width_at = [&](float y) {
+    const auto hit = ResolveInsetClick(surfaces, decorations, viewport, 0.0f, 10.0f, 6, y, options);
+    return hit.hit.in_gap && hit.hit.row == 2 && hit.gap_content.surface != nullptr
+               ? hit.gap_content.surface->intrinsic_width
+               : 0.0f;
+  };
+  Expect(width_at(30.0f) == 1.0f && width_at(49.0f) == 1.0f,
+         "the first inset, by owner then surface id, takes the first 20 px below the line");
+  Expect(width_at(50.0f) == 2.0f && width_at(79.0f) == 2.0f, "the second one the 30 px below that");
+  const auto below = ResolveInsetClick(surfaces, decorations, viewport, 0.0f, 10.0f, 6, 80.0f, options);
+  Expect(below.hit.row == 3 && !below.hit.in_gap, "and the next line starts under both");
+
+  std::vector<microide::editor::RowGap> gaps;
+  std::vector<microide::editor::RowGapContent> contents;
+  microide::editor::BuildRowGapsForWindow(surfaces, decorations, viewport, 6, options, gaps, contents);
+  const microide::editor::EditorRowYLayout layout(0.0f, 10.0f, 0, gaps);
+  Expect(gaps.size() == 2 && layout.GapTop(0) == 30.0f && layout.GapTop(1) == 50.0f,
+         "each inset is drawn where the layout keeps its room");
+}
+
 void TestASurfaceInsideACollapsedFoldHasNoGap() {
   const char* path = "/tmp/inset_folded.txt";
   TextViewport viewport;
@@ -128,6 +160,8 @@ void RegisterEditorInsetLayoutTests(std::vector<TestCase>& tests) {
           TestResolveRowIgnoresGapsWhenDisabled);
   AddTest(tests, "EditorInsetLayout/ResolveRowAccountsForSurfaceGap",
           TestResolveRowAccountsForSurfaceGap);
+  AddTest(tests, "EditorInsetLayout/TwoInsetsBelowOneLineStackInTheirOrder",
+          TestTwoInsetsBelowOneLineStackInTheirOrder);
   AddTest(tests, "EditorInsetLayout/ASurfaceInsideACollapsedFoldHasNoGap",
           TestASurfaceInsideACollapsedFoldHasNoGap);
   AddTest(tests, "EditorInsetLayout/AboveLensGapAndClick", TestAboveLensGapAndClick);

@@ -544,12 +544,11 @@ void WorkspaceShell::DrawEditorInsets(SDL_Renderer* renderer, const SDL_FRect& p
     if (gap.visual_row < scroll_line) {
       continue;
     }
-    const std::size_t row = gap.visual_row - scroll_line;
+    const float top = layout.GapTop(i);
     const editor::RowGapContent content = i < view_model.row_gap_contents.size()
                                               ? view_model.row_gap_contents[i]
                                               : editor::RowGapContent{};
     if (gap.placement == editor::RowGapPlacement::Above) {
-      const float top = layout.RowTop(row) - gap.height;
       if (content.code_lens != nullptr && !content.code_lens->text.empty()) {
         const float text_x = pane_rect.x + metrics.gutter_width + 4.0f;
         const float text_y = top + std::max(0.0f, (gap.height - metrics.line_height) * 0.5f);
@@ -558,7 +557,6 @@ void WorkspaceShell::DrawEditorInsets(SDL_Renderer* renderer, const SDL_FRect& p
       }
       continue;
     }
-    const float top = layout.RowTop(row) + metrics.line_height;
     if (content.ghost_text != nullptr) {
       for (std::size_t j = 0; j < content.ghost_text->below_lines.size(); ++j) {
         editor_text_renderer_.DrawString(renderer, metrics.text_x,

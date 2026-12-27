@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 
 namespace microide::editor {
@@ -58,6 +59,9 @@ class EditorRowYLayout {
   float GapHeightBelow(std::size_t row) const { return GapHeight(row, RowGapPlacement::Below); }
 
   float GapAbove(std::size_t row) const { return GapHeight(row, RowGapPlacement::Above); }
+
+  float GapTop(std::size_t gap_index) const;
+  std::optional<std::size_t> GapAt(float y) const;
 
   struct HitResult {
     std::size_t row = 0;
