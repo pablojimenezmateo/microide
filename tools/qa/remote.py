@@ -2423,8 +2423,9 @@ class Suite:
             self.type_line(f"QA-AFTER-HOST-{tok}"); app.send("save")
             ok, dt = self.host_has(f"QA-AFTER-HOST-{tok}")
             content = host.file(EDIT_FILE)
+            kept = [f"HOST-EDIT-{tok}"] + ([f"QA-SAVE-{tok}"] if self.runs("B") else [])
             self.record("C.buffer-reloaded-then-saved",
-                        bool(ok) and f"HOST-EDIT-{tok}" in content and f"QA-SAVE-{tok}" in content,
+                        bool(ok) and all(line in content for line in kept),
                         f"host head {content.splitlines()[:3]} after {dt:.2f}s; "
                         f"notifs={[n['message'] for n in self.notifs()]}")
             app.check("C")
@@ -2653,8 +2654,7 @@ class Suite:
                 def committed() -> str | None:
                     """The host's new commit. An untracked file an earlier group left
                     there (Q's second conflict file) asks before committing without it."""
-                    anyway = app.element("button:prompt/Commit Anyway")
-                    if anyway is not None:
+                    for anyway in app.elements("button", prefix="button:prompt/Commit Anyway"):
                         app.click(*app.center(anyway))
                     line = host.ssh(f"cd {host.root} && git log --oneline -1")
                     return line if f"qa remote commit {tok}" in line else None
