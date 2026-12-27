@@ -137,6 +137,7 @@ set(MICROIDE_MOBILE_SOURCES
   src/mobile/NotesBridge.cpp
   src/mobile/NoteRewrite.cpp
   src/mobile/NoteView.cpp
+  src/mobile/ShownText.cpp
   src/mobile/PhoneNotes.cpp
   src/mobile/RecordedTerminalHost.cpp
   src/mobile/SshKeys.cpp

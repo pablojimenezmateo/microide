@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "mobile/NoteView.h"
+#include "mobile/ShownText.h"
 #include "platform/Trash.h"
 #include "project/NotesSyncPolicy.h"
 #include "util/StringUtil.h"
@@ -484,6 +485,9 @@ PhoneNotes::Saved PhoneNotes::Save(std::string_view path, const std::string& bas
   NoteRewrite saved = Rewrite(note, [&](const std::optional<std::string>& current) -> std::optional<std::string> {
     if (!current.has_value() || *current == base || *current == text) {
       return text;
+    }
+    if (ShownText(*current) == base) {
+      return WithShownEdit(*current, base, text);
     }
     std::optional<std::string> merged = notes::MergeNoteTexts(base, text, *current);
     if (!merged.has_value()) {

@@ -20,6 +20,7 @@
 #include "mobile/BridgeSupport.h"
 #include "mobile/NoteRewrite.h"
 #include "mobile/PhoneNotes.h"
+#include "mobile/ShownText.h"
 #include "platform/Trash.h"
 #include "project/NoteHistory.h"
 #include "project/FileWriteGate.h"
@@ -557,6 +558,40 @@ void TestASaveMergesWhatChangedMeanwhile() {
          "nothing outside the notes is written");
 }
 
+void TestANoteWithBytesThatAreNotTextIsSavedWhereItWasEdited() {
+  Files files;
+  const fs::path note = files.root / "n.md";
+  WriteFile(note, "caf\xE9\nsecond\n");
+  const std::string shown = mobile::ShownText(Call(mi_notes_read(files.notes, "n.md"))["text"].AsString());
+  Expect(shown == "caf\xEF\xBF\xBD\nsecond\n", "the byte that is no text is shown as the replacement character");
+  JsonValue saved = Call(mi_notes_save(files.notes, "n.md", shown.c_str(), "caf\xEF\xBF\xBD\nSECOND\n"));
+  Expect(saved["copy"].AsString().empty() && ReadFile(note) == "caf\xE9\nSECOND\n",
+         "an edit elsewhere keeps the line as it is on disk: " + util::SerializeJson(saved));
+  const std::string again = mobile::ShownText(saved["text"].AsString());
+  saved = Call(mi_notes_save(files.notes, "n.md", again.c_str(), "caf\xC3\xA9\nSECOND\n"));
+  Expect(saved["copy"].AsString().empty() && ReadFile(note) == "caf\xC3\xA9\nSECOND\n",
+         "an edit of that line is saved, not kept as a conflict: " + util::SerializeJson(saved));
+  WriteFile(note, "- [ ] caf\xE9\n");
+  ExpectDone(Call(mi_notes_toggle_task(files.notes, "n.md", 0, "- [ ] caf\xEF\xBF\xBD")), "its task is ticked");
+  Expect(ReadFile(note) == "- [x] caf\xE9\n", "and only the box changes");
+}
+
+void TestAnEditOfShownTextChangesOnlyTheBytesItTouched() {
+  const std::string bytes = "\xE9t\xC3\xA9 \xFF\xFE fin";
+  const std::string shown = mobile::ShownText(bytes);
+  Expect(shown == "\xEF\xBF\xBDt\xC3\xA9 \xEF\xBF\xBD\xEF\xBF\xBD fin", "each byte that is no text is shown replaced");
+  const auto edited = [&](const std::string& text) { return mobile::WithShownEdit(bytes, shown, text); };
+  Expect(edited(shown) == bytes, "no edit changes nothing");
+  Expect(edited(shown + "!") == bytes + "!", "text is added at the end");
+  Expect(edited("> " + shown) == "> " + bytes, "and at the start");
+  Expect(edited("\xEF\xBF\xBDt\xC3\xA8 \xEF\xBF\xBD\xEF\xBF\xBD fin") == "\xE9t\xC3\xA8 \xFF\xFE fin",
+         "a letter that shares its first byte with the one before is replaced whole");
+  Expect(edited("\xEF\xBF\xBDt\xC3\xA9 \xEF\xBF\xBD fin") == "\xE9t\xC3\xA9 \xFF fin",
+         "one of two replaced bytes is removed");
+  Expect(edited("ete \xEF\xBF\xBD\xEF\xBF\xBD fin") == "ete \xFF\xFE fin", "a replaced byte is typed over");
+  Expect(edited("") == "" && mobile::WithShownEdit("", "", "new") == "new", "everything is removed or added");
+}
+
 void TestASaveThatClashesKeepsBothTexts() {
   Files files;
   fs::create_directories(files.root / "Work");
@@ -793,6 +828,10 @@ void RegisterMobileNotesTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MobileNotes/ANoteIsRenderedWithItsImagesAndTasks", TestANoteIsRenderedWithItsImagesAndTasks);
   AddTest(tests, "MobileNotes/ATaskIsTickedOnlyWhereItStillIs", TestATaskIsTickedOnlyWhereItStillIs);
   AddTest(tests, "MobileNotes/ASaveMergesWhatChangedMeanwhile", TestASaveMergesWhatChangedMeanwhile);
+  AddTest(tests, "MobileNotes/ANoteWithBytesThatAreNotTextIsSavedWhereItWasEdited",
+          TestANoteWithBytesThatAreNotTextIsSavedWhereItWasEdited);
+  AddTest(tests, "MobileNotes/AnEditOfShownTextChangesOnlyTheBytesItTouched",
+          TestAnEditOfShownTextChangesOnlyTheBytesItTouched);
   AddTest(tests, "MobileNotes/ASaveThatClashesKeepsBothTexts", TestASaveThatClashesKeepsBothTexts);
   AddTest(tests, "MobileNotes/ADeletedNoteComesBackWithItsAttachments", TestADeletedNoteComesBackWithItsAttachments);
   AddTest(tests, "MobileNotes/ARestoredNoteDoesNotReplaceAnother", TestARestoredNoteDoesNotReplaceAnother);

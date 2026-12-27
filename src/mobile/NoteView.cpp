@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <utility>
 
+#include "mobile/ShownText.h"
 #include "workspace/markdown/MarkdownBlocks.h"
 #include "workspace/markdown/MarkdownScope.h"
 
@@ -157,7 +158,7 @@ JsonArray RenderNote(std::string_view source, const std::filesystem::path& note,
 
 std::optional<std::string> WithTaskToggled(std::string_view source, std::uint32_t line, std::string_view shown) {
   const std::optional<SourceLine> at = LineAt(source, line);
-  if (!at.has_value() || at->text != shown) {
+  if (!at.has_value() || ShownText(at->text) != shown) {
     return std::nullopt;
   }
   MarkdownDocument doc;
