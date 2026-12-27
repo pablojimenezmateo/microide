@@ -120,22 +120,22 @@ void TestADirectoryMovedBeforeItsNewParentIsWatchedStaysWatched() {
       seen.push_back((change.recursive ? "gone " : "") + change.entry.relative_path.generic_string());
     }
   });
-  const auto saw = [&](const std::string& what) {
-    return WaitUntil(
+  const auto await_report = [&](const std::string& what) {
+    Await(
         [&] {
           std::lock_guard<std::mutex> lock(mutex);
           return std::find(seen.begin(), seen.end(), what) != seen.end();
         },
-        std::chrono::seconds(5), std::chrono::milliseconds(5), [] {});
+        what);
   };
   Expect(watcher.Watch(root), "the watcher starts");
-  Expect(saw("gone a"), "the move is reported");
+  await_report("gone a");
   WriteFile(root / "settled.txt", "s\n");
-  Expect(saw("settled.txt"), "and everything the move queued has been handled");
+  await_report("settled.txt");
   WriteFile(root / "new" / "a" / "x.txt", "x\n");
   WriteFile(root / "new" / "a" / "deep" / "y.txt", "y\n");
   WriteFile(root / "marker.txt", "m\n");
-  Expect(saw("marker.txt"), "the root is watched");
+  await_report("marker.txt");
   std::lock_guard<std::mutex> lock(mutex);
   Expect(std::find(seen.begin(), seen.end(), "new/a/x.txt") != seen.end(),
          "a directory moved into one that was not watched yet is still watched");

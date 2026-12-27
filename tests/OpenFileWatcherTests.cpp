@@ -83,7 +83,7 @@ void TestOpenFileWatcherThatCouldNotStartIsAskedAgain() {
   watcher.SetFiles(7, {file});
   Expect(watcher.files_signature() == 7, "asked again, they are");
   WriteFile(file, "two\n");
-  Expect(reports.WaitFor(file), "and a change is reported");
+  Await([&] { return reports.Holds(file); }, "a change to the file asked for again is reported");
 }
 
 void TestOpenFileWatcherReportsASymlinkedFileUnderItsOpenPath() {
