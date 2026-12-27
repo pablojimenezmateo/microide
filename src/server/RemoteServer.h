@@ -127,6 +127,7 @@ class RemoteServer {
   void InstallSearchHandlers(Connection& connection);
   void InstallPortHandlers(Connection& connection);
   void SamplePorts();
+  void SamplePortsLocked();
   std::vector<OwnerRoot> PortOwnerRoots() const;
   void DropPortSubscriber(std::uint64_t connection_id);
   void ScheduleGitStatus(ServedTree& tree);
@@ -183,6 +184,7 @@ class RemoteServer {
   std::map<std::uint64_t, PendingEdit> pending_edits_;
   const unsigned int search_worker_cap_ = project::SearchWorkerCapFromEnvironment();
   util::TaskExecutor search_executor_{2};
+  std::mutex ports_sampling_;
   std::mutex ports_mutex_;
   std::set<std::uint64_t> port_subscribers_;
   std::vector<Listener> listeners_last_;

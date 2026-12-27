@@ -992,24 +992,28 @@ std::vector<OwnerRoot> RemoteServer::PortOwnerRoots() const {
 void RemoteServer::InstallPortHandlers(Connection& connection) {
   connection.peer.OnRequest(remote::method::kPortsSubscribe,
                             [this, &connection](std::uint64_t id, const util::JsonValue&) {
-                              const std::vector<Listener> listeners = ListeningSockets();
-                              std::map<std::uint16_t, std::string> roots =
-                                  AttributeListeners(listeners, PortOwnerRoots());
+                              std::lock_guard sampling(ports_sampling_);
+                              SamplePortsLocked();
+                              util::JsonValue listening;
                               {
                                 std::lock_guard lock(ports_mutex_);
                                 port_subscribers_.insert(connection.id);
-                                listeners_last_ = listeners;
-                                port_roots_ = roots;
+                                listening = PortsJson(listeners_last_, port_roots_);
                                 if (port_sampler_ == nullptr) {
                                   port_sampler_ = std::make_unique<PeriodicSampler>(
                                       "srv-ports", config_.sample_interval, [this]() { SamplePorts(); });
                                 }
                               }
-                              connection.peer.Reply(id, PortsJson(listeners, roots));
+                              connection.peer.Reply(id, listening);
                             });
 }
 
 void RemoteServer::SamplePorts() {
+  std::lock_guard sampling(ports_sampling_);
+  SamplePortsLocked();
+}
+
+void RemoteServer::SamplePortsLocked() {
   const std::vector<Listener> listeners = ListeningSockets();
   std::vector<Listener> changed;
   {
@@ -1056,9 +1060,11 @@ void RemoteServer::SamplePorts() {
 void RemoteServer::DropPortSubscriber(std::uint64_t connection_id) {
   std::unique_ptr<PeriodicSampler> stopped;
   {
-    std::lock_guard lock(ports_mutex_);
+    std::scoped_lock lock(ports_sampling_, ports_mutex_);
     if (port_subscribers_.erase(connection_id) > 0 && port_subscribers_.empty()) {
       stopped = std::move(port_sampler_);
+      listeners_last_.clear();
+      port_roots_.clear();
     }
   }
 }
