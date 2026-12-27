@@ -1751,6 +1751,55 @@ return ide.plugin({
   Expect(WorkspaceShellTestAccess::PluginSidebarSelectedIndex(shell) == 0, "from its own first row");
 }
 
+void TestWorkspaceShellPluginSidebarSaysWhyARowDidNothing() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path project_root = temp_dir.path() / "project";
+  WriteFile(project_root / "README.md", "root\n");
+  WritePluginInit(config_home / "microide" / "plugins", "broken", R"(local ide = require("microide")
+return ide.plugin({
+  id = "broken",
+  setup = function(ctx)
+    ctx.sidebar.add({
+      id = "broken",
+      label = "Broken",
+      snapshot = function() return { { label = "Folder", collapsible = true, collapsed = true } } end,
+      on_toggle = function() error("cannot fold") end,
+      on_confirm = function() error("cannot open") end,
+    })
+    ctx.sidebar.add({
+      id = "plain",
+      label = "Plain",
+      snapshot = function() return { { label = "Group" } } end,
+    })
+  end
+})
+)");
+  ScopedPluginConfigHomeEnv scoped_plugin_config_home(config_home);
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, project_root, false, false), "the project opens");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "sidebar-show broken"), "the view shows");
+
+  const auto told = [&shell](std::string_view why) {
+    const auto& notices = WorkspaceShellTestAccess::ActiveNotifications(shell);
+    return std::ranges::any_of(notices, [why](const auto& notice) {
+      return notice.message.find(why) != std::string::npos;
+    });
+  };
+  Expect(!WorkspaceShellTestAccess::TogglePluginSidebarItem(shell), "a toggle that raises does not toggle");
+  Expect(told("cannot fold"), "and says why, above the rows that stay");
+  Expect(!WorkspaceShellTestAccess::OpenSelectedPluginSidebarItem(shell), "a confirm that raises opens nothing");
+  Expect(told("cannot open"), "and says why");
+  Expect(WorkspaceShellTestAccess::PluginSidebarItems(shell).size() == 1, "the rows are untouched");
+
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "sidebar-show plain"), "a view whose rows only group");
+  Expect(!WorkspaceShellTestAccess::OpenSelectedPluginSidebarItem(shell), "has nothing to open");
+  Expect(!told("no confirm action"), "and nothing to complain about");
+}
+
 void TestWorkspaceShellSignatureHelpPopupFromPluginProvider() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -8817,6 +8866,8 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellPluginWatcherReloadsRuntimeSyntaxHighlighting);
   AddTest(tests, "WorkspaceShell/PluginSidebarKeepsItsRowWhenItIsRefreshed",
           TestWorkspaceShellPluginSidebarKeepsItsRowWhenItIsRefreshed);
+  AddTest(tests, "WorkspaceShell/PluginSidebarSaysWhyARowDidNothing",
+          TestWorkspaceShellPluginSidebarSaysWhyARowDidNothing);
   AddTest(tests, "WorkspaceShell/PluginSidebarOpensItems",
           TestWorkspaceShellPluginSidebarOpensItems);
   AddTest(tests, "WorkspaceShell/SignatureHelpPopupFromPluginProvider",

@@ -181,16 +181,13 @@ bool ConfirmSidebarProviderItem(
     const std::function<bool(const PluginHost::OpenFileRequest&)>& open_file,
     std::string* error_message) {
   if (provider.confirm_ref == LUA_NOREF || provider.state == nullptr) {
-    if (!item.path.empty() && open_file) {
-      const bool opened = open_file(PluginHost::OpenFileRequest{
-          .path = item.path,
-          .line = item.line,
-          .column = item.column,
-      });
-      util::ClearError(error_message);
-      return opened;
-    }
-    return util::Fail(error_message, "plugin sidebar '" + provider.info.id + "' has no confirm action");
+    util::ClearError(error_message);
+    return !item.path.empty() && open_file &&
+           open_file(PluginHost::OpenFileRequest{
+               .path = item.path,
+               .line = item.line,
+               .column = item.column,
+           });
   }
 
   const lua_interop::StackResetGuard stack_guard(provider.state);

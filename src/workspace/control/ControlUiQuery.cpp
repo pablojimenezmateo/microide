@@ -226,6 +226,10 @@ util::JsonValue ControlUiQuery::Build(const WorkspaceContext& context, const Ope
   sidebar["visible"] = util::JsonValue(HasArea(layout->sidebar));
   sidebar["view"] = util::JsonValue(state.sidebar.view_id);
   sidebar["temporary"] = util::JsonValue(state.sidebar.temporary);
+  if (const std::string& sentence = state.sidebar.plugin.placeholder;
+      state.sidebar.plugin.items_view_id == state.sidebar.view_id && !sentence.empty()) {
+    sidebar["emptyText"] = util::JsonValue(sentence);
+  }
   const std::optional<SDL_FRect> floating_panel = FloatingSidebarPanelRect(*layout);
   sidebar["floating"] = util::JsonValue(floating_panel.has_value());
   if (floating_panel.has_value()) {
