@@ -175,7 +175,7 @@ fun App(state: AppState, bridge: Bridge, keys: KeyRing, device: String, unlock: 
                     }
                     editor?.let { NoteEditorScreen(state.notes, it) }
                 }
-                is Screen.NotesEntry -> NotesEntryScreen(state.notes, current.path, current.folder, onGone = { state.leave(current.path) })
+                is Screen.NotesEntry -> NotesEntryScreen(state.notes, current.path, current.folder)
                 is Screen.EditHost -> EditHostScreen(
                     bridge,
                     state.hostChanges,

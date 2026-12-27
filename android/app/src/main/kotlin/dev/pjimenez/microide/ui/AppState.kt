@@ -21,7 +21,7 @@ class AppState(private val saved: SavedStateHandle = SavedStateHandle()) : ViewM
         private set
     private val terminals = HashMap<Screen, RetainedTerminal>()
     val links = HostLinks()
-    val notes = NotesPlace()
+    val notes = NotesPlace(::leave)
     val hostChanges = HostChanges(viewModelScope, links::close, notes::relink)
 
     init {

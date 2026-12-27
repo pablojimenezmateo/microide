@@ -19,12 +19,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-class NotesPlace {
+class NotesPlace(private val onGone: (String) -> Unit = {}) {
     private val executor = Executors.newSingleThreadExecutor { Thread(it, "notes") }
     private val worker = executor.asCoroutineDispatcher()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -164,11 +165,17 @@ class NotesPlace {
         )
     }
 
-    suspend fun change(act: (Notes) -> Unit): String? {
+    suspend fun change(act: (Notes) -> Unit): String? = scope.async { changed(act) }.await()
+
+    private suspend fun changed(act: (Notes) -> Unit): String? {
         val done = read(act)
         changed++
         return (done as? Loaded.Failed)?.message
     }
+
+    private suspend fun takeAway(path: String, act: (Notes) -> Unit): String? = scope.async {
+        changed(act).also { if (it == null) onGone(path) }
+    }.await()
 
     suspend fun rename(path: String, isFolder: Boolean, name: String): String? =
         relocate(path, childPath(parentOf(path), if (isFolder) name else "$name.md"), isFolder) { it.rename(path, name) }
@@ -176,12 +183,12 @@ class NotesPlace {
     suspend fun move(path: String, isFolder: Boolean, destination: String): String? =
         relocate(path, childPath(destination, path.substringAfterLast('/')), isFolder) { it.move(path, destination) }
 
-    suspend fun delete(path: String): String? = change {
+    suspend fun delete(path: String): String? = takeAway(path) {
         it.delete(path)
         editors.follow(path, null)
     }
 
-    private suspend fun relocate(from: String, to: String, isFolder: Boolean, act: (Notes) -> Unit): String? = change {
+    private suspend fun relocate(from: String, to: String, isFolder: Boolean, act: (Notes) -> Unit): String? = takeAway(from) {
         try {
             act(it)
         } finally {

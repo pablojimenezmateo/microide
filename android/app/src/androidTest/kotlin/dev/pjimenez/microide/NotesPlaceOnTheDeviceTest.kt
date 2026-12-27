@@ -17,10 +17,16 @@ import androidx.test.platform.app.InstrumentationRegistry
 import dev.pjimenez.microide.bridge.Bridge
 import dev.pjimenez.microide.ui.AppState
 import dev.pjimenez.microide.ui.NoteEditorScreen
+import dev.pjimenez.microide.ui.Screen
 import dev.pjimenez.microide.ui.UnsavedText
 import dev.pjimenez.microide.ui.picturesFolder
 import dev.pjimenez.microide.ui.theme.MicroideTheme
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -103,5 +109,34 @@ class NotesPlaceOnTheDeviceTest {
         assertEquals("the photo is stored once", listOf(PHOTO.toList()), stored.map { it.readBytes().toList() })
         await("and its copy is removed") { picturesFolder(context).listFiles().orEmpty().isEmpty() }
         assertNull(editor.pictureProblem)
+    }
+
+    @Test
+    fun aRenameIsFinishedAfterItsScreenIsLeft() {
+        openTheNotes()
+        onMain {
+            state.open(Screen.Notes(""))
+            state.open(Screen.Note("n.md"))
+            state.open(Screen.NotesEntry("n.md", folder = false))
+        }
+        val screen = CoroutineScope(Dispatchers.Main)
+        val running = CountDownLatch(1)
+        val mayGoOn = CountDownLatch(1)
+        screen.launch {
+            state.notes.change {
+                running.countDown()
+                mayGoOn.await()
+            }
+        }
+        running.await()
+        onMain { screen.launch { state.notes.rename("n.md", isFolder = false, name = "renamed") } }
+        instrumentation.waitForIdleSync()
+        onMain { state.back() }
+        screen.cancel()
+        mayGoOn.countDown()
+
+        await("the pages of the old name are left") { state.screen == Screen.Notes("") }
+        assertTrue("the note has its new name", File(note.parentFile, "renamed.md").exists())
+        assertEquals("the lists read the notes again after both changes", 3, state.notes.revision.second)
     }
 }
