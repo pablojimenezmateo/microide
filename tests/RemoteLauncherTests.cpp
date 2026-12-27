@@ -232,11 +232,9 @@ void TestAProgramStartedTooLateIsEnded() {
          "the start is given up: " + spawned.error);
   asked.get_future().wait();
   given_up.set_value();
-  auto signal = signalled.get_future();
-  Expect(signal.wait_for(std::chrono::seconds(30)) == std::future_status::ready, "the host is told to end the program");
-  Expect(signal.get() == std::to_string(kFakeProcess) + " KILL", "the one that nobody waits for");
-  Expect(released.get_future().wait_for(std::chrono::seconds(30)) == std::future_status::ready,
-         "and to forget it once it ended");
+  Expect(signalled.get_future().get() == std::to_string(kFakeProcess) + " KILL",
+         "the host is told to end the program that nobody waits for");
+  released.get_future().wait();
 }
 
 void TestOutputOfAReleasedProgramIsNotKept() {

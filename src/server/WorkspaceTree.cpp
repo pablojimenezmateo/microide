@@ -106,6 +106,19 @@ class RealFolders {
   bool last_is_real_ = true;
 };
 
+void LeaveOutWriteTemporaries(const std::filesystem::path& root, std::vector<std::string>& paths) {
+  std::erase_if(paths, [&](const std::string& path) {
+    const std::string_view name = std::string_view(path).substr(path.rfind('/') + 1);
+    if (!project::remote::TreeWriteTemporaryOwner(name).has_value()) {
+      return false;
+    }
+    if (project::remote::TreeWriteTemporaryIsAbandoned(name)) {
+      (void)project::remote::DeleteTreeEntry(root, path, project::remote::Precondition::Anything());
+    }
+    return true;
+  });
+}
+
 constexpr int kMaxLinkHops = 40;
 
 struct HashedFile {
@@ -385,16 +398,7 @@ std::optional<std::vector<std::string>> WorkspaceTree::ContentSet(bool* git, std
 std::optional<std::vector<ManifestRow>> WorkspaceTree::RowsFor(
     std::vector<std::string> paths, int root_fd, const std::function<bool()>& cancelled,
     std::string* error, std::unordered_map<std::string, CacheEntry>& out_cache) {
-  std::erase_if(paths, [&](const std::string& path) {
-    const std::string_view name = std::string_view(path).substr(path.rfind('/') + 1);
-    if (!project::remote::TreeWriteTemporaryOwner(name).has_value()) {
-      return false;
-    }
-    if (project::remote::TreeWriteTemporaryIsAbandoned(name)) {
-      (void)project::remote::DeleteTreeEntry(root_, path, project::remote::Precondition::Anything());
-    }
-    return true;
-  });
+  LeaveOutWriteTemporaries(root_, paths);
   struct PendingHash {
     std::size_t row = 0;
     bool follow = false;
