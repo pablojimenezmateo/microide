@@ -28,6 +28,8 @@
 #include "editor/TextLayoutCache.h"
 #include "editor/TextViewportMemberPolicies.h"
 #include "editor/TextViewportUndoHistory.h"
+#include "util/LargeBlockPool.h"
+#include "util/OwnedText.h"
 #include "util/StringUtil.h"
 #include "project/FileWriteGate.h"
 #include "util/TextFileIO.h"
@@ -91,7 +93,7 @@ class TextViewport {
   TextViewport& operator=(TextViewport&& other) noexcept = default;
 
   struct ClassifiedContent {
-    std::string text;
+    util::OwnedText text;
     TextEncoding encoding = TextEncoding::UTF8;
     LineEnding line_ending = LineEnding::LF;
     bool mixed_line_endings = false;
@@ -102,8 +104,10 @@ class TextViewport {
 
   bool OpenFile(const std::filesystem::path& path);
   static ClassifiedContent ClassifyContent(std::string bytes);
+  static ClassifiedContent ClassifyContent(util::LargeVector<char> bytes);
   bool AdoptClassifiedContent(const std::filesystem::path& path, ClassifiedContent content);
-  bool AdoptFileContent(const std::filesystem::path& path, std::string bytes) {
+  template <typename Bytes>
+  bool AdoptFileContent(const std::filesystem::path& path, Bytes bytes) {
     return AdoptClassifiedContent(path, ClassifyContent(std::move(bytes)));
   }
   enum class SaveTransforms { Apply, Skip };
@@ -640,7 +644,7 @@ class TextViewport {
                   TextEncoding encoding,
                   bool placeholder,
                   bool dirty);
-  void ResetStateFromText(std::string text,
+  void ResetStateFromText(util::OwnedText text,
                           const std::filesystem::path& path,
                           LineEnding line_ending,
                           bool mixed_line_endings,
@@ -897,7 +901,8 @@ class TextViewport {
   }
   static TextEncoding DetectEncoding(std::string_view content);
   static TextEncoding DetectEncoding(LineSpan lines);
-  static bool StripUtf8Bom(std::string& content, TextEncoding& encoding);
+  template <typename Bytes>
+  static ClassifiedContent ClassifyBytes(Bytes bytes);
   static bool IsBefore(const TextPosition& lhs, const TextPosition& rhs);
 
   LineEditSpan fold_edit_span_;

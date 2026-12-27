@@ -15,12 +15,17 @@ std::size_t CountCompareTextLines(const std::string_view text) {
                       : static_cast<std::size_t>(std::count(text.begin(), text.end(), '\n')) + 1;
 }
 
+compare::CompareTextBuffer PooledCompareText(const editor::TextViewport::TextSnapshot& snapshot) {
+  util::LargeVector<char> text;
+  snapshot.AppendTo(text);
+  return compare::MakeCompareText(std::move(text));
+}
+
 void RunCompareModelBuild(CompareModelBuild& build) {
   build.left_line_count = CountCompareTextLines(*build.left);
-  util::LargeVector<char> right;
-  build.right.AppendTo(right);
+  compare::CompareTextBuffer right = PooledCompareText(build.right);
   build.right = {};
-  compare::BuildCompareModelInto(build.model, build.left, compare::MakeCompareText(std::move(right)), build.options);
+  compare::BuildCompareModelInto(build.model, build.left, std::move(right), build.options);
   build.census.Follow(build.left, build.model.right_source);
 }
 
@@ -147,14 +152,15 @@ void RunCompareTabLoad(const CompareTabLoadRequest& request, CompareTabLoadResul
   }
 
   bool right_exists = true;
-  std::string right_bytes;
+  bool right_adopted = false;
   if (request.right_is_working_tree()) {
-    util::TextFileReadResult working = util::ReadTextFileClassified(right_path);
+    util::PooledTextFileRead working = util::ReadTextFilePooled(right_path);
     if (working.is_error()) {
       return;
     }
     right_exists = working.status != util::TextFileReadStatus::Missing;
-    right_bytes = std::move(working.content);
+    result.right_read = true;
+    right_adopted = result.right.AdoptFileContent(request.path, std::move(working.content));
   } else {
     std::optional<project::GitFileContentAtCommit> right =
         project::ReadGitFileAtCommit(request.root, *request.launcher, right_path, request.right_ref);
@@ -162,10 +168,10 @@ void RunCompareTabLoad(const CompareTabLoadRequest& request, CompareTabLoadResul
       return;
     }
     right_exists = right->exists;
-    right_bytes = right->exists ? std::move(right->content) : std::string();
+    result.right_read = true;
+    right_adopted = result.right.AdoptFileContent(request.path, right->exists ? std::move(right->content) : std::string());
   }
-  result.right_read = true;
-  if (!result.right.AdoptFileContent(request.path, std::move(right_bytes))) {
+  if (!right_adopted) {
     return;
   }
   result.right_ok = true;
@@ -173,8 +179,7 @@ void RunCompareTabLoad(const CompareTabLoadRequest& request, CompareTabLoadResul
 
   compare::BuildCompareModelInto(
       result.model, result.left,
-      compare::MakeCompareText(result.right.SerializeDocumentText(result.right.line_ending())),
-      result.built_options);
+      PooledCompareText(result.right.SnapshotDocumentText(result.right.line_ending())), result.built_options);
   result.census.Follow(result.left, result.model.right_source);
   result.model_built = true;
 }

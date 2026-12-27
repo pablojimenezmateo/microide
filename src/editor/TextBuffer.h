@@ -22,7 +22,9 @@ class TextBuffer {
     InvalidateSnapshot();
   }
 
-  void ResetFromText(std::string content) {
+  void ResetFromText(std::string content) { ResetFromText(util::OwnedText(std::move(content))); }
+
+  void ResetFromText(util::OwnedText content) {
     tree_.ResetFromText(std::move(content));
     InvalidateSnapshot();
   }

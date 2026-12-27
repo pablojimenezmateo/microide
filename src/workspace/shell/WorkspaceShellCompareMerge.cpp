@@ -68,10 +68,10 @@ DiffTabCoordinator WorkspaceShell::MakeDiffTabCoordinator() {
                 compare_tab.right_ref = "PLAIN";
                 compare_tab.left_label = std::move(left.label);
                 compare_tab.right_label = std::move(right.label);
-                compare_tab.left_content = compare::MakeCompareText(std::move(left.content));
+                compare_tab.left_content = std::move(left.content);
                 compare_tab.persistable = false;
                 compare_tab.right_editable = right.editable && !right_path.empty();
-                compare_tab.right_viewport.LoadContent(right.content, tab_path);
+                compare_tab.right_viewport.LoadContent(*right.content, tab_path);
                 ApplyEditorPreferences(compare_tab.right_viewport);
                 AdoptLiveBufferForCompareRightSide(context_.current_project_state.editor_groups,
                                                    compare_tab);

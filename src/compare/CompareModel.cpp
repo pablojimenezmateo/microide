@@ -634,7 +634,7 @@ bool CompareRowIsLayoutOnly(const CompareRow& row) {
 }
 
 const CompareTextBuffer& EmptyCompareText() {
-  static const CompareTextBuffer empty = std::make_shared<const CompareText>();
+  static const CompareTextBuffer empty = std::make_shared<const util::OwnedText>();
   return empty;
 }
 
@@ -642,14 +642,14 @@ CompareTextBuffer MakeCompareText(std::string text) {
   if (text.empty()) {
     return EmptyCompareText();
   }
-  return std::make_shared<const CompareText>(std::move(text));
+  return std::make_shared<const util::OwnedText>(std::move(text));
 }
 
 CompareTextBuffer MakeCompareText(util::LargeVector<char> bytes) {
   if (bytes.empty()) {
     return EmptyCompareText();
   }
-  return std::make_shared<const CompareText>(std::move(bytes));
+  return std::make_shared<const util::OwnedText>(std::move(bytes));
 }
 
 DiffOps BuildLineDiffOps(std::span<const std::string_view> left_lines,

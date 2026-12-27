@@ -115,8 +115,16 @@ its class, so work in progress maps nothing new and faults no page twice; a larg
 block is unmapped at once, as malloc's own mappings are. The diff's ops and rows,
 the line tables of the compare build, `FlatDedupSet`, the compare tab's line-row
 tables, `SurfaceTokenWindow` and the piece tree's nodes and newline tables are
-`LargeVector`s, and so is the text of a `compare::CompareText` that a rebuild
-serializes. Under a sanitizer the pool serves nothing and they are plain vectors.
+`LargeVector`s. So is text held whole: a `util::OwnedText` owns either a
+`std::string` or a pooled `LargeVector<char>`, and it is what a compare side
+(`compare::CompareTextBuffer`) and a document's original text
+(`PieceTree::original_`) are. A compare of two files reads each straight into a
+pooled buffer (`util::ReadTextFilePooled`, `ReadFileCompareInput`), a diff's
+working-tree side is read the same way, the text a compare build works on is
+serialized into one (`PooledCompareText`), and loading makes line endings
+canonical in place (`ClassifyBytes`) or into a pooled buffer (`LoadContent`), so a
+load allocates no second copy of the file in the heap. Under a sanitizer the pool
+serves nothing and they are plain vectors.
 
 A compare rebuild after an edit copies no document on the shell thread: it hands
 the worker a `TextViewport::TextSnapshot` (the piece tree's spans, shared), and the
@@ -151,13 +159,14 @@ thread (ms, median / worst; the machine was loaded, so judge the difference):
 
 | | content and pool released on the worker | pool release, content freed by the shell | `malloc_trim` | no release |
 | --- | --- | --- | --- | --- |
-| release work on the worker | 97.0 / 180.8 | 20.2 / 37.5 | 8.2 / 18.6 | - |
-| longest shell-thread allocator call overlapping it | 0 / 4.2 | 0 / 2.1 | 5.2 / 8.8 | - |
-| longest shell-thread allocator call in the close | 0 / 4.2 | 7.4 / 10.7 | 9.6 / 17.0 | 8.7 / 10.9 |
-| shell-thread allocator calls over 0.2 ms in the close, summed | 0 / 7.0 | 15.1 / 26.0 | 54.3 / 93.2 | 46.1 / 61.1 |
-| resident after the close (MB) | 169 / 172 | 171 / 175 | 168 / 198 | 235 / 293 |
+| release work on the worker | 82.4 / 132.4 | 20.2 / 37.5 | 8.2 / 18.6 | - |
+| longest shell-thread allocator call overlapping it | 0 / 4.1 | 0 / 2.1 | 5.2 / 8.8 | - |
+| longest shell-thread allocator call in the close | 0 / 4.1 | 7.4 / 10.7 | 9.6 / 17.0 | 8.7 / 10.9 |
+| shell-thread allocator calls over 0.2 ms in the close, summed | 0 / 4.1 | 15.1 / 26.0 | 54.3 / 93.2 | 46.1 / 61.1 |
+| resident after the close (MB) | 169 / 171 | 171 / 175 | 168 / 198 | 235 / 293 |
 
-The first column is what ships; a zero is "no call over 0.2 ms".
+The first column is what ships, measured again on 2026-12-28 with the hand-over a
+`ClosedContent` and the texts pooled; a zero is "no call over 0.2 ms".
 
 The trim's wait grows with the heap it walks (539 MB took about 50 ms of kernel
 time in one call from gdb), so it could pass a frame; the pool's release cannot
@@ -171,7 +180,8 @@ typed characters and five undos in each), resident set after each round's close
 | | resident after close | minor faults per round |
 | --- | --- | --- |
 | no release | 704 / 723 / 723 MB | 910k / 707k / 702k |
-| the pool, its release, the rebuild's text pooled | 244 / 259 / 261 MB | 875k / 825k / 807k |
+| the pool, its release, every whole text pooled (two runs, 2026-12-28) | 198 / 199 / 218 MB and 181 / 181 / 181 MB | 849k / 807k / 811k |
+| the same with only the rebuild's text pooled | 244 / 259 / 261 MB | 875k / 825k / 807k |
 | the pool with the rebuild's text a `std::string` | 273 / 309 / 311 MB | 871k / 801k / 793k |
 | `malloc_trim` after a close instead | 176 / 195 / 203 MB | 915k / 836k / 833k |
 | fixed `M_MMAP_THRESHOLD` of 1 MB instead | 192 / 192 / 192 MB | 1735k / 1686k / 1613k |
@@ -179,10 +189,16 @@ typed characters and five undos in each), resident set after each round's close
 
 The fixed thresholds were rejected: every buffer above one is a fresh mapping, up
 to a million more page faults per round while the files are open and worked on.
-What the pool leaves against the trim is in the main arena (155 MB held, 65 MB in
-use after the rounds): the text the 2 to 16 MB files are read into, `std::string`s
-under the risen mmap threshold (the file as read, its line endings made
-canonical); TD-2026-12-27-486. Serializing the rebuild's text into a `std::string`
+With the texts pooled the pool is level with the trim over three rounds: 181 to
+218 MB in two runs against the trim's 176 to 203 MB, the two runs further apart
+than the two arms. The main arena holds 92 MB with 65 MB in use after the rounds (155 MB held
+while the files were read into `std::string`s); what it still keeps free, 14 to
+53 MB by `heap.free`, is not text. By reading the code, not by measurement, it
+is the small allocations of a big view (the presentation rows' strings, the
+highlight states, the layout's width tables), freed into the arena they came
+from. It creeps: a third run of six rounds ended them at 178, 177, 178, 184, 192
+and 197 MB, `heap.free` going from 12 to 31 MB, and nothing here says where it
+levels off. Serializing the rebuild's text into a `std::string`
 on the worker was measured too and rejected: its arena kept a 53 MB heap after
 one 50 MB diff (218 MB resident after the close instead of 169 MB). The `status` query's
 `heap.free` shows what the main arena holds.

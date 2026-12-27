@@ -193,24 +193,6 @@ strip's own cache, the asynchronous query) and delete the function; `FromLines` 
 the tests' support. `util::Sha256FileHex` and `DiagnosticsStore::SnapshotForOwner`, which
 had only a test of themselves, were deleted on 2026-12-27.
 
-### TD-2026-12-27-486 — the text a big file is read into stays in the main heap after its tab closes.
-
-A document's tables are `util::LargeVector`s, and the text a compare rebuild works on is a
-pooled `compare::CompareText`; both go back to the system when content closes
-(`guidelines/performance.md` § Memory The Allocator Keeps). The text a file is read into
-is not: a `std::string` of 2 to 32 MB is a chunk of the main arena once glibc's mmap
-threshold has risen, and a freed one below the top of the heap stays resident. A round of
-diffs of 50, 16, 8, 4 and 2 MB files, closed, leaves 244 to 261 MB resident where the
-process started at 168 MB (176 to 203 MB with the `malloc_trim` the pool replaced, which
-could hold the shell thread past a frame). The main arena then holds about 155 MB with
-65 MB in use. The strings, by site: `util::ReadClassified`, `ReadFileCompareInput`
-(both sides of the diff as read), and the copy `CanonicalizeLineEndingsToLf` makes in
-`TextViewport::LoadContent`.
-
-To fix it, read a file into a buffer from `util::LargeBlockPool` (`CompareText` already
-owns one: the left side can keep it as read) and make line endings canonical in place, so
-a load allocates no second copy of the file.
-
 ## Guardrails — rejected experiments, do not retry
 
 These are dead ends proven by the perf gate. Re-attempting them in the same shape wastes effort and

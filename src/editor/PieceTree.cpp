@@ -41,13 +41,13 @@ PieceTree::PieceTree(const std::vector<std::string>& lines) {
 }
 
 void PieceTree::Reset(const std::vector<std::string>& lines) {
-  original_ = std::make_shared<const std::string>(JoinLines(lines));
+  original_ = std::make_shared<const util::OwnedText>(JoinLines(lines));
   RebuildFromOriginal();
   line_count_ = lines.size();
 }
 
-void PieceTree::ResetFromText(std::string content) {
-  original_ = std::make_shared<const std::string>(std::move(content));
+void PieceTree::ResetFromText(util::OwnedText content) {
+  original_ = std::make_shared<const util::OwnedText>(std::move(content));
   RebuildFromOriginal();
   line_count_ = original_newlines_.size() + 1;
 }
@@ -57,9 +57,9 @@ void PieceTree::RebuildFromOriginal() {
   add_total_bytes_ = 0;
   original_newlines_.clear();
   if (original_ == nullptr || original_->size() > std::numeric_limits<std::uint32_t>::max()) {
-    original_ = std::make_shared<const std::string>();
+    original_ = std::make_shared<const util::OwnedText>();
   }
-  const std::string& original = *original_;
+  const std::string_view original = *original_;
   original_newlines_.reserve(original.size() / 48 + 16);
   for (const char* cursor = original.data(), *const end = cursor + original.size();
        cursor != end;) {
@@ -232,7 +232,7 @@ void PieceTree::CompactAddBuffer() {
   const std::uint32_t byte_size = static_cast<std::uint32_t>(ByteSize());
   materialized.reserve(byte_size);
   CopyRange(0, byte_size, materialized);
-  original_ = std::make_shared<const std::string>(std::move(materialized));
+  original_ = std::make_shared<const util::OwnedText>(std::move(materialized));
   RebuildFromOriginal();
   std::vector<AddChunk>().swap(add_chunks_);
   line_count_ = saved_line_count;

@@ -2344,8 +2344,8 @@ void TestWorkspaceShellAFileComparedWithAnUntitledBufferIsNamedByBothSides() {
   WorkspaceShellTestAccess::OpenFile(shell, readme);
   Expect(WorkspaceShellTestAccess::OpenPlainComparison(
              shell,
-             microide::workspace::CompareInput{.content = "# readme\n", .label = "README.md", .path = readme},
-             microide::workspace::CompareInput{.content = "typed\n", .label = "Untitled", .path = {}, .editable = true}),
+             microide::workspace::CompareInput{.content = microide::compare::MakeCompareText("# readme\n"), .label = "README.md", .path = readme},
+             microide::workspace::CompareInput{.content = microide::compare::MakeCompareText("typed\n"), .label = "Untitled", .path = {}, .editable = true}),
          "the comparison opens");
   const std::size_t active = WorkspaceShellTestAccess::ActiveTabIndex(shell);
   const std::string title = WorkspaceShellTestAccess::TabDisplayTitle(shell, active);
@@ -3497,9 +3497,9 @@ void TestWorkspaceShellCompareOpenDoesNotMaterializeEitherSide() {
 void TestWorkspaceShellPlainCompareBufferSidesAreReadOnly() {
   WorkspaceShell shell;
   microide::workspace::CompareInput clipboard{
-      .content = "one\ntwo\n", .label = "Clipboard", .path = {}, .editable = false};
+      .content = microide::compare::MakeCompareText("one\ntwo\n"), .label = "Clipboard", .path = {}, .editable = false};
   microide::workspace::CompareInput buffer{
-      .content = "one\nTWO\n", .label = "Untitled", .path = {}, .editable = true};
+      .content = microide::compare::MakeCompareText("one\nTWO\n"), .label = "Untitled", .path = {}, .editable = true};
   Expect(WorkspaceShellTestAccess::OpenPlainComparison(shell, std::move(clipboard),
                                                        std::move(buffer)),
          "OpenPlainComparison of buffer vs clipboard should succeed");

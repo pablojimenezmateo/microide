@@ -566,7 +566,9 @@ void WorkspaceShell::RefreshCompareTabDerivedState(CompareTabState& compare_tab)
   if (model_stale) {
     util::PerformanceTrace::Scope rebuild_scope(
         "WorkspaceShell::RefreshCompareTabDerivedState::RebuildModel");
-    std::string right_content = compare_tab.right_viewport.SerializeDocumentText(right_line_ending);
+    compare::CompareTextBuffer right_text =
+        PooledCompareText(compare_tab.right_viewport.SnapshotDocumentText(right_line_ending));
+    const std::string_view right_content = *right_text;
     const bool windows_describe_model =
         !compare_tab.token_windows_stale && compare_tab.derived_fingerprint_valid &&
         compare_tab.derived_syntax == compare_tab.build_options.syntax;
@@ -584,8 +586,7 @@ void WorkspaceShell::RefreshCompareTabDerivedState(CompareTabState& compare_tab)
                                                     right_content.begin() + static_cast<std::ptrdiff_t>(shared), '\n'));
     }
     compare::BuildCompareModelInto(compare_tab.model, compare_tab.left_content,
-                                   compare::MakeCompareText(std::move(right_content)),
-                                   compare_tab.build_options);
+                                   std::move(right_text), compare_tab.build_options);
     const std::size_t left_line_count =
         compare_tab.derived_fingerprint_valid &&
                 compare_tab.derived_left_content == compare_tab.left_content

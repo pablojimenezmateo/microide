@@ -82,12 +82,12 @@ bool ComparesTwoFixedRevisions(const CompareTabState& compare) {
 
 std::optional<CompareInput> ReadFileCompareInput(const std::filesystem::path& path, bool editable) {
   const std::filesystem::path normalized = util::NormalizedPath(path);
-  const util::TextFileReadResult read = util::ReadTextFileClassified(normalized);
+  util::PooledTextFileRead read = util::ReadTextFilePooled(normalized);
   if (read.is_error()) {
     return std::nullopt;
   }
   return CompareInput{
-      .content = read.ok() ? read.content : std::string{},
+      .content = compare::MakeCompareText(std::move(read.content)),
       .label = normalized.filename().string(),
       .path = normalized,
       .editable = editable,

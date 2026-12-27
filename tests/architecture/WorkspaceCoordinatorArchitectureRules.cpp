@@ -1024,7 +1024,7 @@ constexpr std::array<std::string_view, 9> kClosedContentMemberTypes = {
     "compare::CompareTextBuffer",
 };
 
-constexpr std::array<std::string_view, 15> kClosedContentTypeHeaders = {
+constexpr std::array<std::string_view, 16> kClosedContentTypeHeaders = {
     "src/editor/TextViewport.h",
     "src/editor/TextViewportMemberPolicies.h",
     "src/editor/TextViewportUndoHistory.h",
@@ -1040,6 +1040,7 @@ constexpr std::array<std::string_view, 15> kClosedContentTypeHeaders = {
     "src/workspace/DiffWrapLayout.h",
     "src/workspace/state/SurfaceTokenWindow.h",
     "src/util/LargeBlockPool.h",
+    "src/util/OwnedText.h",
 };
 
 const SourcePattern& ThreadBoundMemberPattern() {

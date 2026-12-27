@@ -97,7 +97,7 @@ void TestACompareTabSaveDefersItsFormatter() {
       microide::workspace::ReadFileCompareInput(file, true);
   Expect(right.has_value(), "the file reads as a compare side");
   Expect(WorkspaceShellTestAccess::OpenPlainComparison(
-             shell, microide::workspace::CompareInput{.content = "old\n", .label = "old"},
+             shell, microide::workspace::CompareInput{.content = microide::compare::MakeCompareText("old\n"), .label = "old"},
              std::move(*right)),
          "the comparison opens");
   auto& right_view = WorkspaceShellTestAccess::ActiveCompare(shell).right_viewport;

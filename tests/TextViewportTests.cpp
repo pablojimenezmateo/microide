@@ -15,6 +15,7 @@
 #include "workspace/WorkspaceTextSearch.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -22,7 +23,9 @@
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
+#include <random>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -7302,7 +7305,52 @@ void TestTextViewportReplaceAllOnAPlaceholderMakesItARealBuffer() {
   Expect(!viewport.is_placeholder(), "an edited buffer is no longer a placeholder");
 }
 
+void TestPooledBytesClassifyAsTheSameBytesInAStringDo() {
+  using Classified = TextViewport::ClassifiedContent;
+  const auto pooled = [](std::string_view bytes) {
+    return TextViewport::ClassifyContent(microide::util::LargeVector<char>(bytes.begin(), bytes.end()));
+  };
+  const Classified known = pooled("\xEF\xBB\xBF" "a\r\nb\rc\n\r");
+  Expect(known.text == "a\nb\nc\n\n" && known.utf8_bom && known.mixed_line_endings && known.raw_size == 11,
+         "the mark is dropped and every line ending becomes a line feed, in the buffer: '" +
+             std::string(known.text.view()) + "'");
+  const std::array<std::string_view, 6> pieces{"\r\n", "\r", "\n", "word", "\xC3\xA9", ""};
+  std::mt19937 rng(20261228u);
+  for (int round = 0; round < 2000; ++round) {
+    std::string bytes = rng() % 4 == 0 ? "\xEF\xBB\xBF" : "";
+    for (std::size_t count = rng() % 12; count > 0; --count) {
+      bytes += pieces[rng() % pieces.size()];
+    }
+    const Classified from_string = TextViewport::ClassifyContent(std::string(bytes));
+    const Classified from_pool = pooled(bytes);
+    if (from_pool.text.view() != from_string.text.view() || from_pool.encoding != from_string.encoding ||
+        from_pool.line_ending != from_string.line_ending ||
+        from_pool.mixed_line_endings != from_string.mixed_line_endings ||
+        from_pool.utf8_bom != from_string.utf8_bom || from_pool.raw_content_hash != from_string.raw_content_hash ||
+        from_pool.raw_size != from_string.raw_size) {
+      Expect(false, "round " + std::to_string(round) + ": pooled bytes classify differently from a string");
+      return;
+    }
+    std::string expected;
+    const std::string_view body = std::string_view(bytes).substr(from_string.utf8_bom ? 3 : 0);
+    for (std::size_t at = 0; at < body.size(); ++at) {
+      if (body[at] == '\r') {
+        expected.push_back('\n');
+        at += at + 1 < body.size() && body[at + 1] == '\n' ? 1 : 0;
+      } else {
+        expected.push_back(body[at]);
+      }
+    }
+    if (from_pool.text.view() != expected) {
+      Expect(false, "round " + std::to_string(round) + ": the canonical text is wrong");
+      return;
+    }
+  }
+}
+
 void RegisterTextViewportTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "TextViewport/PooledBytesClassifyAsTheSameBytesInAStringDo",
+          TestPooledBytesClassifyAsTheSameBytesInAStringDo);
   AddTest(tests, "TextViewport/SerializingADocumentJoinsItsLinesWithItsLineEnding",
           TestSerializingADocumentJoinsItsLinesWithItsLineEnding);
   AddTest(tests, "TextViewportSave/TheSecondOfTwoQuickSavesIsNotRefusedForTheFirst",

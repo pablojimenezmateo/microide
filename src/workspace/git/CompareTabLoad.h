@@ -67,6 +67,7 @@ ReviewFilesCollection CollectReviewFiles(const std::filesystem::path& root,
 void RunCompareTabLoad(const CompareTabLoadRequest& request, CompareTabLoadResult& result);
 
 std::size_t CountCompareTextLines(std::string_view text);
+compare::CompareTextBuffer PooledCompareText(const editor::TextViewport::TextSnapshot& snapshot);
 
 struct CompareModelBuild {
   compare::CompareTextBuffer left = compare::EmptyCompareText();
