@@ -71,66 +71,51 @@ TabEntry CompareTabFromLoad(const std::filesystem::path& path, const CompareTabS
 
 }
 
-std::optional<WorkspaceShell::TabEntry> WorkspaceShell::BuildCompareTabEntry(
+WorkspaceShell::TabEntry WorkspaceShell::BuildCompareTabEntry(
     const std::filesystem::path& path,
     const CompareTabState& compare_tab,
     CompareTabLoadResult& loaded) {
-  if (compare_tab.load_pending || !loaded.left_ok || !loaded.right_ok) {
-    return std::nullopt;
-  }
   const std::filesystem::path normalized_path = path.lexically_normal();
   const std::filesystem::path left_source_path =
       (compare_tab.left_path.empty() ? normalized_path : compare_tab.left_path).lexically_normal();
   const std::filesystem::path right_source_path =
       (compare_tab.right_path.empty() ? normalized_path : compare_tab.right_path).lexically_normal();
-  std::optional<TabEntry> rebuilt;
-  if (loaded.model_built && !compare_tab.right_viewport.dirty()) {
-    rebuilt = CompareTabFromLoad(normalized_path, compare_tab, loaded);
-    ApplyEditorPreferences(rebuilt->compare->right_viewport);
-  } else {
-    rebuilt = BuildCompareTabFromBuffers(normalized_path, std::string(loaded.left->view()),
-                                         compare_tab.right_viewport.SerializeDocumentText(), compare_tab.left_label,
-                                         compare_tab.right_label, compare_tab.selected_row, compare_tab.persistable,
-                                         loaded.built_options.left_exists.value_or(false), true);
-  }
-  if (!rebuilt.has_value() || !rebuilt->compare.has_value()) {
-    return std::nullopt;
-  }
+  TabEntry rebuilt = CompareTabFromLoad(normalized_path, compare_tab, loaded);
+  ApplyEditorPreferences(rebuilt.compare->right_viewport);
 
-  rebuilt->compare->commit_hash = compare_tab.commit_hash;
-  rebuilt->compare->right_ref = compare_tab.right_ref;
-  rebuilt->compare->left_path = left_source_path;
-  rebuilt->compare->right_path = right_source_path;
-  rebuilt->compare->divider_fraction = compare_tab.divider_fraction;
-  rebuilt->compare->scroll_row = compare_tab.scroll_row;
-  rebuilt->compare->horizontal_scroll = compare_tab.horizontal_scroll;
-  rebuilt->compare->build_options.ignore_whitespace = compare_tab.build_options.ignore_whitespace;
-  rebuilt->compare->show_whitespace = compare_tab.show_whitespace;
-  rebuilt->compare->opened_from_commit_picker = compare_tab.opened_from_commit_picker;
-  rebuilt->compare->review_kind = compare_tab.review_kind;
-  rebuilt->compare->review_files = compare_tab.review_files;
-  rebuilt->compare->review_file_index = compare_tab.review_file_index;
-  rebuilt->compare->presentation.collapse_state = compare_tab.presentation.collapse_state;
-  rebuilt->compare->right_editable = compare_tab.right_ref == "WORKTREE";
-  rebuilt->compare->right_view_active =
-      compare_tab.right_view_active || !rebuilt->compare->right_editable;
-  rebuilt->compare->persistable = compare_tab.persistable;
+  rebuilt.compare->commit_hash = compare_tab.commit_hash;
+  rebuilt.compare->right_ref = compare_tab.right_ref;
+  rebuilt.compare->left_path = left_source_path;
+  rebuilt.compare->right_path = right_source_path;
+  rebuilt.compare->divider_fraction = compare_tab.divider_fraction;
+  rebuilt.compare->scroll_row = compare_tab.scroll_row;
+  rebuilt.compare->horizontal_scroll = compare_tab.horizontal_scroll;
+  rebuilt.compare->build_options.ignore_whitespace = compare_tab.build_options.ignore_whitespace;
+  rebuilt.compare->show_whitespace = compare_tab.show_whitespace;
+  rebuilt.compare->opened_from_commit_picker = compare_tab.opened_from_commit_picker;
+  rebuilt.compare->review_kind = compare_tab.review_kind;
+  rebuilt.compare->review_files = compare_tab.review_files;
+  rebuilt.compare->review_file_index = compare_tab.review_file_index;
+  rebuilt.compare->presentation.collapse_state = compare_tab.presentation.collapse_state;
+  rebuilt.compare->right_editable = compare_tab.right_ref == "WORKTREE";
+  rebuilt.compare->right_view_active = compare_tab.right_view_active || !rebuilt.compare->right_editable;
+  rebuilt.compare->persistable = compare_tab.persistable;
   if (compare_tab.right_editable) {
-    if (!KeepBufferOnRebuiltCompareRightSide(compare_tab.right_viewport, *rebuilt->compare)) {
-      rebuilt->compare->right_viewport.MoveCursorTo(compare_tab.right_viewport.cursor_line(),
-                                                    compare_tab.right_viewport.cursor_column());
-      rebuilt->compare->right_viewport.SetScrollLine(compare_tab.right_viewport.scroll_line());
-      rebuilt->compare->right_viewport.SetHorizontalScroll(compare_tab.right_viewport.horizontal_scroll());
+    if (!KeepBufferOnRebuiltCompareRightSide(compare_tab.right_viewport, *rebuilt.compare)) {
+      rebuilt.compare->right_viewport.MoveCursorTo(compare_tab.right_viewport.cursor_line(),
+                                                   compare_tab.right_viewport.cursor_column());
+      rebuilt.compare->right_viewport.SetScrollLine(compare_tab.right_viewport.scroll_line());
+      rebuilt.compare->right_viewport.SetHorizontalScroll(compare_tab.right_viewport.horizontal_scroll());
     }
-    rebuilt->compare->selected_row =
-        rebuilt->compare->model.rows.empty()
+    rebuilt.compare->selected_row =
+        rebuilt.compare->model.rows.empty()
             ? 0
-            : std::min(compare_tab.selected_row, rebuilt->compare->model.rows.size() - 1);
+            : std::min(compare_tab.selected_row, rebuilt.compare->model.rows.size() - 1);
   }
-  rebuilt->compare->right_viewport.TraceBufferIo("compare-rebuild");
-  AdoptLiveBufferForCompareRightSide(context_.current_project_state.editor_groups, *rebuilt->compare,
+  rebuilt.compare->right_viewport.TraceBufferIo("compare-rebuild");
+  AdoptLiveBufferForCompareRightSide(context_.current_project_state.editor_groups, *rebuilt.compare,
                                      &compare_tab.right_viewport);
-  RefreshCompareTabDerivedState(*rebuilt->compare);
+  RefreshCompareTabDerivedState(*rebuilt.compare);
   return rebuilt;
 }
 

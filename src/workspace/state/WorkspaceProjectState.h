@@ -805,7 +805,7 @@ inline bool AdoptLiveBufferForCompareRightSide(const std::vector<EditorGroup>& g
 }
 
 inline bool KeepBufferOnRebuiltCompareRightSide(const editor::TextViewport& buffer, CompareTabState& rebuilt) {
-  if (!buffer.dirty() && !buffer.HoldsSameFileContentAs(rebuilt.right_viewport)) {
+  if (!buffer.HoldsSameFileContentAs(rebuilt.right_viewport)) {
     return false;
   }
   PutBufferOnCompareRightSide(rebuilt, buffer, true, "compare-keep");

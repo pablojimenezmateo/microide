@@ -74,6 +74,15 @@ CompareTabLoadRequest CompareLoadRequestFor(const CompareTabState& compare, cons
   };
 }
 
+bool KeepsItsBuffer(const CompareTabState& compare, const CompareTabLoadResult& loaded) {
+  return compare.right_viewport.dirty() || !loaded.model_built;
+}
+
+void PutLoadedLeftSide(CompareTabState& compare, CompareTabLoadResult& loaded) {
+  compare.left_content = std::move(loaded.left);
+  compare.build_options.left_exists = loaded.built_options.left_exists;
+}
+
 bool ComparesTwoFixedRevisions(const CompareTabState& compare) {
   return project::IsFullGitObjectId(compare.commit_hash) && project::IsFullGitObjectId(compare.right_ref);
 }
@@ -467,11 +476,17 @@ bool DiffTabCoordinator::ApplyCompareTabRefresh(const std::uint64_t id, const bo
         return true;
       }
       compare.refresh_owed = false;
-      auto rebuilt = operations_.rebuild_compare_tab_entry(compare.path, compare, loaded);
-      if (!rebuilt.has_value() || !rebuilt->compare.has_value()) {
+      if (compare.load_pending || !loaded.left_ok || !loaded.right_ok) {
         return true;
       }
-      ReplaceRebuiltTab(group.open_tabs[index], std::move(*rebuilt));
+      if (KeepsItsBuffer(compare, loaded)) {
+        PutLoadedLeftSide(compare, loaded);
+        compare.right_viewport.TraceBufferIo("compare-refresh-held");
+        AdoptLiveBufferForCompareRightSide(state_.editor_groups, compare, &compare.right_viewport);
+        operations_.refresh_compare_tab_derived_state(compare);
+      } else {
+        ReplaceRebuiltTab(tab, operations_.rebuild_compare_tab_entry(compare.path, compare, loaded));
+      }
       if (index == group.active_tab_index) {
         if (group_index == state_.focused_group_index) {
           operations_.reveal_active_compare_selection();
@@ -603,10 +618,9 @@ void DiffTabCoordinator::ApplyCompareTabLoad(const std::uint64_t id, const bool 
         operations_.request_frame();
         return;
       }
-      compare.left_content = std::move(result.left);
-      compare.build_options.left_exists = result.built_options.left_exists;
+      PutLoadedLeftSide(compare, result);
       compare.build_options.syntax = result.built_options.syntax;
-      const bool keeps_buffer = right_held || !result.model_built;
+      const bool keeps_buffer = KeepsItsBuffer(compare, result);
       if (keeps_buffer) {
         compare.right_viewport.SetReadOnly(false);
         compare.derived_fingerprint_valid = false;

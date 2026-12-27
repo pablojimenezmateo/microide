@@ -24,8 +24,7 @@ class DiffTabCoordinator {
     std::function<void()> ensure_active_tab_visible;
     std::function<void(bool)> dismiss_overlay;
     std::function<void()> request_frame;
-    std::function<std::optional<TabEntry>(const std::filesystem::path&, const CompareTabState&,
-                                          CompareTabLoadResult&)>
+    std::function<TabEntry(const std::filesystem::path&, const CompareTabState&, CompareTabLoadResult&)>
         rebuild_compare_tab_entry;
     std::function<std::optional<TabEntry>(const std::filesystem::path&,
                                           const std::string&,
