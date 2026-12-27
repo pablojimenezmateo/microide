@@ -383,13 +383,15 @@ std::shared_ptr<NotesSyncLink::Engine> NotesSyncLink::EngineFor(const NamedRoot&
   const HubIdentity hub{.machine_id = named.machine_id, .path = named.path};
   const std::optional<HubIdentity> recorded = ReadHubRecord(config_.notes);
   std::shared_ptr<Engine> engine = CurrentEngine();
-  if (engine != nullptr && recorded.has_value() && *recorded != hub) {
+  if (recorded.has_value() && *recorded != hub) {
     {
       std::lock_guard lock(mutex_);
       engine_.reset();
     }
-    engine->engine->Flush();
-    engine.reset();
+    if (engine != nullptr) {
+      engine->engine->Flush();
+      engine.reset();
+    }
     MirrorStore previous(MirrorStore::UserTree{.tree = config_.notes, .meta = config_.notes / notes::kSyncFolderName});
     const std::optional<std::filesystem::path> aside = previous.SetStateAside(MirrorStore::AsideReason::OtherHub, error);
     if (!aside.has_value()) {

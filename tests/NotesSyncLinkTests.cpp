@@ -435,6 +435,31 @@ void TestLinkingWithAnotherHubSetsTheOldStateAside() {
         "the note reaches the second hub as new");
 }
 
+void TestAnotherHubSetsAsideAStateThatCouldNotBeOpenedBefore() {
+  LinkedMachine machine;
+  WriteFile(machine.notes / "plan.md", "plan\n");
+  machine.LinkAndClose();
+  const std::filesystem::path staging = machine.SyncFolder() / "staging";
+  std::filesystem::remove_all(staging);
+  WriteFile(staging, "in the way\n");
+
+  FakeSshHost other;
+  const std::filesystem::path other_hub = other.MakeNotesHub();
+  remote::RemoteHostSession::Config session = machine.Session();
+  session.ssh = other.SshArgv();
+  session.control_dir = other.dir.scratch() / "c";
+  machine.Start(machine.Config(std::move(session)));
+  machine.Reaches(NotesSyncLink::State::Stopped, "the sync folder cannot be used");
+  std::filesystem::remove(staging);
+  machine.link->SyncNow();
+  machine.Reaches(NotesSyncLink::State::Synced, "Sync now links the second hub");
+  const std::string aside = machine.link->status().other_hub_set_aside;
+  Expect(aside.find("other-hub-") != std::string::npos && std::filesystem::is_directory(aside),
+         "the first hub's state is not used against the second's: '" + aside + "'");
+  Expect(ReadFile(machine.notes / "plan.md") == "plan\n", "the note stays here");
+  Await([&]() { return std::filesystem::exists(other_hub / "plan.md"); }, "the note reaches the second hub as new");
+}
+
 void TestAPathOutsideTheRootIsNamed() {
   for (const std::string_view outside :
        {std::string_view("../../.ssh/authorized_keys"), std::string_view("/etc/passwd"),
@@ -635,6 +660,8 @@ void RegisterNotesSyncLinkTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSyncLink/APhoneSyncsNotesOverItsBackgroundLink", TestAPhoneSyncsNotesOverItsBackgroundLink);
   AddTest(tests, "NotesSyncLink/AHostWithNoServerNeedsTheUser", TestAHostWithNoServerNeedsTheUser);
   AddTest(tests, "NotesSyncLink/APathOutsideTheRootIsNamed", TestAPathOutsideTheRootIsNamed);
+  AddTest(tests, "NotesSyncLink/AnotherHubSetsAsideAStateThatCouldNotBeOpenedBefore",
+          TestAnotherHubSetsAsideAStateThatCouldNotBeOpenedBefore);
   AddTest(tests, "NotesSyncLink/LinkingWithAnotherHubSetsTheOldStateAside",
           TestLinkingWithAnotherHubSetsTheOldStateAside);
 }
