@@ -100,7 +100,7 @@ void OnLink(const MiNotes* notes, void (PhoneNotes::Link::*act)()) {
 
 extern "C" {
 
-char* mi_notes_open(const char* files_dir, const char* device_name, MiNotes** notes) {
+char* mi_notes_open(MiText files_dir, MiText device_name, MiNotes** notes) {
   *notes = nullptr;
   auto opened = std::make_unique<MiNotes>(std::filesystem::path(Text(files_dir)), std::string(Text(device_name)));
   if (opened->wake.read_fd() < 0) {
@@ -114,7 +114,7 @@ char* mi_notes_open(const char* files_dir, const char* device_name, MiNotes** no
   return mobile::Done();
 }
 
-char* mi_notes_link(MiNotes* notes, const char* hosts_path, const char* keys_dir,
+char* mi_notes_link(MiNotes* notes, MiText hosts_path, MiText keys_dir,
                     MiTransform unwrap, void* unwrap_context) {
   notes->phone.StopSync();
   std::string error;
@@ -139,6 +139,8 @@ char* mi_notes_link(MiNotes* notes, const char* hosts_path, const char* keys_dir
   return mobile::Done();
 }
 
+void mi_notes_unlink(MiNotes* notes) { notes->phone.StopSync(); }
+
 void mi_notes_close(MiNotes* notes) { delete notes; }
 
 int mi_notes_wake_fd(MiNotes* notes) { return notes->wake.read_fd(); }
@@ -161,11 +163,15 @@ char* mi_notes_status(MiNotes* notes) {
 
 void mi_notes_sync(MiNotes* notes) { OnLink(notes, &PhoneNotes::Link::SyncNow); }
 
+void mi_notes_sync_under(MiNotes* notes, int in_background, int on_wifi) {
+  notes->phone.SyncUnder(PhoneNotes::SyncConditions{.in_background = in_background != 0, .on_wifi = on_wifi != 0});
+}
+
 void mi_notes_keep_held_deletes(MiNotes* notes) { OnLink(notes, &PhoneNotes::Link::KeepHeldDeletes); }
 
 void mi_notes_approve_held_deletes(MiNotes* notes) { OnLink(notes, &PhoneNotes::Link::ApproveHeldDeletes); }
 
-char* mi_notes_list(MiNotes* notes, const char* folder) {
+char* mi_notes_list(MiNotes* notes, MiText folder) {
   const microide::project::notes::FolderListing listing = notes->phone.List(Text(folder));
   JsonArray folders;
   for (const microide::project::notes::FolderEntry& entry : listing.folders) {
@@ -186,7 +192,7 @@ char* mi_notes_folders(MiNotes* notes) {
   return mobile::Done(JsonObject{{"folders", std::move(folders)}});
 }
 
-char* mi_notes_find(MiNotes* notes, const char* query) {
+char* mi_notes_find(MiNotes* notes, MiText query) {
   JsonArray found;
   for (microide::project::notes::TreeMatch& match : notes->phone.Find(Text(query))) {
     found.push_back(JsonObject{{"folder", std::move(match.folder)},
@@ -197,23 +203,23 @@ char* mi_notes_find(MiNotes* notes, const char* query) {
   return mobile::Done(JsonObject{{"notes", std::move(found)}});
 }
 
-char* mi_notes_create(MiNotes* notes, const char* folder, const char* name) {
+char* mi_notes_create(MiNotes* notes, MiText folder, MiText name) {
   return Outcome(notes->phone.CreateNote(Text(folder), Text(name)));
 }
 
-char* mi_notes_create_folder(MiNotes* notes, const char* parent, const char* name) {
+char* mi_notes_create_folder(MiNotes* notes, MiText parent, MiText name) {
   return Outcome(notes->phone.CreateFolder(Text(parent), Text(name)));
 }
 
-char* mi_notes_rename(MiNotes* notes, const char* path, const char* new_name) {
+char* mi_notes_rename(MiNotes* notes, MiText path, MiText new_name) {
   return Outcome(notes->phone.Rename(Text(path), Text(new_name)));
 }
 
-char* mi_notes_move(MiNotes* notes, const char* path, const char* destination) {
+char* mi_notes_move(MiNotes* notes, MiText path, MiText destination) {
   return Outcome(notes->phone.Move(Text(path), Text(destination)));
 }
 
-char* mi_notes_delete(MiNotes* notes, const char* path) { return Outcome(notes->phone.Delete(Text(path))); }
+char* mi_notes_delete(MiNotes* notes, MiText path) { return Outcome(notes->phone.Delete(Text(path))); }
 
 char* mi_notes_deleted(MiNotes* notes) {
   JsonArray deleted;
@@ -228,9 +234,9 @@ char* mi_notes_deleted(MiNotes* notes) {
   return mobile::Done(JsonObject{{"deleted", std::move(deleted)}});
 }
 
-char* mi_notes_restore(MiNotes* notes, const char* id) { return Outcome(notes->phone.Restore(Text(id))); }
+char* mi_notes_restore(MiNotes* notes, MiText id) { return Outcome(notes->phone.Restore(Text(id))); }
 
-char* mi_notes_read(MiNotes* notes, const char* path) {
+char* mi_notes_read(MiNotes* notes, MiText path) {
   std::optional<PhoneNotes::Reading> note = notes->phone.Read(Text(path));
   if (!note.has_value()) {
     return mobile::Refuse("The note could not be read.");
@@ -238,7 +244,7 @@ char* mi_notes_read(MiNotes* notes, const char* path) {
   return mobile::Done(JsonObject{{"text", std::move(note->text)}, {"blocks", std::move(note->blocks)}});
 }
 
-char* mi_notes_attach(MiNotes* notes, const char* note, const char* source, const char* name) {
+char* mi_notes_attach(MiNotes* notes, MiText note, MiText source, MiText name) {
   PhoneNotes::Attached attached = notes->phone.Attach(Text(note), std::filesystem::path(Text(source)), Text(name));
   if (attached.problem.has_value()) {
     return mobile::Refuse(*attached.problem);
@@ -246,11 +252,11 @@ char* mi_notes_attach(MiNotes* notes, const char* note, const char* source, cons
   return mobile::Done(JsonObject{{"link", std::move(attached.link)}});
 }
 
-char* mi_notes_append(MiNotes* notes, const char* path, const char* text) {
+char* mi_notes_append(MiNotes* notes, MiText path, MiText text) {
   return Outcome(notes->phone.Append(Text(path), Text(text)));
 }
 
-char* mi_notes_save(MiNotes* notes, const char* path, const char* base, const char* text) {
+char* mi_notes_save(MiNotes* notes, MiText path, MiText base, MiText text) {
   PhoneNotes::Saved saved = notes->phone.Save(Text(path), std::string(Text(base)), std::string(Text(text)));
   if (saved.problem.has_value()) {
     return mobile::Refuse(*saved.problem);
@@ -258,7 +264,7 @@ char* mi_notes_save(MiNotes* notes, const char* path, const char* base, const ch
   return mobile::Done(JsonObject{{"text", std::move(saved.text)}, {"copy", std::move(saved.copy)}});
 }
 
-char* mi_notes_toggle_task(MiNotes* notes, const char* path, int line, const char* shown) {
+char* mi_notes_toggle_task(MiNotes* notes, MiText path, int line, MiText shown) {
   return Outcome(notes->phone.ToggleTask(Text(path), static_cast<std::uint32_t>(line), Text(shown)));
 }
 

@@ -21,6 +21,7 @@
 
 #include "project/PendingPaths.h"
 #include "project/remote/FileVersionHistory.h"
+#include "project/remote/HeldTransfers.h"
 #include "project/remote/HeldDeletes.h"
 #include "project/remote/HostChangeList.h"
 #include "project/remote/HostRemovals.h"
@@ -67,6 +68,7 @@ class MirrorSyncEngine {
     PushLimits push_limits;
     std::uint64_t max_file_bytes = RemoteWorkspace::kMaxStreamedObjectBytes;
     std::uint64_t object_store_budget = std::uint64_t{2} << 30;
+    std::function<bool(std::uint64_t bytes)> transfer_waits;
     std::function<HeldDeletes::TimePoint()> hold_clock = [] { return std::chrono::steady_clock::now(); };
   };
 
@@ -98,6 +100,7 @@ class MirrorSyncEngine {
     std::size_t unreadable = 0;
     std::string first_unreadable;
     std::size_t dirty_until_host_reads = 0;
+    std::size_t pushes_held = 0;
     std::string state_set_aside;
     std::size_t trash_failures = 0;
     std::string trash_error;
@@ -282,6 +285,7 @@ class MirrorSyncEngine {
   MirrorPullSchedule pulls_;
   HostRemovals removed_on_host_;
   HostUnreadablePaths host_unreadable_;
+  HeldTransfers held_transfers_{options_.transfer_waits};
   PathFailures trash_failures_{"cannot move ", " to the trash: "};
   MirrorDeleter deleter_;
   PathFailures unkept_versions_{"", ": "};

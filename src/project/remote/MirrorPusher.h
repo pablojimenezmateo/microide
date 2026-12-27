@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
@@ -23,6 +24,7 @@ class MirrorPusher {
     std::function<void()> list_pending;
     std::function<void()> changed;
     std::function<void(std::string)> push_later;
+    std::function<bool(const std::string& path, std::uint64_t bytes)> push_waits;
   };
 
   MirrorPusher(RemoteWorkspace& workspace, MirrorStore& store, MirrorObjects& objects, PushLimits limits,

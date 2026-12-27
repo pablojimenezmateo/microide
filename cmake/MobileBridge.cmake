@@ -135,15 +135,19 @@ add_dependencies(microide_ssh microide_libssh)
 
 set(MICROIDE_MOBILE_SOURCES
   src/mobile/BridgeSupport.cpp
+  src/mobile/CancelSignal.cpp
   src/mobile/KeyCheck.cpp
+  src/mobile/LinkAsk.cpp
   src/mobile/LinkTerminalHost.cpp
   src/mobile/MobileBridge.cpp
   src/mobile/NotesBridge.cpp
   src/mobile/NoteRewrite.cpp
   src/mobile/NoteView.cpp
+  src/mobile/ShownText.cpp
   src/mobile/PhoneNotes.cpp
   src/mobile/RecordedTerminalHost.cpp
   src/mobile/SshKeys.cpp
+  src/mobile/SocketDial.cpp
   src/mobile/SshChannelPump.cpp
   src/mobile/SshLink.cpp
   src/mobile/TerminalBridge.cpp

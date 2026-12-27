@@ -86,15 +86,15 @@ needs `notes-folders-and-sync` phase 2 landed, phase 6 needs its phase 3.
 
 ## 5. Notes (after desktop notes sync has landed)
 
-- [ ] 5.1 Storage and the phone's seams: Recently deleted, machine id, machine name
+- [x] 5.1 Storage and the phone's seams: Recently deleted, machine id, machine name. Storage, the Recently deleted folder and the link without a machine id came with 5.2 and 5.6. Added here: the bridge test of a delete that arrives from the hub (listed with its folder and day, restored at its path), and a device without a name is called by its model instead of syncing under an empty machine name
 - [x] 5.2 Sync over a background-scope link; status line; the mass delete hold; conflict copies
 - [x] 5.3 The tree, the filter, folders (new, rename, move, delete)
 - [x] 5.4 The rendered view, tickable checkboxes, images from attachments
 - [x] 5.5 The editor, its toolbar, saving on pause and on leaving
 - [x] 5.6 Recently deleted: list, restore, 30-day removal
 - [x] 5.7 Share target; camera and gallery attachments
-- [ ] 5.8 Periodic background sync; the 5 MB Wi-Fi rule
-- [ ] 5.9 QA flows with a PC client and the phone on one hub: both edit, merge, conflict copy, delete both ways, offline edits
+- [x] 5.8 Periodic background sync; the 5 MB Wi-Fi rule. `JobScheduler`, not WorkManager (no library, no service of ours); scheduled only with the setting on, a hub and the background key; `transfer_waits` in the sync engine and `mi_notes_sync_under` in the bridge; the setting is Sync while closed on the Notes sync page
+- [x] 5.9 QA flows with a PC client and the phone on one hub: both edit, merge, conflict copy, delete both ways, offline edits. `tools/android/two_machines.py` in the `android-qa` lane, the PC being this tree's desktop app (`tools/android/pc_client.py`); also a sync with the app closed, through the periodic job
 
 ## 6. Reminders (after desktop reminders travel)
 

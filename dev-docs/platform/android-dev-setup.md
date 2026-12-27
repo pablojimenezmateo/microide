@@ -105,7 +105,15 @@ after the window) and the connection states (connect, a drop then a host that do
 not answer, back, disconnect, Disconnect during an attempt the host never answers
 (within 5 s, the screen reads included), no server, a changed host key) and a host
 behind a jump host (its own `authorized_keys` lines, both keys trusted in turn,
-connect, Disconnect during an attempt the jump host never answers). Its host is a
+connect, Disconnect during an attempt the jump host never answers). The notes flows
+put a PC on the same hub: this tree's desktop app (`--desktop`, built by the lane)
+on a private display, linked to the private sshd with a key and an ssh config of
+its own (`tools/android/pc_client.py`). `tools/android/two_machines.py` then has
+both machines edit one note (a merge), change the same line (the phone's text in a
+conflict copy, shown as kept twice), delete a note each way (the PC's delete in the
+phone's Recently deleted), edit while the sshd is stopped, and sync with the app
+closed (the periodic job, run through `cmd jobscheduler run`). Each step waits, with
+a bound, for what it expects on the hub, the PC and the phone. Its host is a
 private sshd on a free loopback port, with its HOME under
 `~/.cache/microide-android-qa` and this tree's `microide-server` installed there;
 the jump host is a second one beside it (`~/.cache/microide-android-qa-jump`), the

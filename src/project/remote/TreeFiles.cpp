@@ -620,10 +620,15 @@ FileOpResult SetAsideTreeEntry(const std::filesystem::path& root, std::string_vi
     return std::move(*verdict);
   }
   const Parent& parent = std::get<Parent>(opened);
+  if (const int code = util::FaultPoint("tree.setting-aside", aside.native()); code != 0) {
+    errno = code;
+    return Error(Errno("cannot set " + std::string(path) + " aside"));
+  }
   if (RenameNoReplace(parent.dir.Get(), parent.name.c_str(), AT_FDCWD, aside.c_str()) != 0) {
     return Error(Errno("cannot set " + std::string(path) + " aside"));
   }
   *moved = true;
+  util::CrashPoint("tree.set-aside", aside.native());
   return Ok(std::nullopt);
 }
 

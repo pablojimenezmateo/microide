@@ -109,9 +109,16 @@ radio buttons and text fields are not used.
 - A mark is a drawn glyph, never a typed character: draw it on a `Canvas` of
   `GlyphSize` with `GlyphStroke`, as the key row draws its arrows and its keyboard.
   The "…" of a label is text.
-- A touch target is at least `TouchHeight` high: whatever is tapped declares
-  `heightIn(min = TouchHeight)`, in `Controls.kt` or on a screen (a note's task
-  row).
+- A touch target is at least `TouchHeight` high and wide: whatever is tapped
+  declares `sizeIn(minWidth = TouchHeight, minHeight = TouchHeight)`, in
+  `Controls.kt` or on a screen (a note's task row). Two things are narrower by
+  design and keep only what they can: a key of the key row is `TouchHeight` high
+  and as wide as its label, as the adjacent keys of a keyboard row are, and a link
+  inside a note's text is as large as the words it is made of.
+- A control says what it is to a screen reader. One with a text label says it by
+  that text. A text field takes its label as its `contentDescription` (`Field`
+  does, and keeps the label's own text out of the reading so it is said once), a
+  key of the key row its name, and the terminal's view "Terminal".
 
 ## Open points
 
@@ -121,6 +128,11 @@ decided:
 - A note's Delete acts without a question: the Undo that follows covers it.
 - The key row's armed and locked modifiers are told apart by two fills of its own,
   not by `TextToggle`'s one neutral fill.
+- The key row's keys are narrower than a touch target (a one-letter key is about
+  24 dp wide): widening each to `TouchHeight` would leave about seven keys on a
+  phone's width, the rest behind the row's scroll. A link inside a note's text has
+  the height of its line. Both are the exceptions the touch target rule names, and
+  `ControlsAreTouchTargetsTest` lists them.
 - A bullet in a note is the typed character "•", not a drawn mark.
 - A table's header row in a note is bold, a weight no type role has.
 - The roles carry the stock letter spacing (0.5, 0.25 and 0.4 sp) on a monospace
@@ -145,6 +157,14 @@ Unit tests in `android/app/src/test/kotlin/dev/pjimenez/microide/`, run by
 - `QuestionsAreAskedByOneControlTest`: no source outside `ui/theme` gives a Keep
   answer of its own; a question is `Question` or `AskFirst`.
 - `ControlsAreTouchTargetsTest`: whatever a `ui` source makes clicked, toggled or
-  selected declares the `TouchHeight` minimum.
+  selected, or takes presses for itself (`pointerInput`, as the key row does),
+  declares the `TouchHeight` minimum for its height and its width; the key row's
+  keys declare the height alone and are the one narrow target it lists, and a link
+  inside text stands only in a note.
+- `ScreensAskTheBridgeOffTheMainThreadTest`: a screen reads or writes the phone's
+  files (a `bridge` or `keys` call) only inside `offScreen { }` or
+  `loadedOffScreen { }`, never while it composes or handles a tap.
+- `ControlsSayWhatTheyAreTest`: a text field, whatever takes presses through
+  `pointerInput`, and a `View` of the app's own set a `contentDescription`.
 - `MarksAreDrawnNotTypedTest`: none of the desktop's mark characters
   (`CheckMarksAreDrawnNotTyped`) stands in a source of the `ui` package.

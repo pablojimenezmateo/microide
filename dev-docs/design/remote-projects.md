@@ -838,6 +838,17 @@ host notices when the link drops.
   unlinked, and a crash's leftovers on the next start. A pull the host answers
   "no such file" is reconciled as that path's delete at once, through the same
   window: no later sync is due to do it.
+  **Where deletes go to the trash (notes, as built 2026-12-27):** the trash
+  record is written first and the file is renamed straight into its place, so it
+  is in the trash the moment it leaves `tree/`. A trash on another filesystem
+  cannot take a rename: the file waits under `meta/recently-deleted/to-trash/`
+  under the name of its reserved place and is then moved, and such a move
+  (`MovePathNoOverwrite`) copies to a staging name, puts the copy on disk, renames
+  it into place whole and only then lets the original go. The next start finishes
+  what a cut left: a waiting file whose place is still empty is moved there, one
+  whose place is filled is dropped (the copy only gets its name when whole), a
+  waiting file that cannot be moved stays where it is, a record of this tree whose
+  file is in neither place is removed, and so is a staging copy whose writer is dead.
 - **Churn control.** Agent bursts are the normal traffic, so the engine is built
   around them rather than around a human's occasional save. Batches coalesce on a
   250 ms window and collapse repeated writes to the same path to the last row, so

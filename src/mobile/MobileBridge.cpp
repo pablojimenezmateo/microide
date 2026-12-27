@@ -18,6 +18,7 @@
 #include "mobile/HostsStore.h"
 #include "mobile/KeyFiles.h"
 #include "mobile/KeyCheck.h"
+#include "mobile/LinkAsk.h"
 #include "mobile/MobileLink.h"
 #include "mobile/SecretBytes.h"
 #include "mobile/SshKeys.h"
@@ -115,7 +116,7 @@ std::optional<mobile::HostEndpoint> EndpointFrom(const JsonValue& json) {
                               .pinned_key = {}};
 }
 
-char* EditHosts(const char* hosts_path, const auto& edit) {
+char* EditHosts(MiText hosts_path, const auto& edit) {
   std::string error;
   std::optional<mobile::HostsList> list = mobile::LoadHosts(Text(hosts_path), &error);
   if (!list.has_value()) {
@@ -138,6 +139,17 @@ JsonValue ExitJson(const microide::project::remote::StreamExit& exit) {
                     {"stderr", exit.stderr_tail}};
 }
 
+char* AskLink(MiLink* link, MiCancel* cancel, std::string_view method, const auto& answered) {
+  const std::shared_ptr<microide::project::remote::RemoteServerClient> client = link->link->connection()->client();
+  if (client == nullptr) {
+    return Refuse("The host is not connected");
+  }
+  std::string error;
+  const std::optional<JsonValue> reply = mobile::AskHost(*client, method, cancel->cancel, &error);
+  std::optional<JsonObject> fields = reply.has_value() ? answered(*reply, &error) : std::nullopt;
+  return fields.has_value() ? Done(std::move(*fields)) : Refuse(error);
+}
+
 }
 
 MiLink::MiLink(microide::project::remote::StreamOpener opener) {
@@ -150,7 +162,7 @@ MiLink::MiLink(microide::project::remote::StreamOpener opener) {
 
 extern "C" {
 
-char* mi_hosts_list(const char* hosts_path) {
+char* mi_hosts_list(MiText hosts_path) {
   std::string error;
   const std::optional<mobile::HostsList> list = mobile::LoadHosts(Text(hosts_path), &error);
   if (!list.has_value()) {
@@ -163,7 +175,7 @@ char* mi_hosts_list(const char* hosts_path) {
   return Done(JsonObject{{"hosts", std::move(hosts)}});
 }
 
-char* mi_hosts_put(const char* hosts_path, const char* host_json) {
+char* mi_hosts_put(MiText hosts_path, MiText host_json) {
   const std::optional<JsonValue> json = microide::util::ParseJson(Text(host_json));
   if (!json.has_value() || !json->IsObject()) {
     return Refuse("The host is not a JSON object");
@@ -210,13 +222,13 @@ char* mi_hosts_put(const char* hosts_path, const char* host_json) {
   });
 }
 
-char* mi_hosts_remove(const char* hosts_path, const char* host_id) {
+char* mi_hosts_remove(MiText hosts_path, MiText host_id) {
   return EditHosts(hosts_path, [&](mobile::HostsList& list, JsonObject&) {
     return mobile::RemoveHost(list, Text(host_id)) ? std::string() : std::string("No such host");
   });
 }
 
-char* mi_hosts_pin(const char* hosts_path, const char* host_id, const char* hop, const char* fingerprint) {
+char* mi_hosts_pin(MiText hosts_path, MiText host_id, MiText hop, MiText fingerprint) {
   const std::optional<mobile::Hop> which = HopNamed(Text(hop));
   if (!which.has_value()) {
     return Refuse("The hop is target or jump");
@@ -226,7 +238,7 @@ char* mi_hosts_pin(const char* hosts_path, const char* host_id, const char* hop,
   });
 }
 
-char* mi_hosts_forget_key(const char* hosts_path, const char* host_id, const char* hop) {
+char* mi_hosts_forget_key(MiText hosts_path, MiText host_id, MiText hop) {
   const std::optional<mobile::Hop> which = HopNamed(Text(hop));
   if (!which.has_value()) {
     return Refuse("The hop is target or jump");
@@ -236,7 +248,7 @@ char* mi_hosts_forget_key(const char* hosts_path, const char* host_id, const cha
   });
 }
 
-char* mi_keys_create(const char* keys_dir, const char* kind, const char* keystore_key, MiTransform wrap,
+char* mi_keys_create(MiText keys_dir, MiText kind, MiText keystore_key, MiTransform wrap,
                      void* wrap_context) {
   if (!IsKeyKind(Text(kind)) || !IsKeystoreKeyName(Text(keystore_key))) {
     return Refuse("The key kind is terminal or background, under a named keystore key");
@@ -260,8 +272,8 @@ char* mi_keys_create(const char* keys_dir, const char* kind, const char* keystor
   return Done(JsonObject{{"public_key", key->public_key}});
 }
 
-char* mi_keys_rewrap(const char* keys_dir, const char* kind, MiTransform unwrap, void* unwrap_context,
-                     const char* new_keystore_key, MiTransform wrap, void* wrap_context) {
+char* mi_keys_rewrap(MiText keys_dir, MiText kind, MiTransform unwrap, void* unwrap_context,
+                     MiText new_keystore_key, MiTransform wrap, void* wrap_context) {
   if (!IsKeyKind(Text(kind)) || !IsKeystoreKeyName(Text(new_keystore_key))) {
     return Refuse("The key kind is terminal or background, under a named keystore key");
   }
@@ -282,7 +294,7 @@ char* mi_keys_rewrap(const char* keys_dir, const char* kind, MiTransform unwrap,
   return Done();
 }
 
-char* mi_keys_list(const char* keys_dir) {
+char* mi_keys_list(MiText keys_dir) {
   JsonObject keys;
   for (const std::string_view kind : {"terminal", "background"}) {
     const std::optional<std::string> line = microide::util::ReadTextFile(KeyFile(Text(keys_dir), kind, ".pub"));
@@ -297,7 +309,7 @@ char* mi_keys_list(const char* keys_dir) {
   return Done(std::move(keys));
 }
 
-char* mi_authorized_keys(const char* keys_dir, const char* device_name) {
+char* mi_authorized_keys(MiText keys_dir, MiText device_name) {
   const std::optional<PublicKeys> keys = ReadPublicKeys(Text(keys_dir));
   if (!keys.has_value()) {
     return Refuse("Both keys must be made first");
@@ -309,8 +321,8 @@ char* mi_authorized_keys(const char* keys_dir, const char* device_name) {
   return Done(JsonObject{{"block", std::move(block)}});
 }
 
-char* mi_jump_authorized_keys(const char* hosts_path, const char* keys_dir, const char* host_id,
-                              const char* device_name) {
+char* mi_jump_authorized_keys(MiText hosts_path, MiText keys_dir, MiText host_id,
+                              MiText device_name) {
   std::string error;
   const std::optional<mobile::HostsList> list = mobile::LoadHosts(Text(hosts_path), &error);
   if (!list.has_value()) {
@@ -332,8 +344,14 @@ char* mi_jump_authorized_keys(const char* hosts_path, const char* keys_dir, cons
   return Done(JsonObject{{"block", std::move(block)}});
 }
 
-char* mi_key_check(const char* hosts_path, const char* keys_dir, const char* host_id, const char* kind,
-                   MiTransform unwrap, void* unwrap_context) {
+MiCancel* mi_cancel_new(void) { return new MiCancel(); }
+
+void mi_cancel(MiCancel* cancel) { cancel->cancel->Cancel(); }
+
+void mi_cancel_free(MiCancel* cancel) { delete cancel; }
+
+char* mi_key_check(MiText hosts_path, MiText keys_dir, MiText host_id, MiText kind,
+                   MiTransform unwrap, void* unwrap_context, MiCancel* cancel) {
   if (!IsKeyKind(Text(kind))) {
     return Refuse("The key kind is terminal or background");
   }
@@ -349,7 +367,7 @@ char* mi_key_check(const char* hosts_path, const char* keys_dir, const char* hos
   }
   const auto expected = Text(kind) == "background" ? microide::project::remote::LinkScope::Background
                                                    : microide::project::remote::LinkScope::Full;
-  const mobile::KeyCheckResult result = mobile::CheckKey(*host, *key, expected, MICROIDE_VERSION);
+  const mobile::KeyCheckResult result = mobile::CheckKey(*host, *key, expected, MICROIDE_VERSION, cancel->cancel);
   JsonObject fields{{"outcome", std::string(mobile::KeyCheckOutcomeName(result.outcome))},
                     {"ready", result.outcome == mobile::KeyCheckOutcome::Ready},
                     {"message", result.message},
@@ -360,7 +378,7 @@ char* mi_key_check(const char* hosts_path, const char* keys_dir, const char* hos
   return Done(std::move(fields));
 }
 
-char* mi_link_open(const char* hosts_path, const char* keys_dir, const char* host_id, MiTransform unwrap,
+char* mi_link_open(MiText hosts_path, MiText keys_dir, MiText host_id, MiTransform unwrap,
                    void* unwrap_context, MiLink** link) {
   *link = nullptr;
   std::string error;
@@ -398,31 +416,25 @@ char* mi_link_status(MiLink* link) {
       {"retry_in_ms", static_cast<std::int64_t>(status.retry_in.count())}});
 }
 
-char* mi_link_terminals(MiLink* link) {
-  const std::shared_ptr<microide::project::remote::RemoteServerClient> client = link->link->connection()->client();
-  if (client == nullptr) {
-    return Refuse("The host is not connected");
-  }
-  std::string error;
-  const std::optional<microide::project::remote::ServerTerminals> terminals = client->Terminals(&error);
-  if (!terminals.has_value()) {
-    return Refuse(error);
-  }
-  return Done(JsonObject{{"terminals", microide::project::remote::ToJson(terminals->rows)},
-                         {"complete", terminals->complete}});
+char* mi_link_terminals(MiLink* link, MiCancel* cancel) {
+  return AskLink(link, cancel, microide::project::remote::method::kTermList, [](const JsonValue& reply, std::string* error) {
+    std::optional<JsonObject> fields;
+    if (const auto terminals = microide::project::remote::RemoteServerClient::TerminalsIn(reply, error)) {
+      fields = JsonObject{{"terminals", microide::project::remote::ToJson(terminals->rows)},
+                          {"complete", terminals->complete}};
+    }
+    return fields;
+  });
 }
 
-char* mi_link_folders(MiLink* link) {
-  const std::shared_ptr<microide::project::remote::RemoteServerClient> client = link->link->connection()->client();
-  if (client == nullptr) {
-    return Refuse("The host is not connected");
-  }
-  std::string error;
-  const std::optional<std::vector<std::string>> folders = client->Folders(&error);
-  if (!folders.has_value()) {
-    return Refuse(error);
-  }
-  return Done(JsonObject{{"roots", microide::project::remote::FoldersToJson(*folders)["roots"]}});
+char* mi_link_folders(MiLink* link, MiCancel* cancel) {
+  return AskLink(link, cancel, microide::project::remote::method::kTermFolders, [](const JsonValue& reply, std::string* error) {
+    std::optional<JsonObject> fields;
+    if (const auto folders = microide::project::remote::RemoteServerClient::FoldersIn(reply, error)) {
+      fields = JsonObject{{"roots", microide::project::remote::FoldersToJson(*folders)["roots"]}};
+    }
+    return fields;
+  });
 }
 
 void mi_free(char* text) { std::free(text); }

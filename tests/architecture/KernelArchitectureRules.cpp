@@ -680,6 +680,8 @@ const std::vector<NamedRule>& KernelArchitectureRuleList() {
       {"CheckNotesSyncLinkHoldsItsMutexOverNoBlockingWork", CheckNotesSyncLinkHoldsItsMutexOverNoBlockingWork},
       {"CheckNotesSyncServiceReachesSyncOnlyThroughItsLink", CheckNotesSyncServiceReachesSyncOnlyThroughItsLink},
       {"CheckThePhoneCallsOnlyItsListedMethods", CheckThePhoneCallsOnlyItsListedMethods},
+      {"CheckJniCallsThatCanThrowAreChecked", CheckJniCallsThatCanThrowAreChecked},
+      {"CheckJniHandsTextOverWithItsLength", CheckJniHandsTextOverWithItsLength},
       {"CheckWorkerRunNotesUnitsReadNoEnvironment", CheckWorkerRunNotesUnitsReadNoEnvironment},
       {"CheckRangeForDoesNotSubscriptATemporary", CheckRangeForDoesNotSubscriptATemporary},
       {"CheckRelativeClimbOutTestsTheFirstComponent", CheckRelativeClimbOutTestsTheFirstComponent},

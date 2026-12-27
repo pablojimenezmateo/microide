@@ -62,7 +62,7 @@ class TerminalInputOnTheDeviceTest {
         activity.onActivity {
             it.setContentView(View(it))
             view.release()
-            TerminalNative.close(view.terminal.handle)
+            view.terminal.end()
         }
         activity.close()
         folder.deleteRecursively()

@@ -21,6 +21,17 @@ struct TestCase {
 
 void AddTest(std::vector<TestCase>& tests, std::string_view name, std::function<void()> run);
 void Expect(bool condition, std::string_view message);
+void SkipHere(std::string_view reason);
+std::vector<std::string> TakeSkips();
+std::optional<std::filesystem::path> DirectoryOnAnotherFilesystem(const std::filesystem::path& than);
+
+struct RemovedAtTheEnd {
+  std::filesystem::path path;
+  ~RemovedAtTheEnd() {
+    std::error_code ignored;
+    std::filesystem::remove_all(path, ignored);
+  }
+};
 template <typename Describe>
   requires std::invocable<Describe&> &&
            std::convertible_to<std::invoke_result_t<Describe&>, std::string>
