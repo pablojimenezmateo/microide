@@ -41,6 +41,11 @@ def encode(kind: int, ident: int, payload: bytes, lane: int = INTERACTIVE) -> by
     return HEADER.pack(len(payload), kind, lane, ident) + payload
 
 
+def acknowledge(received: int) -> bytes:
+    """What a receiver says of the BULK bytes it has taken in all."""
+    return encode(ACK, 0, struct.pack("<QQ", received, 0))
+
+
 class Decoder:
     """Frames out of a byte stream cut anywhere.
 
@@ -141,7 +146,7 @@ class ServerClient:
             for frame in decoder.feed(data):
                 if frame.lane == BULK:
                     self._bulk_received += len(frame.payload)
-                    self.write(encode(ACK, 0, struct.pack("<QQ", self._bulk_received, 0)))
+                    self.write(acknowledge(self._bulk_received))
                 if frame.type == RESPONSE:
                     self._answers.put(frame)
                 else:
