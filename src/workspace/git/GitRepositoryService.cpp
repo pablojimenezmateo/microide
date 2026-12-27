@@ -64,7 +64,6 @@ void GitRepositoryService::Reset() {
   pending_sidebar_snapshot_.reset();
   ++refresh_generation_;
   refresh_in_flight_ = false;
-  follow_up_refresh_pending_ = false;
   deferred_refresh_.reset();
   active_project_root_.clear();
 }
@@ -207,10 +206,9 @@ void GitRepositoryService::HandleSupersededRefresh() {
   {
     std::lock_guard lock(mutex_);
     refresh_in_flight_ = false;
-    if (follow_up_refresh_pending_ && deferred_refresh_.has_value()) {
+    if (deferred_refresh_.has_value()) {
       deferred_follow_up = *deferred_refresh_;
       deferred_refresh_.reset();
-      follow_up_refresh_pending_ = false;
       deferred_follow_up->generation = ++refresh_generation_;
       refresh_in_flight_ = true;
       current_state_.refreshing = true;
@@ -224,7 +222,6 @@ void GitRepositoryService::HandleSupersededRefresh() {
 void GitRepositoryService::PublishSnapshot(GitSidebarState::RefreshSnapshot snapshot,
                                            std::uint64_t generation) {
   bool superseded = false;
-  bool needs_follow_up = false;
   {
     std::lock_guard lock(mutex_);
     if (generation != refresh_generation_) {
@@ -234,10 +231,6 @@ void GitRepositoryService::PublishSnapshot(GitSidebarState::RefreshSnapshot snap
       current_state_.stale = false;
       current_state_.refreshing = false;
       refresh_in_flight_ = false;
-      if (follow_up_refresh_pending_ && deferred_refresh_.has_value()) {
-        needs_follow_up = true;
-        follow_up_refresh_pending_ = false;
-      }
     }
   }
 
@@ -248,20 +241,6 @@ void GitRepositoryService::PublishSnapshot(GitSidebarState::RefreshSnapshot snap
 
   if (wake_callbacks_.push_refresh_ready_event != nullptr) {
     (void)wake_callbacks_.push_refresh_ready_event();
-  }
-
-  if (needs_follow_up) {
-    RefreshRequest request;
-    {
-      std::lock_guard lock(mutex_);
-      request = *deferred_refresh_;
-      deferred_refresh_.reset();
-      request.generation = ++refresh_generation_;
-      refresh_in_flight_ = true;
-      current_state_.stale = true;
-      current_state_.refreshing = true;
-    }
-    ScheduleRefresh(std::move(request));
   }
 }
 
@@ -350,7 +329,6 @@ void GitRepositoryService::RequestRefresh(const std::filesystem::path& project_r
     owed_scope_ = request.scope;
     active_project_root_ = project_root;
     if (refresh_in_flight_) {
-      follow_up_refresh_pending_ = true;
       deferred_refresh_ = request;
       current_state_.stale = true;
       schedule_now = false;
@@ -389,7 +367,6 @@ void GitRepositoryService::RunRefreshSynchronouslyForTesting(
     std::lock_guard lock(mutex_);
     active_project_root_ = project_root;
     refresh_in_flight_ = false;
-    follow_up_refresh_pending_ = false;
     deferred_refresh_.reset();
     request.generation = ++refresh_generation_;
     current_state_.stale = true;
