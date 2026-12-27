@@ -315,6 +315,9 @@ NameRefusal ValidateNameShape(std::string_view name) {
   if (name.find('/') != std::string_view::npos) {
     return NameRefusal::Slash;
   }
+  if (name.find('\\') != std::string_view::npos) {
+    return NameRefusal::Backslash;
+  }
   if (HasControlByte(name)) {
     return NameRefusal::ControlCharacter;
   }

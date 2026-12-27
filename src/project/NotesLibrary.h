@@ -103,7 +103,17 @@ struct FolderListing {
   bool operator==(const FolderListing&) const = default;
 };
 
-enum class NameRefusal { None, Empty, LeadingDot, Slash, ControlCharacter, Reserved, DuplicateNote, DuplicateFolder };
+enum class NameRefusal {
+  None,
+  Empty,
+  LeadingDot,
+  Slash,
+  Backslash,
+  ControlCharacter,
+  Reserved,
+  DuplicateNote,
+  DuplicateFolder
+};
 
 NameRefusal ValidateNoteName(std::string_view name, const FolderListing& folder_listing);
 NameRefusal ValidateFolderName(std::string_view name, const FolderListing& folder_listing);

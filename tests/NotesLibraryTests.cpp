@@ -173,6 +173,7 @@ void TestValidateNoteNameRefusals() {
   Expect(notes::ValidateNoteName("", listing) == NameRefusal::Empty, "an empty name is refused");
   Expect(notes::ValidateNoteName(".hidden", listing) == NameRefusal::LeadingDot, "a leading dot is refused");
   Expect(notes::ValidateNoteName("a/b", listing) == NameRefusal::Slash, "a slash is refused");
+  Expect(notes::ValidateNoteName("a\\b", listing) == NameRefusal::Backslash, "a name the sync cannot carry is refused");
   Expect(notes::ValidateNoteName("../outside", listing) != NameRefusal::None, "a path that climbs is refused");
   Expect(notes::ValidateNoteName("tab\there", listing) == NameRefusal::ControlCharacter,
          "a control character is refused");
@@ -196,6 +197,7 @@ void TestValidateFolderNameRefusals() {
   Expect(notes::ValidateFolderName(".hidden", listing) == NameRefusal::LeadingDot, "a hidden folder is refused");
   Expect(notes::ValidateFolderName("", listing) == NameRefusal::Empty, "an empty name is refused");
   Expect(notes::ValidateFolderName("a/b", listing) == NameRefusal::Slash, "a slash is refused");
+  Expect(notes::ValidateFolderName("a\\b", listing) == NameRefusal::Backslash, "a name the sync cannot carry is refused");
   Expect(notes::ValidateFolderName("a\nb", listing) == NameRefusal::ControlCharacter,
          "a control character is refused");
   Expect(notes::ValidateFolderName("Clients", listing) == NameRefusal::DuplicateFolder,

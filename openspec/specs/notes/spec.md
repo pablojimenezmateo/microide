@@ -50,7 +50,7 @@ A note named `<name>` SHALL be the file `<name>.md` directly inside its folder. 
 - **THEN** microide treats it as the note `imported`, and opening and saving it without an edit leaves its bytes unchanged
 
 ### Requirement: A note name must be usable as a file name
-Creating or renaming a note or a folder SHALL be refused, with the reason shown in the name prompt, when the name is empty, starts with a dot, contains `/` or a control character, is `attachments` for a folder, or is already the name of a note, or of a folder, in that folder. A refused name SHALL change nothing on disk.
+Creating or renaming a note or a folder SHALL be refused, with the reason shown in the name prompt, when the name is empty, starts with a dot, contains `/`, a `\` (a name the sync and a note's history cannot carry) or a control character, is `attachments` for a folder, or is already the name of a note, or of a folder, in that folder. A refused name SHALL change nothing on disk.
 
 #### Scenario: A duplicate name
 - **WHEN** a folder holds `plan` and the user tries to create another note named `plan` in it
