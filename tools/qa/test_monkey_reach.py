@@ -586,7 +586,9 @@ class ReachSourceTests(unittest.TestCase):
             said = ran.read_text().splitlines()
         self.assertEqual(said[0], "microide-edit +3 README.md")
         self.assertRegex(said[1], r"^microide-edit --wait qa-host-edit-\d+\.txt$")
-        self.assertEqual(said[2:], ["microide-browser http://127.0.0.1:9/qa"], "and nothing of the machine's own")
+        self.assertEqual(said[2:], [f"microide-browser {url}" for url in (
+            "http://127.0.0.1:9/qa", "http://localhost:9/a?b=1", "https://[::1]:9/#c", "http://0.0.0.0:9",
+            "http://localhost/none")], "and nothing of the machine's own")
 
     def test_the_screen_lines_are_shell_a_terminal_takes(self) -> None:
         for line in mk.TERMINAL_SCREEN:

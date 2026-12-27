@@ -30,18 +30,12 @@ TD-464, TD-478 and TD-481 (resolved) moved on 2026-12-27 to
 Left from the 2026-12-27 coverage rounds (`tools/qa/README.md` names what was added; the
 history of a host terminal and a pull cut inside a file are now faults of the `remote` profile):
 
-- **A second notes client that speaks the sync protocol.** `apply_to_notes_hub` writes the hub's
-  files as another machine's sync would leave them; it does not hold a session, so the hub's
-  per-client state (`NotesHubRecord`, the tombstone and conflict-copy paths of `NotesSyncPolicy`
-  that need two tables) is reached only by `remote.py`'s NC group in the qa-remote lane. Needed: a
-  second app with its own notes folder linked to the same hub, started as the NC group starts one.
-- **Forgetting a remote project's mirror** (`RemoveMirror`). It needs a second remote project that
-  is closed first; the `remote` profile opens one and keeps it.
 - **The host's port scan without `sock_diag`** (`ParseListeningSockets`). The `/proc/net/tcp`
   fallback runs only on a kernel that refuses the netlink request, which the dev PC's does not.
-- **Three failures no fault makes**: the control socket's path taken away under a running app
-  (`ControlSocketServer.cpp`), a git commit that fails (`GitCommitExecutor.cpp`), and a tree
-  operation rolled back half way (`LocalTreeOps.cpp`).
+- **A tree operation rolled back half way** (`LocalTreeOps.cpp`). It takes a batch whose later
+  operation fails after an earlier one was made. `FileTreeOpsTests` rolls such batches back
+  (`TestATreeBatchIsAllOrNothing` and the one with links and exchanges refused); no fault of the
+  soak does.
 
 ### TD-2026-12-27-489 — two waits of the remote transport poll every millisecond.
 

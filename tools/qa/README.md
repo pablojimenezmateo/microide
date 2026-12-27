@@ -532,11 +532,25 @@ started again on its saved workspace (a connection
 that only broke resumes where it was and has nothing to page; a terminal
 attached afresh is given the last 500 rows), and the terminal is wheeled up
 until its first line is there or nothing more
-comes; it must then hold every line once, in order. The last two work by the
-pointer, so they are left while a question, an overlay or a menu is in front.
-All five are made on the
+comes; it must then hold every line once, in order. **A mirror is removed**
+(`MirrorRemoval`, `mirror:<plain|unsent>`): a second folder of the host is
+opened and closed again and its mirror removed (`remote-remove-mirror`). The
+mirror must go and the host's folder stay as it was; with a save the host never
+got, the app must first refuse, say so and keep the text (its loss is a data
+finding), and remove it only when asked again with `discard`. The conflict and
+the history work by the pointer and the refused save types, so they are left
+while a question, an overlay or a menu is in front, which would take the click
+or the text. All are made on the
 real host, not at fault points in the app, and all are recorded
-(`{"external": "remote-fault", "target": "stall" | "refuse:<file>" | "pullcut" | "conflict:<way>:<file>" | "history"}`).
+(`{"external": "remote-fault", "target": "stall" | "refuse:<file>" | "pullcut" | "conflict:<way>:<file>" | "history" | "mirror:<how>" | "notesclient"}`).
+
+**The outside world refuses** (`refusal`, in the `world` profile; recorded as
+`{"external": "refusal", "target": "control-socket" | "commit-hook"}`). The
+control socket's file is deleted under the running app (`ControlSocketGone`):
+it must listen at the same path again within seconds. A commit made in the
+Changes view meets a pre-commit hook that refuses it (`RefusedCommit`): a
+notice must say so, no commit may exist, and what was staged stays staged. A
+repository with a hook of its own is left alone.
 
 **The notes hub** (`NotesConvergence`). The `remote` profile also links the
 app's notes to its host (`notes.sync_host`), so the host is the notes hub. A
@@ -552,8 +566,14 @@ travels when the Notes place's watch reports it or a sync is asked for
 same files -- an edit on both sides ends as a merge or a conflict copy on
 both, never a change on one side only. A sync that stopped with a reason or
 holds a problem row has asked the user and is not compared; one that never
-settles is a finding. The second client writes files; it is not a second app
-speaking the sync protocol (`remote.py`'s NC group is, in the qa-remote lane).
+settles is a finding. That client writes files and holds no session. **A
+second machine** (`SecondNotesClient`, the remote fault `notesclient`) is a
+second app with homes of its own, linked to the same hub: both get the same
+three notes, both lose the hub, each appends to one, each rewrites another, one
+deletes what the other edits, and both come back. The hub and both machines
+must end with the same files, and every text written on either must be in one
+of them (merged, or in a conflict copy; an edit beats a delete) -- a text in
+none is a data finding.
 
 **What the app says of itself** (`SelfAccount`, at the end of every run). The
 `surface` query is the inventory coverage is measured against, and the `memory`
