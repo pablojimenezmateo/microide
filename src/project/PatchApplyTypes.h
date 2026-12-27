@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 
@@ -11,6 +12,7 @@
 #include "compare/CompareReviewTypes.h"
 #include "compare/CompareSemanticMetadata.h"
 #include "project/GitRepositoryState.h"
+#include "project/ProjectLocality.h"
 
 namespace microide::project {
 
@@ -66,7 +68,7 @@ struct PatchApplyRequest {
   PatchOperationKind operation = PatchOperationKind::StageHunk;
   PatchApplyTarget target{};
   compare::CompareModel model{};
-  const platform::ProcessLauncher* launcher = &platform::LocalProcessLauncher();
+  std::shared_ptr<const platform::ProcessLauncher> launcher = BorrowLauncher(platform::LocalProcessLauncher());
 };
 
 struct PatchApplyPreview {

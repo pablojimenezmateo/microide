@@ -842,7 +842,7 @@ struct TwoProjectsToCommit {
 
   void Show(const std::filesystem::path& root) {
     front = root;
-    git_service.RequestRefresh(root, Local(), microide::workspace::GitSidebarRefreshScope::Full,
+    git_service.RequestRefresh(root, microide::project::BorrowLauncher(Local()), microide::workspace::GitSidebarRefreshScope::Full,
                                microide::workspace::OutgoingBaseChoice{}, false);
     Expect(WaitUntil([&] { return !git_service.IsRefreshing(); }, std::chrono::seconds(60),
                      std::chrono::milliseconds(1)),

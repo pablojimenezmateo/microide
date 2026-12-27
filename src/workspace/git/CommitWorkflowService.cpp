@@ -91,16 +91,15 @@ void CommitWorkflowService::RestorePersistedDraft(
   state.draft_restored = true;
 }
 
-const platform::ProcessLauncher& CommitWorkflowService::ProjectLauncher() const {
-  return platform::LauncherOrLocal(callbacks_.project_launcher ? callbacks_.project_launcher()
-                                                                 : nullptr);
+std::shared_ptr<const platform::ProcessLauncher> CommitWorkflowService::ProjectLauncher() const {
+  return project::SharedLauncherOrLocal(callbacks_.project_launcher);
 }
 
 void CommitWorkflowService::RefreshDerivedState(CommitWorkflowState& state,
                                                 const bool run_blocking_conflict_scan) {
   const project::GitRepositoryState repository_state = git_repository_service_.CurrentState();
   if (state.staged_summary_generation != repository_state.generation) {
-    state.staged_summary = project::BuildCommitStagedSummary(repository_state, ProjectLauncher());
+    state.staged_summary = project::BuildCommitStagedSummary(repository_state, *ProjectLauncher());
     state.staged_summary_generation = repository_state.generation;
     if (state.staged_summary.file_count == 0) {
       state.staged_summary_line = "Nothing staged";
@@ -112,7 +111,7 @@ void CommitWorkflowService::RefreshDerivedState(CommitWorkflowState& state,
     }
   }
   state.checks = project::RunCommitPreChecks(
-      repository_state, ProjectLauncher(), state.subject.text(), state.BodyText(),
+      repository_state, *ProjectLauncher(), state.subject.text(), state.BodyText(),
       state.acknowledged_warning_ids, &state.staged_summary, run_blocking_conflict_scan);
   if (callbacks_.request_frame != nullptr) {
     callbacks_.request_frame();
@@ -303,7 +302,7 @@ void CommitWorkflowService::DispatchCommit(CommitWorkflowState& state,
   background_executor_.PostDurable([this, &state, operation, draft = std::move(draft),
                              captured_generation, project_root = std::move(project_root),
                              repository_root = repository_state.repository_root,
-                             launcher = &ProjectLauncher()]() mutable {
+                             launcher = ProjectLauncher()]() mutable {
     project::CommitOperationResult result =
         project::ExecuteGitCommit(repository_root, *launcher, draft.subject, draft.body, operation);
     completion_mailbox_.Post([this, &state, draft = std::move(draft), captured_generation,

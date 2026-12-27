@@ -187,8 +187,7 @@ std::optional<project::PatchApplyRequest> PatchApplyService::BuildRequest(
   return project::PatchApplyRequest{
       .operation = operation,
       .target = std::move(target),
-      .launcher = &platform::LauncherOrLocal(
-          callbacks_.project_launcher ? callbacks_.project_launcher() : nullptr),
+      .launcher = project::SharedLauncherOrLocal(callbacks_.project_launcher),
   };
 }
 

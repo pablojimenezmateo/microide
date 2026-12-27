@@ -323,7 +323,7 @@ ResolvedGitOutgoingBase GitRepositoryService::ResolveOutgoingBaseCached(
 }
 
 void GitRepositoryService::RequestRefresh(const std::filesystem::path& project_root,
-                                          const platform::ProcessLauncher& launcher,
+                                          std::shared_ptr<const platform::ProcessLauncher> launcher,
                                           GitSidebarRefreshScope scope,
                                           OutgoingBaseChoice outgoing_base_choice,
                                           bool tree_git_badges_materialized) {
@@ -334,7 +334,7 @@ void GitRepositoryService::RequestRefresh(const std::filesystem::path& project_r
 
   RefreshRequest request{
       .project_root = project_root,
-      .launcher = &launcher,
+      .launcher = std::move(launcher),
       .scope = scope,
       .outgoing_base_choice = outgoing_base_choice,
       .tree_git_badges_materialized = tree_git_badges_materialized,
@@ -379,7 +379,7 @@ void GitRepositoryService::RunRefreshSynchronouslyForTesting(
 
   RefreshRequest request{
       .project_root = project_root,
-      .launcher = &launcher,
+      .launcher = project::BorrowLauncher(launcher),
       .scope = scope,
       .outgoing_base_choice = outgoing_base_choice,
       .tree_git_badges_materialized = tree_git_badges_materialized,

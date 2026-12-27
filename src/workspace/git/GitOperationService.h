@@ -4,12 +4,14 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
 
 #include "project/GitBranchOperations.h"
 #include "project/ProjectBackgroundExecutor.h"
+#include "project/ProjectLocality.h"
 #include "util/MainThreadMailbox.h"
 #include "workspace/services/NotificationService.h"
 
@@ -18,7 +20,7 @@ namespace microide::workspace {
 class GitOperationService {
  public:
   struct Callbacks {
-    std::function<const platform::ProcessLauncher*()> project_launcher;
+    std::function<std::shared_ptr<const platform::ProcessLauncher>()> project_launcher;
     std::function<void()> request_git_refresh;
     std::function<void()> reload_open_buffers;
     std::function<void(std::string_view channel_id, std::string_view label, std::string line)>
@@ -39,7 +41,7 @@ class GitOperationService {
   int PendingCompletionCount() const { return completion_mailbox_.PendingCount(); }
 
   bool busy() const { return in_flight_.load(std::memory_order_acquire); }
-  const platform::ProcessLauncher& ProjectLauncher() const;
+  std::shared_ptr<const platform::ProcessLauncher> ProjectLauncher() const;
   const std::string& status_message() const { return status_message_; }
 
   bool SwitchBranch(const std::filesystem::path& repository_root, std::string branch);
