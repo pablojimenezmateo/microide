@@ -182,15 +182,20 @@ struct PersistedLaunchConfig {
   std::string arguments_json;
 };
 
+struct PersistedExceptionFilterChoice {
+  std::string adapter;
+  std::vector<std::string> enabled;
+  bool seeded = false;
+  std::map<std::string, std::string> conditions;
+};
+
 struct PersistedDebugState {
   std::vector<PersistedFileBreakpoints> files;
   std::vector<PersistedLaunchConfig> launch_configs;
   std::size_t selected_launch_config_index = 0;
   std::vector<std::string> watch_expressions;
-  std::vector<std::string> enabled_exception_filters;
-  bool exception_filters_seeded = false;
   std::vector<PersistedFunctionBreakpoint> function_breakpoints;
-  std::map<std::string, std::string> exception_filter_conditions;
+  std::vector<PersistedExceptionFilterChoice> exception_filter_choices;
 };
 
 bool EncodeUserConfigRecord(const PersistedUserConfigState& state,

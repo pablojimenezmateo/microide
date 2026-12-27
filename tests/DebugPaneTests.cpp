@@ -732,7 +732,7 @@ void TestEveryBreakpointRowAClickActsOnIsActionable() {
   ProjectWorkspaceState state;
   Expect(state.function_breakpoint_store.Add("main"), "a function breakpoint");
   state.breakpoint_store.Set("/repo/main.cpp", 4, true);
-  state.debug_breakpoints_panel.SetAdvertisedFilters({{.filter = "raised", .label = "Raised"}});
+  state.debug_breakpoints_panel.SetAdvertisedFilters("debugpy", {{.filter = "raised", .label = "Raised"}});
   state.debug_breakpoints_panel.Rebuild(state.breakpoint_store, state.function_breakpoint_store);
   const std::vector<DebugBreakpointRowView>& rows = state.debug_breakpoints_panel.Rows();
   std::array<int, 4> seen{};

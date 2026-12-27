@@ -247,12 +247,74 @@ bool DecodeExceptionFilterCondition(std::span<const std::byte> input, std::strin
       });
 }
 
+constexpr std::size_t kMaxDebugExceptionFilters = 4096;
+constexpr std::size_t kMaxDebugExceptionFilterConditions = 4096;
+
+bool EncodeExceptionFilterChoice(const PersistedExceptionFilterChoice& choice, std::vector<std::byte>* out) {
+  out->clear();
+  if (!AppendRecord(ExceptionFilterChoiceTag::Adapter,
+                    [&](PrimitiveWriter& w) { return w.WriteString(choice.adapter); }, out)) {
+    return false;
+  }
+  for (const std::string& filter_id : choice.enabled) {
+    if (!AppendRecord(ExceptionFilterChoiceTag::EnabledFilter,
+                      [&](PrimitiveWriter& w) { return w.WriteString(filter_id); }, out)) {
+      return false;
+    }
+  }
+  if (choice.seeded && !AppendRecord(ExceptionFilterChoiceTag::Seeded,
+                                     [&](PrimitiveWriter& w) { return w.WriteBool(true); }, out)) {
+    return false;
+  }
+  for (const auto& [filter_id, condition] : choice.conditions) {
+    std::vector<std::byte> payload;
+    if (!EncodeExceptionFilterCondition(filter_id, condition, &payload) ||
+        !AppendTaggedRecord(static_cast<std::uint16_t>(ExceptionFilterChoiceTag::Condition), payload, out)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool DecodeExceptionFilterChoice(std::span<const std::byte> input, PersistedExceptionFilterChoice* choice) {
+  *choice = PersistedExceptionFilterChoice{};
+  return ParseRecordStream<ExceptionFilterChoiceTag>(
+      input, [&](ExceptionFilterChoiceTag tag, std::span<const std::byte> payload) {
+        PrimitiveReader reader(payload);
+        switch (tag) {
+          case ExceptionFilterChoiceTag::Adapter:
+            return reader.ReadString(&choice->adapter) && reader.remaining() == 0;
+          case ExceptionFilterChoiceTag::EnabledFilter: {
+            std::string filter_id;
+            if (choice->enabled.size() >= kMaxDebugExceptionFilters || !reader.ReadString(&filter_id) ||
+                reader.remaining() != 0) {
+              return false;
+            }
+            choice->enabled.push_back(std::move(filter_id));
+            return true;
+          }
+          case ExceptionFilterChoiceTag::Seeded:
+            return reader.ReadBool(&choice->seeded) && reader.remaining() == 0;
+          case ExceptionFilterChoiceTag::Condition: {
+            std::string filter_id;
+            std::string condition;
+            if (choice->conditions.size() >= kMaxDebugExceptionFilterConditions ||
+                !DecodeExceptionFilterCondition(payload, &filter_id, &condition)) {
+              return false;
+            }
+            choice->conditions[std::move(filter_id)] = std::move(condition);
+            return true;
+          }
+        }
+        return true;
+      });
+}
+
 constexpr std::size_t kMaxDebugFileBreakpointGroups = 4096;
 constexpr std::size_t kMaxDebugLaunchConfigs = 4096;
 constexpr std::size_t kMaxDebugWatchExpressions = 4096;
-constexpr std::size_t kMaxDebugExceptionFilters = 4096;
 constexpr std::size_t kMaxDebugFunctionBreakpoints = 4096;
-constexpr std::size_t kMaxDebugExceptionFilterConditions = 4096;
+constexpr std::size_t kMaxDebugExceptionFilterAdapters = 256;
 constexpr std::size_t kMaxDebugDecodedStringBytes = 8u * 1024u * 1024u;
 
 }
@@ -292,17 +354,6 @@ bool EncodeDebugStateRecord(const PersistedDebugState& state, std::vector<std::b
       return false;
     }
   }
-  for (const std::string& filter_id : state.enabled_exception_filters) {
-    if (!AppendRecord(DebugStateTag::ExceptionFilter,
-                      [&](PrimitiveWriter& w) { return w.WriteString(filter_id); }, out)) {
-      return false;
-    }
-  }
-  if (state.exception_filters_seeded &&
-      !AppendRecord(DebugStateTag::ExceptionFiltersSeeded,
-                    [&](PrimitiveWriter& w) { return w.WriteBool(true); }, out)) {
-    return false;
-  }
   for (const PersistedFunctionBreakpoint& breakpoint : state.function_breakpoints) {
     std::vector<std::byte> payload;
     if (!EncodeFunctionBreakpoint(breakpoint, &payload) ||
@@ -311,11 +362,10 @@ bool EncodeDebugStateRecord(const PersistedDebugState& state, std::vector<std::b
       return false;
     }
   }
-  for (const auto& [filter_id, condition] : state.exception_filter_conditions) {
+  for (const PersistedExceptionFilterChoice& choice : state.exception_filter_choices) {
     std::vector<std::byte> payload;
-    if (!EncodeExceptionFilterCondition(filter_id, condition, &payload) ||
-        !AppendTaggedRecord(static_cast<std::uint16_t>(DebugStateTag::ExceptionFilterCondition),
-                            payload, out)) {
+    if (!EncodeExceptionFilterChoice(choice, &payload) ||
+        !AppendTaggedRecord(static_cast<std::uint16_t>(DebugStateTag::ExceptionFilterChoice), payload, out)) {
       return false;
     }
   }
@@ -385,21 +435,10 @@ bool DecodeDebugStateRecord(std::span<const std::byte> input, PersistedDebugStat
                    state->watch_expressions.push_back(std::move(expression));
                    return true;
                  }
-                 case DebugStateTag::ExceptionFilter: {
-                   if (state->enabled_exception_filters.size() >= kMaxDebugExceptionFilters ||
-                       !charge_bytes(payload)) {
-                     return false;
-                   }
-                   std::string filter_id;
-                   if (!reader.ReadString(&filter_id) || reader.remaining() != 0) {
-                     return false;
-                   }
-                   state->enabled_exception_filters.push_back(std::move(filter_id));
+                 case DebugStateTag::RetiredExceptionFilter:
+                 case DebugStateTag::RetiredExceptionFiltersSeeded:
+                 case DebugStateTag::RetiredExceptionFilterCondition:
                    return true;
-                 }
-                 case DebugStateTag::ExceptionFiltersSeeded:
-                   return reader.ReadBool(&state->exception_filters_seeded) &&
-                          reader.remaining() == 0;
                  case DebugStateTag::FunctionBreakpoint: {
                    if (state->function_breakpoints.size() >= kMaxDebugFunctionBreakpoints ||
                        !charge_bytes(payload)) {
@@ -412,18 +451,16 @@ bool DecodeDebugStateRecord(std::span<const std::byte> input, PersistedDebugStat
                    state->function_breakpoints.push_back(std::move(breakpoint));
                    return true;
                  }
-                 case DebugStateTag::ExceptionFilterCondition: {
-                   if (state->exception_filter_conditions.size() >=
-                           kMaxDebugExceptionFilterConditions ||
+                 case DebugStateTag::ExceptionFilterChoice: {
+                   if (state->exception_filter_choices.size() >= kMaxDebugExceptionFilterAdapters ||
                        !charge_bytes(payload)) {
                      return false;
                    }
-                   std::string filter_id;
-                   std::string condition;
-                   if (!DecodeExceptionFilterCondition(payload, &filter_id, &condition)) {
+                   PersistedExceptionFilterChoice choice;
+                   if (!DecodeExceptionFilterChoice(payload, &choice)) {
                      return false;
                    }
-                   state->exception_filter_conditions[std::move(filter_id)] = std::move(condition);
+                   state->exception_filter_choices.push_back(std::move(choice));
                    return true;
                  }
                }
