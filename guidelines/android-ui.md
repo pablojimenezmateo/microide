@@ -166,9 +166,12 @@ Unit tests in `android/app/src/test/kotlin/dev/pjimenez/microide/`, run by
   declares the `TouchHeight` minimum for its height and its width; the key row's
   keys declare the height alone and are the one narrow target it lists, and a link
   inside text stands only in a note.
-- `ScreensAskTheBridgeOffTheMainThreadTest`: a screen reads or writes the phone's
-  files (a `bridge` or `keys` call) only inside `offScreen { }` or
-  `loadedOffScreen { }`, never while it composes or handles a tap.
+- `ScreensAskTheBridgeOffTheMainThreadTest`: a screen, the activity and the
+  background sync read or write the phone's files (a `bridge` or `keys` call) only
+  inside `offScreen { }`, `loadedOffScreen { }` or another block that runs off the
+  main thread, never while they compose, handle a tap or answer a callback of
+  Android. A `bridge` or `keys` handed to a function counts as such a call unless
+  the function suspends.
 - `ControlsSayWhatTheyAreTest`: a text field, whatever takes presses through
   `pointerInput`, and a `View` of the app's own set a `contentDescription`.
 - `MarksAreDrawnNotTypedTest`: none of the desktop's mark characters

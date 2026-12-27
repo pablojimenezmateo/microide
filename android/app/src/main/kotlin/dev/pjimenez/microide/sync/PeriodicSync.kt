@@ -14,6 +14,11 @@ import dev.pjimenez.microide.bridge.BridgeError
 import dev.pjimenez.microide.bridge.Host
 import dev.pjimenez.microide.bridge.KeyKind
 import dev.pjimenez.microide.bridge.SavedKey
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class ScheduleStep { Schedule, Cancel, Leave }
 
@@ -36,6 +41,8 @@ object PeriodicSync {
     private const val FILE = "notes"
     private const val PERIODIC_SYNC = "periodic_sync"
     private val on = mutableStateOf<Boolean?>(null)
+    private val inOrder = Dispatchers.IO.limitedParallelism(1)
+    val scope = CoroutineScope(SupervisorJob() + inOrder)
 
     fun isOn(context: Context): Boolean =
         on.value ?: context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(PERIODIC_SYNC, true).also { on.value = it }
@@ -44,18 +51,16 @@ object PeriodicSync {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit { putBoolean(PERIODIC_SYNC, wanted) }
         on.value = wanted
         if (!wanted) {
-            apply(context, wanted = false)
+            scope.launch { apply(context, wanted = false) }
         }
     }
 
-    fun reconcile(context: Context, bridge: Bridge): Boolean {
-        val wanted = try {
-            periodicSyncIsWanted(isOn(context), bridge.hosts(), bridge.savedKeys())
+    suspend fun reconcile(context: Context, bridge: Bridge): Boolean = withContext(inOrder) {
+        try {
+            periodicSyncIsWanted(isOn(context), bridge.hosts(), bridge.savedKeys()).also { apply(context, it) }
         } catch (_: BridgeError) {
-            return false
+            false
         }
-        apply(context, wanted)
-        return wanted
     }
 
     fun apply(context: Context, wanted: Boolean) {
