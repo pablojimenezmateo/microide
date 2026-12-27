@@ -643,21 +643,20 @@ struct TerminalTabState {
   }
   std::size_t pane_count() const { return panes.size(); }
   bool full() const { return panes.size() >= kMaxTerminalPanes; }
-  std::string Title() const {
+  template <typename Visit>
+  decltype(auto) VisitTitle(Visit&& visit) const {
     if (!name.empty()) {
-      return name;
+      return std::forward<Visit>(visit)(std::string_view(name));
     }
     const TerminalPaneState* pane = active();
-    return pane != nullptr ? pane->session.Title() : std::string();
+    return pane != nullptr ? pane->session.VisitTitle(std::forward<Visit>(visit))
+                           : std::forward<Visit>(visit)(std::string_view());
+  }
+  std::string Title() const {
+    return VisitTitle([](std::string_view title) { return std::string(title); });
   }
   std::uint64_t FoldTitle(std::uint64_t hash) const {
-    if (!name.empty()) {
-      return util::Fnv1aBytes(hash, name);
-    }
-    const TerminalPaneState* pane = active();
-    return pane != nullptr
-               ? pane->session.VisitTitle([hash](std::string_view title) { return util::Fnv1aBytes(hash, title); })
-               : hash;
+    return VisitTitle([hash](std::string_view title) { return util::Fnv1aBytes(hash, title); });
   }
 
   bool InsertPane(std::size_t index, std::unique_ptr<TerminalPaneState> pane) {

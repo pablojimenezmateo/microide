@@ -113,28 +113,6 @@ events then pass the tracked-file predicate the J fix added, at no idle cost), o
 if the watch must stay off it, the server reports the cut and the client shows it.
 Measure the member count on a large real repository first.
 
-### TD-2026-12-15-468 — a terminal title change makes 22 small allocations of our own.
-
-A program that animates its terminal title (an agent's spinner, ten times a
-second) costs, per title change, measured with heaptrack over 400 changes against
-none on a plain terminal tab (the harness's own strings reused):
-- 9: the bottom panel's tab list is rebuilt, every tab's label string and the
-  vectors, for one changed title (`TabStripService::ComputeVisibleBottomPanelTabs`
-  / `BuildBottomPanelTabs`);
-- 4: `TerminalSession::Title()` returns a copy of the title each time it is read;
-- 2: the OSC parse (`SanitizeOscTitle`) builds a new string;
-- the rest is the git metadata poll that lands in those frames, and the frame's
-  damage bookkeeping.
-The perf counter's 49.5 per change in `ATitleThatChangesTenTimesASecondRepaintsOnlyItsRow`
-also counts that test's own strings and vectors. SDL's draw queue is not counted
-(about 90 mallocs per change in the software renderer the tests use).
-
-A title change of unchanged length could reuse its buffers: `Title()` copying into
-a caller's buffer or handing a view under the lock (4), the tab list patched in
-place by tab rather than rebuilt (9), and the sanitize writing into the session's
-existing title (2). Not worth doing until terminal title churn shows in a profile.
-
-
 ### TD-2026-12-15-469 — a line comment whose change is gone shows at the top of the diff with its stored line.
 
 A line comment finds its change by position, by text, or by the base lines the
