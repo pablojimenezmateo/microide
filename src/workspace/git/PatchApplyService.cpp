@@ -291,13 +291,23 @@ bool PatchApplyService::RejectIgnoreWhitespaceApply(const CompareTabState& compa
   return true;
 }
 
+bool PatchApplyService::RejectApplyOverUnsavedEdits(const CompareTabState& compare_tab) {
+  if (!compare_tab.right_viewport.dirty()) {
+    return false;
+  }
+  ReportResult({.category = PatchApplyResultCategory::UnsupportedTarget,
+                .detail = "Save the file first: staging, unstaging and discarding act on the file on disk, "
+                          "and this one has edits that are not saved."});
+  return true;
+}
+
 std::optional<PatchApplyService::ResolvedPatch> PatchApplyService::ResolvePatch(
     CompareTabState& compare_tab,
     PatchOperationKind operation,
     bool line_scope,
     std::string_view unavailable_detail,
     std::string_view empty_patch_detail) {
-  if (RejectIgnoreWhitespaceApply(compare_tab)) {
+  if (RejectIgnoreWhitespaceApply(compare_tab) || RejectApplyOverUnsavedEdits(compare_tab)) {
     return std::nullopt;
   }
   auto request = BuildRequest(compare_tab, operation, line_scope);

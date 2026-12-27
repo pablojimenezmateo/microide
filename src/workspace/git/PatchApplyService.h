@@ -92,6 +92,7 @@ class PatchApplyService {
                                 std::string_view empty_patch_detail, std::string summary);
   void ReportResult(const project::PatchApplyResult& result, std::string_view project_suffix = {});
   bool RejectIgnoreWhitespaceApply(const CompareTabState& compare_tab);
+  bool RejectApplyOverUnsavedEdits(const CompareTabState& compare_tab);
 
   project::ProjectBackgroundExecutor& background_executor_;
   GitRepositoryService& git_repository_service_;

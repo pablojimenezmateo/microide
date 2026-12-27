@@ -44,6 +44,10 @@ MicroIDE SHALL support staging and unstaging at file, hunk, and selected-line gr
 - **WHEN** hunks or lines of a new executable file are staged
 - **THEN** the index entry SHALL have the executable mode the file has on disk
 
+#### Scenario: The editable side has unsaved edits
+- **WHEN** the user stages, unstages or discards a hunk or lines while the diff's editable side has edits not saved to disk
+- **THEN** MicroIDE SHALL refuse, SHALL say to save the file first, and SHALL change neither the index nor the worktree
+
 ### Requirement: Discard Operations Require Preview And Confirmation
 Discard hunk and discard selected-line operations SHALL show the reverse patch or an equivalent exact preview before modifying the worktree. Confirmation SHALL be required for every discard operation.
 

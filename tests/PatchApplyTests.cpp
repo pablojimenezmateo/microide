@@ -1516,6 +1516,47 @@ void TestLinesStagedAtTheEndOfTheIndexKeepTheirNewline() {
          "each with the newline it has in the file, the last one too: [" + repo.Index() + "]");
 }
 
+void TestNothingIsStagedOrDiscardedFromUnsavedEdits() {
+  TemporaryDirectory temp_dir;
+  microide::project::ProjectBackgroundExecutor executor;
+  microide::workspace::GitRepositoryService git_service(executor);
+  microide::workspace::PatchApplyService service(executor, git_service);
+  std::string feedback;
+  microide::workspace::PatchApplyService::Callbacks callbacks;
+  microide::project::GitRepositoryState repo_state;
+  repo_state.repository_root = temp_dir.path();
+  repo_state.repo_available = true;
+  callbacks.current_repository_state = [repo_state]() { return repo_state; };
+  callbacks.set_command_feedback = [&feedback](std::string_view message) { feedback = std::string(message); };
+  service.SetCallbacks(std::move(callbacks));
+
+  microide::workspace::CompareTabState compare_tab;
+  compare_tab.path = temp_dir.path() / "file.txt";
+  compare_tab.review_mode = microide::compare::CompareReviewMode::WorkingTree;
+  compare_tab.right_ref = "WORKTREE";
+  compare_tab.commit_hash = "HEAD";
+  compare_tab.model = BuildCompareModel("a\n", "a\nb\n");
+  compare_tab.selected_row = 1;
+  WriteFile(compare_tab.path, "a\nb\n");
+  Expect(compare_tab.right_viewport.OpenFile(compare_tab.path), "the right pane opens the file");
+  compare_tab.right_viewport.SetDirty(true);
+
+  const auto expect_refused = [&](bool result, const char* label) {
+    Expect(!result, label);
+    Expect(feedback.find("Save") != std::string::npos, std::string(label) + ", and says to save first: " + feedback);
+    feedback.clear();
+  };
+  expect_refused(service.RequestStageHunk(compare_tab), "a hunk is not staged from unsaved edits");
+  expect_refused(service.RequestStageSelectedLines(compare_tab), "lines are not staged from unsaved edits");
+  expect_refused(service.RequestUnstageHunk(compare_tab), "a hunk is not unstaged over unsaved edits");
+  expect_refused(service.RequestUnstageSelectedLines(compare_tab), "lines are not unstaged over unsaved edits");
+  expect_refused(service.RequestDiscardHunkPreview(compare_tab), "a hunk is not discarded under unsaved edits");
+  expect_refused(service.RequestDiscardSelectedLinesPreview(compare_tab),
+                 "lines are not discarded under unsaved edits");
+  Expect(service.PendingCompletionCount() == 0, "nothing was dispatched");
+  executor.Shutdown();
+}
+
 void TestPatchLineScopeSelectionExcludesExclusiveEndLine() {
   TemporaryDirectory temp_dir;
   const auto repo_path = temp_dir.path();
@@ -1835,6 +1876,8 @@ void RegisterPatchApplyTests(std::vector<TestCase>& tests) {
   tests.push_back({"PatchApply/APartlyStagedNewExecutableKeepsItsMode", TestAPartlyStagedNewExecutableKeepsItsMode});
   tests.push_back({"PatchApply/LinesStagedAtTheEndOfTheIndexKeepTheirNewline",
                    TestLinesStagedAtTheEndOfTheIndexKeepTheirNewline});
+  tests.push_back({"PatchApply/NothingIsStagedOrDiscardedFromUnsavedEdits",
+                   TestNothingIsStagedOrDiscardedFromUnsavedEdits});
   tests.push_back({"PatchApply/LineScopeExcludesExclusiveEndLine",
                    TestPatchLineScopeSelectionExcludesExclusiveEndLine});
   tests.push_back({"PatchApply/GeneratedPatchesApplyWithRealGit",
