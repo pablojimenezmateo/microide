@@ -46,7 +46,7 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         val keys = KeyRing(bridge)
         val device = deviceName(this)
-        if (savedInstanceState == null) {
+        if (savedInstanceState == null || state.awaitsShared) {
             takeShared(intent, state)
         }
         setContent {
@@ -58,6 +58,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         takeShared(intent, state)
     }
 
