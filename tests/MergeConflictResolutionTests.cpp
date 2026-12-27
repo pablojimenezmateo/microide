@@ -24,7 +24,6 @@ using microide::compare::MergeChoiceLines;
 using microide::compare::MergeConflictClassificationInput;
 using microide::compare::MergeFileConflictKind;
 using microide::workspace::CountRemainingMergeConflicts;
-using microide::workspace::MergeResultContainsConflictMarkers;
 using microide::workspace::MergeTabState;
 using microide::workspace::MergeTrackedConflict;
 using microide::workspace::MergeValidationIssue;
@@ -493,11 +492,6 @@ void TestRemainingConflictCount() {
          "remaining conflict count should ignore resolved hunks");
 }
 
-void TestConflictMarkerDetection() {
-  Expect(MergeResultContainsConflictMarkers("<<<<<<< HEAD\na\n=======\nb\n>>>>>>> branch\n"),
-         "marker detector should find git conflict markers");
-}
-
 void TestCrlfHeavyClassification() {
   const auto metadata = ClassifyMergeFileConflict(MergeConflictClassificationInput{
       .base_content = "line\n",
@@ -876,7 +870,6 @@ void RegisterMergeConflictResolutionTests(std::vector<TestCase>& tests) {
           TestScanConflictMarkersMatchesLegacyBehavior);
   AddTest(tests, "MergeConflict/ResultStateFollowsTheResultsContent", TestMergeResultStateFollowsTheResultsContent);
   AddTest(tests, "MergeConflict/RemainingConflictCount", TestRemainingConflictCount);
-  AddTest(tests, "MergeConflict/ConflictMarkerDetection", TestConflictMarkerDetection);
   AddTest(tests, "MergeConflict/CrlfHeavyClassification", TestCrlfHeavyClassification);
   AddTest(tests, "MergeConflict/SidesThatAreTheSameBytesDoNotDifferByLineEndings",
           TestSidesThatAreTheSameBytesDoNotDifferByLineEndings);

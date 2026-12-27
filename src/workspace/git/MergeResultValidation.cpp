@@ -6,10 +6,6 @@
 
 namespace microide::workspace {
 
-bool MergeResultContainsConflictMarkers(std::string_view text) {
-  return util::ContainsCompleteConflictMarkers(text);
-}
-
 bool ResolvedResultShouldExist(const MergeTabState& merge_tab) {
   if (!merge_tab.file_conflict.requires_existence_choice) {
     return true;
