@@ -456,8 +456,11 @@ read lands seconds after the rewrite.
 far it has been moved ahead of the wall clock, and every reminder with its next
 time (`0`: none) and whether it has rung unseen. With `{"advance": <seconds>}`
 (0 to ten years; the clock never moves back) it is moved ahead first and what is
-due by then rings, exactly as when the alarm fires: a test or the QA monkey sees
-a reminder's time come without waiting for it. The alarm itself stays on the
+due by then is asked to ring, exactly as when the alarm fires: a test or the QA
+monkey sees a reminder's time come without waiting for it. A ring is claimed in
+the note's file off the shell thread (several windows on one notes folder ring
+once), so the answer to the move still lists the reminder as pending; a later
+`note-clock` shows it rung. The alarm itself stays on the
 wall clock (`NoteClock::WallTimeOf`), so a reminder due 30 s after the moved
 time still rings 30 s later. Nothing else reads this clock, and a restart
 starts it at the wall clock again.
