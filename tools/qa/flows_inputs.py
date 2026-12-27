@@ -875,6 +875,40 @@ def flow_terminal_links(app: q.App) -> None:
     app.type("printf '\\033[?1000l\\033[?1006l'; clear\n")
 
 
+# Section header, a tab width, the paths it holds and the paths it does not: the
+# EditorConfig specification's globs.
+SECTIONS: list[tuple[str, int, list[str], list[str]]] = [
+    ("/top.g1", 2, ["top.g1"], ["glob/top.g1"]),
+    ("glob/*.g2", 3, ["glob/a.g2"], ["a.g2", "glob/deep/a.g2"]),
+    ("glob/**/x.g3", 5, ["glob/one/x.g3", "glob/one/two/x.g3"], ["x.g3"]),
+    ("n{3..12}.g4", 6, ["n3.g4", "n9.g4", "glob/n12.g4"], ["n2.g4", "n13.g4", "n.g4"]),
+    ("n{-12..1}.g5", 7, ["n-12.g5", "n-1.g5", "n0.g5", "n1.g5"], ["n-13.g5", "n2.g5"]),
+    ("n{198..1203}.g6", 9, ["n198.g6", "n999.g6", "n1000.g6", "n1203.g6"], ["n197.g6", "n1204.g6", "n20.g6"]),
+    ("{a,b{c,d}}.g7", 10, ["a.g7", "bc.g7", "bd.g7"], ["b.g7", "c.g7"]),
+    ("{one}.g8", 11, ["{one}.g8"], ["one.g8"]),
+    ("[ab]?.g9", 12, ["ax.g9", "by.g9"], ["cx.g9", "a.g9"]),
+    ("[!ab]x.h1", 13, ["cx.h1"], ["ax.h1"]),
+    ("[a-c].h2", 14, ["b.h2"], ["d.h2"]),
+    ("\\*.h3", 15, ["*.h3"], ["a.h3"]),
+    ("*.{h4,h5}", 16, ["a.h4", "a.h5"], ["a.h6"]),
+]
+
+
+def flow_editorconfig_sections(app: q.App) -> None:
+    """Each kind of glob an `.editorconfig` section can have gives its files their tab
+    width and leaves the others alone."""
+    assert app.project is not None
+    write(app, ".editorconfig", "root = true\n" + "".join(f"[{header}]\nindent_style = tab\ntab_width = {width}\n"
+                                                        for header, width, _, _ in SECTIONS))
+    for header, width, inside, outside in SECTIONS:
+        for path in (*inside, *outside):
+            open_file(app, path, "\tx\n")
+            got, wanted = app.buffer().get("tabSize"), width if path in inside else 4
+            app.expect(got == wanted, f"[{header}]: {path} has tabs of {wanted}", f"{got}")
+            app.key("ctrl+w")
+    step(app, "sections", 0.2)
+
+
 FLOWS: dict[str, Callable[[q.App], None]] = {
     "native-dialogs": flow_native_dialogs,
     "terminal-links": flow_terminal_links,
@@ -884,6 +918,7 @@ FLOWS: dict[str, Callable[[q.App], None]] = {
     "tree-file-ops": flow_tree_file_ops,
     "terminal-selection": flow_terminal_selection,
     "editorconfig": flow_editorconfig,
+    "editorconfig-sections": flow_editorconfig_sections,
 }
 
 ENV: dict[str, dict[str, str]] = {

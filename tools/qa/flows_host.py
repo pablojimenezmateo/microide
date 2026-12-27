@@ -269,6 +269,51 @@ def flow_host_away_changes(app: q.App) -> None:
     step(app, "changes made while the host was away")
 
 
+def flow_host_terminal(app: q.App) -> None:
+    """A shell on the host: `$EDITOR` there opens the file here and returns once its tab
+    is closed, a file dropped on the terminal is put on the host and its path typed,
+    and a server that dies and is started again gets a new shell."""
+    with StandInHost(app) as host:
+        host.open()
+        _works(app, host)
+        app.send("focus", "panel")
+
+        def said(text: str) -> bool:
+            return text in app.query("terminal-output").get("text", "").split("\n")
+
+        app.type("cd; echo at-$PWD\n")
+        app.wait_until(lambda: said(f"at-{host.home}"), 15.0, "the shell on the host to answer")
+        app.type(f'$EDITOR {host.root}/main.txt; echo "edited-$?"\n')
+        app.wait_until(lambda: (app.active_tab() or {}).get("title") == "main.txt", 15.0, "the file to open here")
+        app.expect(not said("edited-0"), "the command on the host waits")
+        app.send("focus", "editor")
+        app.key("ctrl+a")
+        app.type("edited here\n")
+        app.key("ctrl+s")
+        app.wait_until(lambda: not app.buffer().get("dirty"), 10.0, "the text to be saved")
+        app.key("ctrl+w")
+        app.wait_until(lambda: said("edited-0"), 15.0, "the command to return once the tab is closed")
+        app.expect((host.root / "main.txt").read_text() == "edited here\n", "by then the host has the text")
+        step(app, "$EDITOR on the host", 0.3)
+
+        dropped = app.work / "a picture's name.txt"
+        dropped.write_text("dropped bytes\n")
+        app.send("focus", "panel")
+        app.type("cat ")
+        app.drop(*app.terminal_point(app.ui()["terminal"]["firstRow"], 1), dropped)
+        app.settle(1.5)
+        app.type("\n")
+        app.wait_until(lambda: said("dropped bytes"), 10.0, "the dropped file to be read on the host")
+        app.type("kill -9 $PPID\n")
+        app.wait_until(lambda: said("[the host's server restarted: the shell ended; Enter starts a new one]"), 30.0,
+                       "the terminal to say that the server, and the shell with it, is gone")
+        app.key("Return")
+        app.wait_until(lambda: terminal_tabs(app)[0]["panes"][0]["running"], 15.0, "Enter to start a new shell")
+        app.type("echo again-$((40+2))\n")
+        app.wait_until(lambda: said("again-42"), 15.0, "the new shell to answer")
+    step(app, "a terminal on the host")
+
+
 def flow_host_damaged_mirror(app: q.App) -> None:
     """The record of what a mirror holds, cut short or overwritten while the app was
     not running: the project says so and touches nothing, and removing the mirror
@@ -309,6 +354,7 @@ FLOWS: dict[str, Callable[[q.App], None]] = {
     "host-ssh-hangs": flow_host_ssh_hangs,
     "host-wrong-hello": flow_host_wrong_hello,
     "host-away-changes": flow_host_away_changes,
+    "host-terminal": flow_host_terminal,
     "host-damaged-mirror": flow_host_damaged_mirror,
     "host-wrong-files": flow_host_wrong_files,
 }

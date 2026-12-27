@@ -12,8 +12,8 @@ from flows_common import git, messages, read, step, write
 
 def _open_message_panel(app: q.App) -> None:
     app.key("ctrl+shift+g")
-    if app.element("field:git/subject") is None:
-        app.wait_until(lambda: (app.element("button:git/commit") or {}).get("enabled", False), 5.0, "Commit to be enabled")
+    if not app.elements("field", prefix="field:git/subject"):
+        app.wait_until(lambda: app.element("button:git/commit").get("enabled", True), 5.0, "Commit to be enabled")
         app.click_named("button:git/commit")
     if app.wait_for("field:git/subject", 3.0) is None:
         raise q.QaFailure("the commit panel did not open")
@@ -29,7 +29,7 @@ def _commit(app: q.App, subject: str) -> None:
 
 
 def _subject(app: q.App) -> str:
-    return app.field_text("field:git/subject") if app.element("field:git/subject") else ""
+    return app.field_text("field:git/subject") if app.elements("field", prefix="field:git/subject") else ""
 
 
 def _prompt_button(app: q.App, label: str) -> None:
