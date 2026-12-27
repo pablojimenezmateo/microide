@@ -1056,16 +1056,6 @@ std::string LineEndingLabel(LineEnding line_ending) {
   }
 }
 
-LineEnding ParseLineEndingLabel(std::string_view text) {
-  if (text == "crlf") {
-    return LineEnding::CRLF;
-  }
-  if (text == "cr") {
-    return LineEnding::CR;
-  }
-  return LineEnding::LF;
-}
-
 std::vector<std::string> SplitLines(std::string_view content) {
   return DecodeLines(content).lines;
 }

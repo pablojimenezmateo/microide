@@ -30,7 +30,6 @@ using microide::util::JoinLines;
 using microide::util::LineEnding;
 using microide::util::LineEndingLabel;
 using microide::util::NormalizeLineEndings;
-using microide::util::ParseLineEndingLabel;
 using microide::util::SerializeLines;
 using microide::util::SplitLines;
 using microide::util::Utf8SequenceLength;
@@ -158,8 +157,6 @@ void TestStringUtilLineEndingHelpersRoundTrip() {
          "serialize lines should honor CR separators");
   Expect(LineEndingLabel(LineEnding::CRLF) == "crlf",
          "line ending labels should expose persistence-friendly lowercase forms");
-  Expect(ParseLineEndingLabel("cr") == LineEnding::CR,
-         "line ending labels should parse back into enum values");
 
   for (const LineEnding ending : {LineEnding::LF, LineEnding::CRLF, LineEnding::CR}) {
     Expect(microide::util::SerializeLinesStreaming(lines, ending) == SerializeLines(lines, ending),
