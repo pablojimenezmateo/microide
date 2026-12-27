@@ -1307,6 +1307,30 @@ void TestDebugSessionVariablesTreeAndSetVariable() {
   manager.ShutdownAll();
 }
 
+void TestAConfigurationRefusedAfterTheLaunchEndsTheSession() {
+  TemporaryDirectory temp_dir;
+  const auto server_path = temp_dir.path() / "adapter.py";
+  WriteFile(server_path, std::string(MockAdapterSource()));
+  DapManager manager;
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(),
+                          MockAdapterCommand(server_path, "refuse_config_done"));
+  std::optional<DebugSession::State> ended;
+  std::string why;
+  DebugSession::Callbacks callbacks;
+  callbacks.on_terminated = [&](DebugSession::State state, const std::string& reason) {
+    ended = state;
+    why = reason;
+  };
+  LaunchConfig config;
+  config.type = "mock";
+  config.request = "launch";
+  Expect(manager.StartSession(config, std::move(callbacks)), "the session starts");
+  Expect(PollUntil(manager, [&]() { return ended.has_value(); }),
+         "a session whose adapter refuses its configuration ends, also when the launch was answered first");
+  Expect(ended == DebugSession::State::Failed && why == "not configured", "with the adapter's reason");
+  manager.ShutdownAll();
+}
+
 void TestARefusedValueSaysWhy() {
   TemporaryDirectory temp_dir;
   const auto server_path = temp_dir.path() / "adapter.py";
@@ -4099,6 +4123,8 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "DebugService/HoverModelBehavior", TestDebugHoverModelBehavior);
   AddTest(tests, "DebugService/SessionSetVariableGatedOnCapability",
           TestDebugSessionSetVariableGatedOnCapability);
+  AddTest(tests, "DebugService/AConfigurationRefusedAfterTheLaunchEndsTheSession",
+          TestAConfigurationRefusedAfterTheLaunchEndsTheSession);
   AddTest(tests, "DebugService/ARefusedValueSaysWhy", TestARefusedValueSaysWhy);
   AddTest(tests, "DebugService/VariablesModelTreeBehavior", TestDebugVariablesModelTreeBehavior);
   AddTest(tests, "DebugService/VariablesSelectionStaysOnItsValueWhenChildrenArrive",

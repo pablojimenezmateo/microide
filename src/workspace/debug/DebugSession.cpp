@@ -158,7 +158,7 @@ void DebugSession::SendConfigurationDone() {
                               const bool in_handshake = state_ == State::Configuring ||
                                                         state_ == State::Initializing;
                               if (!response.success) {
-                                if (in_handshake) {
+                                if (in_handshake || (response.answered && state_ == State::Running)) {
                                   TransitionToTerminal(State::Failed,
                                                        response.message.empty()
                                                            ? "configurationDone was rejected"

@@ -18,7 +18,7 @@ supports_config_done = mode in ("config_done", "stop", "pause", "pause_silent_th
                                 "restart", "threads", "exception", "die", "thread_event",
                                 "function", "reverse", "reverse_late", "stale_stack",
                                 "relocate", "partial_continue", "stop_no_thread", "reject_resume",
-                                "gdb15_wedged", "no_code", "debugpy", "last_words")
+                                "gdb15_wedged", "no_code", "debugpy", "last_words", "refuse_config_done")
 # `last_words`: says it is ready once configured; asked to evaluate, it leaves the
 # request unanswered, writes its last output, announces the end and exits at once.
 last_words = (mode == "last_words")
@@ -234,6 +234,9 @@ while True:
         # that so a regression to "launch last" fails loudly here.
         if "launch" not in received and "attach" not in received:
             respond(msg, success=False, message="configurationDone before launch")
+            continue
+        if mode == "refuse_config_done":
+            respond(msg, success=False, message="not configured")
             continue
         if gdb15_wedged:
             import subprocess
