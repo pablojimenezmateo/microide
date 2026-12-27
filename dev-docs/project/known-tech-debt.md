@@ -64,11 +64,6 @@ until the platform gives up (10 s measured).
 Left from the 2026-12-27 coverage rounds (`tools/qa/README.md` names what was added; the
 history of a host terminal and a pull cut inside a file are now faults of the `remote` profile):
 
-- **A second notes client that speaks the sync protocol.** `apply_to_notes_hub` writes the hub's
-  files as another machine's sync would leave them; it does not hold a session, so the hub's
-  per-client state (`NotesHubRecord`, the tombstone and conflict-copy paths of `NotesSyncPolicy`
-  that need two tables) is reached only by `remote.py`'s NC group in the qa-remote lane. Needed: a
-  second app with its own notes folder linked to the same hub, started as the NC group starts one.
 - **The host's port scan without `sock_diag`** (`ParseListeningSockets`). The `/proc/net/tcp`
   fallback runs only on a kernel that refuses the netlink request, which the dev PC's does not.
 - **A tree operation rolled back half way** (`LocalTreeOps.cpp`). It takes a batch whose later

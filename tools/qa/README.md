@@ -566,8 +566,14 @@ travels when the Notes place's watch reports it or a sync is asked for
 same files -- an edit on both sides ends as a merge or a conflict copy on
 both, never a change on one side only. A sync that stopped with a reason or
 holds a problem row has asked the user and is not compared; one that never
-settles is a finding. The second client writes files; it is not a second app
-speaking the sync protocol (`remote.py`'s NC group is, in the qa-remote lane).
+settles is a finding. That client writes files and holds no session. **A
+second machine** (`SecondNotesClient`, the remote fault `notesclient`) is a
+second app with homes of its own, linked to the same hub: both get the same
+three notes, both lose the hub, each appends to one, each rewrites another, one
+deletes what the other edits, and both come back. The hub and both machines
+must end with the same files, and every text written on either must be in one
+of them (merged, or in a conflict copy; an edit beats a delete) -- a text in
+none is a data finding.
 
 **What the app says of itself** (`SelfAccount`, at the end of every run). The
 `surface` query is the inventory coverage is measured against, and the `memory`

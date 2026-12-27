@@ -1389,8 +1389,9 @@ PROFILE_RELAUNCHES = {"crash": 12}
 # both sides while apart and settled in the Host Conflicts section (mo.ConflictRows),
 # a host terminal is attached again and its history paged back (mo.HostHistory),
 # a second folder of the host is opened, closed and its mirror removed
-# (mo.MirrorRemoval).
-JUDGED_REMOTE_FAULTS = ("stall", "refuse", "pullcut", "conflict", "history", "mirror")
+# (mo.MirrorRemoval), a second app is linked to the notes hub and both change the
+# notes apart (mo.SecondNotesClient).
+JUDGED_REMOTE_FAULTS = ("stall", "refuse", "pullcut", "conflict", "history", "mirror", "notesclient")
 # The outside refusals with an oracle of their own (Monkey.refusal_action): the
 # control socket's file deleted (mo.ControlSocketGone), and a commit the
 # repository's hook refuses (mo.RefusedCommit).
@@ -1507,6 +1508,7 @@ class Monkey:
         self.mirror_removal = mo.MirrorRemoval(app, project, host.root, host.name) if remote else None
         self.host_history = mo.HostHistory(app, project, self.data.wait_staged) if remote else None
         self.notes_converge = None
+        self.second_notes_client = None
         self.notes_hub_steps: list[str] = []
         if remote:
             # The app's notes linked to the run's host as their hub: the second
@@ -1514,6 +1516,8 @@ class Monkey:
             # are compared whenever the project's trees are.
             self.notes_converge = mo.NotesConvergence(app, host.home / NOTES_UNDER_HOME,
                                                       Path(app.work) / "data" / "microide" / "notes")
+            self.second_notes_client = mo.SecondNotesClient(
+                app, self.notes_converge.hub, self.notes_converge.local, host.name, self._second_app)
             app.send_line(f"set-setting notes.sync_host {host.name}", record=False)
         self.new_states = 0
         self.new_transitions = 0
@@ -2683,6 +2687,11 @@ class Monkey:
                 evidence = {**evidence, "notes-hub-steps.txt": ("\n".join(self.notes_hub_steps) + "\n").encode()}
             self._report_with_evidence(label, found, evidence)
 
+    def _second_app(self) -> contextlib.AbstractContextManager[q.App]:
+        """Another app on the run's host, with homes of its own."""
+        return q.App.launch(binary=self.app.binary, size=self.app.size, extra_args=self.host.launch_args(),
+                            extra_env={"MICROIDE_SERVER_BINARY": self.app.env["MICROIDE_SERVER_BINARY"]})
+
     def _note_host_step(self, what: str) -> None:
         """What the second client did to the hub's notes, for a finding's evidence."""
         self.notes_hub_steps.append(f"step {self.step_index}: {what}")
@@ -2717,6 +2726,12 @@ class Monkey:
             if name in mo.MIRROR_REMOVALS:
                 self._report(f"a mirror was removed at step {self.step_index}", self.mirror_removal.run(name, counter))
                 self._report_converged(f"after a mirror was removed at step {self.step_index}")
+        elif kind == "notesclient":
+            found = self.second_notes_client.run(counter)
+            self._report_with_evidence(f"two machines changed the notes at step {self.step_index}", found,
+                                       self.second_notes_client.evidence)
+            self._note_host_step(f"a second app shared the notes two-{counter}-*")
+            self._report_converged(f"after two machines changed the notes at step {self.step_index}")
         elif kind == "pullcut":
             self._report(f"a pull was cut mid-transfer at step {self.step_index}", self.pull_cut.run(counter))
             self._report_converged(f"after a pull cut mid-transfer at step {self.step_index}")
@@ -3305,4 +3320,5 @@ class Monkey:
                     "conflict_rows": dict(self.conflict_rows.outcomes),
                     "host_history": dict(self.host_history.outcomes),
                     "mirror_removal": dict(self.mirror_removal.outcomes),
+                    "second_notes_client": dict(self.second_notes_client.outcomes),
                     "notes_converge": dict(self.notes_converge.outcomes)} if self.converge is not None else {})}

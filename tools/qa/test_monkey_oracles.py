@@ -8461,5 +8461,166 @@ COMMIT_OUTCOMES = ("refused", "committed", "not told", "unstaged", "not made", "
                    "an older notice stays", "another project in front", "not a repository to commit in")
 
 
+class _NotesMachine:
+    """One app linked to a hub's folder, with a table of what both last agreed on;
+    it syncs whenever it is looked at."""
+
+    def __init__(self, root: Path, hub: Path, wrong: str, second: bool):
+        self.work, self.hub, self.wrong, self.second = root, hub, wrong, second
+        self.notes = root / "data" / "microide" / "notes"
+        self.agreed: dict[str, str] = {}
+        self.linked = not second
+        self.opened: list[str] = []
+        self.lines: list[str] = []
+
+    def alive(self) -> bool:
+        return not (self.wrong.startswith("dies") and "notes-delete" in self.lines)
+
+    def ui(self):
+        if self.linked and self.wrong != "unsettled":
+            self._sync()
+        off = {"off by the state": {"state": "syncing", "waiting": 0}, "off by the count": {"state": "synced", "waiting": 1}}
+        return {"notesSync": off.get(self.wrong, {"state": "synced", "waiting": 0}) if self.linked and
+                self.wrong != "unsettled" else None}
+
+    def send_line(self, line: str, record: bool = True) -> None:
+        _refuse_unless(record is False, "an oracle's own lines are not recorded")
+        if self.wrong == "answers no more" and "notes-delete" in self.lines:
+            raise monkey_oracles.q.QaFailure("no answer")
+        self.lines.append(line)
+        words = shlex.split(line)
+        if words[:2] == ["set-setting", "notes.sync_host"]:
+            _refuse_unless(words[2] in ("", "qa-local"), line)
+            self.linked = bool(words[2])
+        elif words[0] == "open":
+            self.opened.append(Path(words[1]).name)
+        elif line == "notes-delete" and self.wrong in ("refuses the delete", "dies refusing", "answers no more"):
+            raise monkey_oracles.q.QaFailure("no")
+        elif line == "notes-delete" and self.wrong != "deletes nothing":
+            _refuse_unless(not self.linked, "the delete is made apart")
+            (self.notes / self.opened[-1]).unlink()
+        elif line != "notes-sync":
+            _refuse_unless(line == "notes-delete", line)
+
+    @staticmethod
+    def _held(folder: Path) -> dict[str, str]:
+        return {path.name: path.read_text() for path in folder.glob("*.md")}
+
+    def _put(self, name: str, text: str | None) -> None:
+        for folder in (self.hub, self.notes):
+            if text is None:
+                (folder / name).unlink(missing_ok=True)
+            else:
+                folder.mkdir(parents=True, exist_ok=True)
+                (folder / name).write_text(text)
+
+    def _sync(self) -> None:
+        hub, mine = self._held(self.hub), self._held(self.notes)
+        if self.wrong == "never links" and self.second:
+            return
+        for name in sorted(set(hub) | set(mine) | set(self.agreed)):
+            base, ours, theirs = self.agreed.get(name), mine.get(name), hub.get(name)
+            if ours == theirs or ours == base:
+                merged = theirs
+            elif theirs == base:
+                merged = ours
+            else:
+                merged = self._both_changed(name, base, ours, theirs)
+            self._put(name, merged)
+        self.agreed = self._held(self.notes)
+
+    def _both_changed(self, name: str, base: str | None, ours: str | None, theirs: str | None) -> str | None:
+        if ours is None or theirs is None:
+            return None if self.wrong in ("a delete wins", "loses two") else ours or theirs
+        if ours.startswith(base or "") and theirs.startswith(base or ""):
+            return theirs if self.wrong == "drops an append" else theirs + ours[len(base or ""):]
+        copy = name.replace(".md", " (conflict, qa).md")
+        if self.wrong == "keeps the copy here":
+            (self.notes / f".{copy}.txt").write_text(ours)
+        elif self.wrong not in ("keeps no copy", "loses two"):
+            self._put(copy, ours)
+        return theirs
+
+
+class SecondNotesClientTest(_SleptTime):
+    def judge(self, wrong: str = "", first: str = ""):
+        """The findings, what was counted beyond one of each before, and the oracle."""
+        root = self.root / f"n{len(list(self.root.iterdir()))}"
+        (root / "hub").mkdir(parents=True)
+        if self.has_notes:
+            (root / "first" / "data" / "microide" / "notes").mkdir(parents=True)
+        self.first = _NotesMachine(root / "first", root / "hub", first or wrong, False)
+        self.other = _NotesMachine(root / "other", root / "hub", wrong, True)
+
+        @contextlib.contextmanager
+        def launch():
+            if wrong == "does not start":
+                raise monkey_oracles.q.QaFailure("no window")
+            yield self.other
+        oracle = monkey_oracles.SecondNotesClient(self.first, root / "hub", self.first.notes, "qa-local", launch)
+        self.assertEqual((oracle.outcomes, oracle.evidence), (collections.Counter(), {}))
+        oracle.evidence = {"of an earlier run": b""}
+        counted = collections.Counter(("met", "apart", "text lost", "not made", "not settled", "not deleted"))
+        oracle.outcomes = counted.copy()
+        with mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 2.0):
+            found = oracle.run(4)
+        self.assertTrue(self.first.linked or not self.first.alive() or wrong == "answers no more", "the run's app is linked again")
+        return found, dict(oracle.outcomes - counted), oracle
+
+    def test_notes_already_here_are_built_on(self) -> None:
+        self.has_notes = True
+        self.assertEqual(self.judge()[:2], ([], {"met": 1}))
+
+    has_notes = False
+
+    def test_two_machines_that_keep_everything_are_clean(self) -> None:
+        found, outcomes, oracle = self.judge()
+        self.assertEqual((found, outcomes, oracle.evidence), ([], {"met": 1}, {}))
+        self.assertEqual({path.name: path.read_text() for path in oracle.hub.iterdir()}, {
+            "two-4-appended.md": "both have this\nappended here\nappended there\n",
+            "two-4-edited.md": "both have this\nedited there\n",
+            "two-4-rewritten.md": "rewritten here\n",
+            "two-4-rewritten (conflict, qa).md": "rewritten there\n"})
+        self.assertEqual(self.first.opened, ["two-4-edited.md", "two-4-rewritten (conflict, qa).md"],
+                         "the copy is opened, so its problem row does not stop the run's later checks")
+
+    def test_each_way_to_be_wrong_is_found(self) -> None:
+        for wrong, outcome, finding, kept in (
+                ("drops an append", "text lost", ("data", "two machines changed the notes two-4-* apart and synced, and "
+                                                          "no note holds: appended there"), "notes-kept.txt"),
+                ("keeps no copy", "text lost", ("data", "two machines changed the notes two-4-* apart and synced, and no "
+                                                        "note holds: rewritten there"), "notes-kept.txt"),
+                ("a delete wins", "text lost", ("data", "two machines changed the notes two-4-* apart and synced, and no "
+                                                        "note holds: edited there"), "notes-kept.txt"),
+                ("keeps the copy here", "apart", ("remote", "180 s on, the notes differ after two machines changed them "
+                                                            "apart"), "notes-trees.json"),
+                ("never links", "apart", ("remote", "180 s on, the notes were never the same on two linked machines"),
+                 "notes-trees.json"),
+                ("loses two", "text lost", ("data", "two machines changed the notes two-4-* apart and synced, and no "
+                                                    "note holds: rewritten there, edited there"), "notes-kept.txt"),
+                ("answers no more", "not made", ("remote", "two machines could not share the notes: no"), None),
+                ("does not start", "not made", ("remote", "two machines could not share the notes: no window"), None),
+                ("refuses the delete", "not made", ("remote", "two machines could not share the notes: no"), None)):
+            found, outcomes, oracle = self.judge(wrong)
+            self.assertEqual((found, outcomes), ([finding], {outcome: 1}), wrong)
+            self.assertEqual(list(oracle.evidence), [kept] if kept else [], wrong)
+            if kept == "notes-trees.json":
+                trees = json.loads(oracle.evidence[kept])
+                self.assertEqual(trees, {"hub": monkey_oracles.notes_tree(oracle.hub),
+                                         "here": monkey_oracles.notes_tree(oracle.local),
+                                         "there": monkey_oracles.notes_tree(self.other.notes)})
+                self.assertIn("two-4-appended.md", trees["here"])
+                self.assertTrue(oracle.evidence[kept].startswith(b'{\n "here": {'), "readable as it is")
+            elif kept:
+                self.assertEqual(oracle.evidence[kept].decode(), "".join(
+                    path.read_text() for path in sorted(oracle.hub.iterdir())))
+
+    def test_what_never_came_about_is_counted_and_not_judged(self) -> None:
+        for wrong, first, outcome in (("", "unsettled", "not settled"), ("", "off by the state", "not settled"),
+                                      ("", "off by the count", "not settled"), ("", "deletes nothing", "not deleted"),
+                                      ("", "dies refusing", "not made")):
+            self.assertEqual(self.judge(wrong, first)[:2], ([], {outcome: 1}), first)
+
+
 if __name__ == "__main__":
     unittest.main()

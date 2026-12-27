@@ -3786,6 +3786,106 @@ class NotesConvergence:
                            + ", ".join(f"{path} ({side(path)})" for path in diff[:4]))]
 
 
+class SecondNotesClient:
+    """A second machine linked to the notes hub, as an app of its own: both hold
+    the same notes, both lose the hub, both change them -- each appends a line
+    to one note, each rewrites another, one deletes what the other edits -- and
+    both come back. `apply_to_notes_hub` writes the hub's files with no session,
+    so what the hub keeps per machine and a sync decides from two tables is
+    reached only here.
+
+    What the sync owes: the hub and both machines end with the same files, and
+    every text written on either machine is in one of them on each (merged, or
+    in a conflict copy; an edit beats a delete)."""
+
+    MEET_SECONDS = 90.0
+
+    def __init__(self, app: q.App, hub: Path, local: Path, host_name: str, launch: Callable[[], Any]):
+        self.app = app
+        self.hub = hub
+        self.local = local
+        self.host_name = host_name
+        self.launch = launch
+        self.evidence: dict[str, bytes] = {}
+        self.outcomes: collections.Counter[str] = collections.Counter()
+
+    @staticmethod
+    def _synced(app: Any) -> bool:
+        sync = app.ui().get("notesSync") or {}
+        return sync.get("state") == "synced" and not sync.get("waiting")
+
+    @staticmethod
+    def _link(app: Any, host_name: str) -> None:
+        app.send_line("set-setting notes.sync_host " + q.quote_arg(host_name), record=False)
+
+    def run(self, counter: int) -> list[tuple[str, str]]:
+        self.evidence = {}
+        try:
+            if not self._synced(self.app):
+                self.outcomes["not settled"] += 1
+                return []
+            with self.launch() as other:
+                return self._met(other, f"two-{counter}")
+        except q.QaFailure as error:
+            self.outcomes["not made"] += 1
+            return [] if not self.app.alive() else [("remote", f"two machines could not share the notes: {error}")]
+        finally:
+            if self.app.alive():
+                with contextlib.suppress(q.QaFailure):
+                    self._link(self.app, self.host_name)
+
+    def _met(self, other: Any, name: str) -> list[tuple[str, str]]:
+        theirs = Path(other.work) / "data" / "microide" / "notes"
+        both, folders = (self.app, other), (self.local, theirs)
+
+        def alike() -> bool:
+            for app in both:
+                app.send_line("notes-sync", record=False)
+            return all(self._synced(app) for app in both) and \
+                notes_tree(self.local) == notes_tree(self.hub) == notes_tree(theirs)
+        appended, rewritten, edited = (f"{name}-{what}.md" for what in ("appended", "rewritten", "edited"))
+        self.local.mkdir(parents=True, exist_ok=True)
+        for note in (appended, rewritten, edited):
+            (self.local / note).write_text("both have this\n")
+        self._link(other, self.host_name)
+        if not _await(other, self.MEET_SECONDS, alike):
+            return self._apart(theirs, "were never the same on two linked machines")
+        for app in both:
+            self._link(app, "")
+        for folder, who in zip(folders, ("here", "there")):
+            (folder / appended).write_text(f"both have this\nappended {who}\n")
+            (folder / rewritten).write_text(f"rewritten {who}\n")
+        (theirs / edited).write_text("both have this\nedited there\n")
+        self.app.send_line(f"open {q.quote_arg(str(self.local / edited))}", record=False)
+        self.app.send_line("notes-delete", record=False)
+        if not _await(self.app, self.MEET_SECONDS, lambda: not (self.local / edited).exists()):
+            self.outcomes["not deleted"] += 1
+            return []
+        for app in both:
+            self._link(app, self.host_name)
+        if not _await(other, self.MEET_SECONDS, alike):
+            return self._apart(theirs, "differ after two machines changed them apart")
+        for copy in sorted(self.local.glob(f"{name}-* (conflict*")):
+            self.app.send_line(f"open {q.quote_arg(str(copy))}", record=False)
+        held = "".join(_text_or_blank(path) for path in sorted(self.hub.glob(f"{name}-*")))
+        lost = [line for line in ("appended here", "appended there", "rewritten here", "rewritten there",
+                                  "edited there") if line not in held]
+        if lost:
+            self.outcomes["text lost"] += 1
+            self.evidence = {"notes-kept.txt": held.encode()}
+            return [("data", f"two machines changed the notes {name}-* apart and synced, and no note holds: "
+                             f"{', '.join(lost)}")]
+        self.outcomes["met"] += 1
+        return []
+
+    def _apart(self, theirs: Path, how: str) -> list[tuple[str, str]]:
+        self.outcomes["apart"] += 1
+        self.evidence = {"notes-trees.json": json.dumps(
+            {"hub": notes_tree(self.hub), "here": notes_tree(self.local), "there": notes_tree(theirs)},
+            indent=1, sort_keys=True).encode()}
+        return [("remote", f"{self.MEET_SECONDS * q.SLOW_FACTOR:.0f} s on, the notes {how}")]
+
+
 class RemoteConvergence:
     """A remote project's mirror and the host's directory hold the same files once
     the connection has nothing left to do: the `remote` profile's oracle, after
