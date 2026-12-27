@@ -57,6 +57,8 @@ std::int64_t UnZigZag(std::uint64_t value) {
   return static_cast<std::int64_t>(value >> 1) ^ -static_cast<std::int64_t>(value & 1);
 }
 
+constexpr std::size_t kMaxComponentLength = 64;
+
 std::string Component(std::string_view text) {
   std::string out;
   for (const char c : text) {
@@ -67,14 +69,19 @@ std::string Component(std::string_view text) {
   if (out.empty() || out == "." || out == "..") {
     out = "_" + out;
   }
-  return out.substr(0, 64);
+  return out.substr(0, kMaxComponentLength);
+}
+
+bool ReadsLikeAHostWithAPort(std::string_view host) {
+  const std::size_t last_other = host.find_last_not_of("0123456789");
+  return last_other != std::string_view::npos && last_other + 1 < host.size() && host[last_other] == '_';
 }
 
 std::string HostDirectoryName(std::string_view host) {
   std::string name = Component(host);
-  if (host.size() > name.size()) {
+  if (host.size() > name.size() || ReadsLikeAHostWithAPort(host)) {
     constexpr std::size_t kHashDigits = 12;
-    name.resize(name.size() - kHashDigits - 1);
+    name.resize(std::min(name.size(), kMaxComponentLength - kHashDigits - 1));
     name += "-" + util::HashContent(host).Hex().substr(0, kHashDigits);
   }
   return name;
