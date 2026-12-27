@@ -3415,7 +3415,10 @@ class RefusedCommit:
     view as a person makes it: a file staged, the message typed, Ctrl+Enter.
 
     What the app owes: it says that the hook refused, and there is no commit;
-    what was staged is staged still."""
+    what was staged is staged still.
+
+    A notice posted again while it is on screen only stays longer, so the
+    commit waits until an older one about a hook is gone."""
 
     ROW_SECONDS = 15.0
     TOLD_SECONDS = 20.0
@@ -3447,6 +3450,9 @@ class RefusedCommit:
         if not hooks.parent.is_dir() or hook.exists() or self.git("ls-files", "-u"):
             self.outcomes["not a repository to commit in"] += 1
             return []
+        if self.app.query("status").get("projectRoot") != str(self.project):
+            self.outcomes["another project in front"] += 1
+            return []
         try:
             hooks.mkdir(exist_ok=True)
             hook.write_text(REFUSING_HOOK)
@@ -3460,11 +3466,13 @@ class RefusedCommit:
         finally:
             hook.unlink(missing_ok=True)
 
-    def _said(self) -> int:
-        return sum("pre-commit" in text or "hook" in text for text in _notice_texts(self.app))
+    def _said(self) -> bool:
+        return any("hook" in text or "pre-commit" in text for text in _notice_texts(self.app))
 
     def _refused(self, head: str) -> list[tuple[str, str]]:
-        said_before = self._said()
+        if not _await(self.app, self.TOLD_SECONDS, lambda: not self._said()):
+            self.outcomes["an older notice stays"] += 1
+            return []
         self.app.send_line("sidebar-show git", record=False)
         self.app.send_line("git-refresh", record=False)
         if not all(_await(self.app, self.ROW_SECONDS, functools.partial(self._press, name))
@@ -3476,7 +3484,7 @@ class RefusedCommit:
 
         def told() -> bool:
             self._press("button:prompt/Commit Anyway")
-            return self._said() > said_before
+            return self._said()
         said = _await(self.app, self.TOLD_SECONDS, told)
         if self.git("rev-parse", "HEAD") != head:
             self.outcomes["committed"] += 1

@@ -8337,6 +8337,7 @@ class _CommitWorld:
         self.fields, self.asks = wrong == "field alone", False
         self.lines: list[str] = []
         self.notices = ["An older commit hook failed"]
+        self.looks_until_it_goes = 10**9 if wrong == "older stays" else 3
         self.message = ""
 
     def alive(self) -> bool:
@@ -8352,6 +8353,11 @@ class _CommitWorld:
         return [row for row in rows if there[row["name"]] and row["name"].startswith(prefix)]
 
     def query(self, what: str, args=None):
+        if what == "status":
+            return {"projectRoot": "/elsewhere" if self.wrong == "elsewhere" else str(self.project)}
+        self.looks_until_it_goes -= 1
+        if self.looks_until_it_goes == 0:
+            self.notices.remove("An older commit hook failed")
         return [{"message": text} for text in self.notices]
 
     def send_line(self, line: str, record: bool = True) -> None:
@@ -8380,6 +8386,7 @@ class _CommitWorld:
         if self.wrong == "unstages":
             self.git("reset", "-q")
             hook.unlink()
+        _refuse_unless(self.notices == [], "a repeated notice is no new one")
         self.notices.append({"silent": "Saved", "short": "Commit hook failed"}.get(
             self.wrong, "pre-commit: qa refuses this"))
 
@@ -8427,7 +8434,8 @@ class RefusedCommitTest(_SleptTime):
     def test_what_never_came_about_is_counted_and_not_judged(self) -> None:
         for wrong, outcome in (("no button", "no message field"), ("disabled", "no message field"),
                                ("field alone", "no message field"), ("dies", "app died"),
-                               ("dies refusing", "not made")):
+                               ("older stays", "an older notice stays"),
+                               ("elsewhere", "another project in front"), ("dies refusing", "not made")):
             self.assertEqual(self.judge(wrong)[:2], ([], {outcome: 1}), wrong)
 
     def test_a_project_with_its_own_hook_no_repository_or_a_conflict_is_left(self) -> None:
@@ -8450,7 +8458,7 @@ class RefusedCommitTest(_SleptTime):
 
 
 COMMIT_OUTCOMES = ("refused", "committed", "not told", "unstaged", "not made", "no message field", "app died",
-                   "not a repository to commit in")
+                   "an older notice stays", "another project in front", "not a repository to commit in")
 
 
 if __name__ == "__main__":
