@@ -12,6 +12,7 @@
 #include "project/remote/RemoteServerClient.h"
 #include "platform/AppDirectories.h"
 #include "platform/RuntimePaths.h"
+#include "platform/Trash.h"
 #include "project/remote/RemoteProcessLauncher.h"
 #include "project/remote/RemoteProject.h"
 #include "project/remote/RemoteWorkspace.h"
@@ -197,6 +198,7 @@ RemoteHostService::Project* RemoteHostService::OpenProject(const remote::RemoteH
     config.engine.max_file_bytes = std::min(static_cast<std::uint64_t>(*max_mib) << 20,
                                             remote::RemoteWorkspace::kMaxStreamedObjectBytes);
   }
+  config.engine.policy.trash = platform::SystemTrashFolder();
   config.predecessor = closer_.HandoverOf(tree);
   config.git_status_changed = [this, tree]() {
     mailbox_.PostLatest("remote-git:" + tree.string(), [this, tree]() {

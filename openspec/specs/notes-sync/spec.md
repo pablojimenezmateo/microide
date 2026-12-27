@@ -136,11 +136,15 @@ The first sync of a machine with a hub SHALL delete and overwrite nothing on eit
 - **THEN** both end with `ideas`, `plan`, `todo` and one conflict copy of `todo`, and nothing was deleted
 
 ### Requirement: A mass delete is held
-When one sync would remove from this machine more than a quarter of its notes and at least 20 of them, because they were removed on the hub, the removals SHALL be held, everything else SHALL sync, and a problem row and a sticky notice SHALL say how many notes would be removed, with `Delete Them` and `Keep Them`. `Delete Them` SHALL apply the removals. `Keep Them` SHALL keep this machine's notes and put them back on the hub.
+When one sync would remove from this machine more than a quarter of its notes and at least 20 of them, because they were removed on the hub, the removals SHALL be held, everything else SHALL sync, and a problem row and a sticky notice SHALL say how many notes would be removed, with `Delete Them` and `Keep Them`. `Delete Them` SHALL apply the removals. `Keep Them` SHALL keep this machine's notes and put them back on the hub. Removals this machine applied for the hub in the last 10 seconds SHALL count with those of the sync that follows, and SHALL be put back and held with them when the total is over the line. Removals applied longer ago than that are not counted and stay in this machine's desktop trash, where "A pulled delete goes to the trash" put them.
 
 #### Scenario: Notes removed on the hub
 - **WHEN** another machine, or someone on the host, removes 300 notes from the hub while this machine holds them
 - **THEN** this machine still holds all 300 and is notified, and `Keep Them` puts the 300 back on the hub
+
+#### Scenario: The removals arrive in two syncs
+- **WHEN** 5 notes of 40 are removed on the hub and synced, and 25 more are removed and synced
+- **THEN** all 30 are held and the 5 are back in their folders when the second sync follows within 10 seconds, and when it follows later the 5 stay in the desktop trash and 25 are held
 
 ### Requirement: A note removed outside microide comes back
 A note, attachment or folder removed from a linked machine's own notes folder by another program, while its last agreed version is still on the hub, SHALL be restored from the hub at the next sync and SHALL NOT be deleted on the hub; a removal from a machine's folder SHALL reach the hub only when it is made in microide. Removals in the hub's own folder are covered by "Programs on the hub can write notes".

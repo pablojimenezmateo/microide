@@ -851,8 +851,8 @@ std::vector<std::string> CollectAttachmentLinks(std::string_view note_text) {
   return names;
 }
 
-platform::TrashOperationResult TrashNote(const std::filesystem::path& note_path) {
-  return platform::MovePathToTrash(note_path);
+platform::TrashOperationResult TrashNote(const std::filesystem::path& trash, const std::filesystem::path& note_path) {
+  return platform::MovePathToTrashFolder(trash, note_path, note_path);
 }
 
 bool DiscardAttachment(const std::filesystem::path& stored) {

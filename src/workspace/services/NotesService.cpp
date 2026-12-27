@@ -49,7 +49,7 @@ NotesService::Io NotesService::LocalIo() {
                       std::span<const notes::OpenNoteText> open_notes) {
         return notes::MoveNote(note, destination, open_notes);
       },
-      .move_to_trash = [](const std::filesystem::path& path) { return notes::TrashNote(path); },
+      .move_to_trash = std::bind_front(notes::TrashNote, platform::SystemTrashFolder()),
       .store_file = [](const std::filesystem::path& folder, const std::filesystem::path& source,
                        std::string_view desired,
                        std::error_code* error) { return notes::StoreAttachment(folder, source, desired, error); },

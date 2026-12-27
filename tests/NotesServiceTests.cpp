@@ -262,7 +262,7 @@ struct ServiceFixture {
       record.NoteIo();
       return rename(from, to, error);
     };
-    io.move_to_trash = [this](const std::filesystem::path& path) {
+    io.move_to_trash = [this, move_to_desktop_trash = io.move_to_trash](const std::filesystem::path& path) {
       record.NoteIo();
       {
         const std::lock_guard<std::mutex> lock(record.mutex);
@@ -273,7 +273,7 @@ struct ServiceFixture {
         return platform::TrashOperationResult{.ok = false, .error_message = "the trash is full"};
       }
       if (trash_is_the_desktops) {
-        return platform::MovePathToTrash(path);
+        return move_to_desktop_trash(path);
       }
       std::error_code error;
       std::filesystem::remove_all(path, error);
