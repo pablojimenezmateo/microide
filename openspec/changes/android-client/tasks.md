@@ -94,7 +94,7 @@ needs `notes-folders-and-sync` phase 2 landed, phase 6 needs its phase 3.
 - [x] 5.6 Recently deleted: list, restore, 30-day removal
 - [x] 5.7 Share target; camera and gallery attachments
 - [x] 5.8 Periodic background sync; the 5 MB Wi-Fi rule. `JobScheduler`, not WorkManager (no library, no service of ours); scheduled only with the setting on, a hub and the background key; `transfer_waits` in the sync engine and `mi_notes_sync_under` in the bridge; the setting is Sync while closed on the Notes sync page
-- [ ] 5.9 QA flows with a PC client and the phone on one hub: both edit, merge, conflict copy, delete both ways, offline edits
+- [x] 5.9 QA flows with a PC client and the phone on one hub: both edit, merge, conflict copy, delete both ways, offline edits. `tools/android/two_machines.py` in the `android-qa` lane, the PC being this tree's desktop app (`tools/android/pc_client.py`); also a sync with the app closed, through the periodic job
 
 ## 6. Reminders (after desktop reminders travel)
 
