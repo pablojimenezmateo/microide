@@ -5176,48 +5176,75 @@ void TestACaretMovedOntoAnAccentedLetterLandsAfterItsAccent() {
          "and a measured line answers the same");
 }
 
-void TestTextLayoutVisualColumnFromLayoutClippedMatchesWalk() {
+void TestTextLayoutRowColumnFromLayoutMatchesWalk() {
   using microide::editor::TextLayout;
   const std::string line = "ab\tcd\tef";
   const std::size_t tab_size = 4;
+  const std::size_t walked_end = TextLayout::VisualColumnForTextColumn(line, line.size(), tab_size);
 
   {
-    const auto layout = TextLayout::BuildVisibleLine(line, 0,
-                                                      80, tab_size);
+    const auto layout = TextLayout::BuildVisibleLine(line, 0, 80, tab_size);
     for (std::size_t c = 0; c <= line.size(); ++c) {
       const std::size_t walked = TextLayout::VisualColumnForTextColumn(line, c, tab_size);
-      const std::size_t clipped = TextLayout::VisualColumnFromLayoutClipped(
-          layout, 0, 80, c);
-      Expect(clipped == walked,
-             "VisualColumnFromLayoutClipped must match VisualColumnForTextColumn inside the row");
+      const TextLayout::RowColumn placed = TextLayout::RowColumnFromLayout(layout, 0, 80, c);
+      Expect(placed.on_row() && placed.visual == walked,
+             "RowColumnFromLayout must match VisualColumnForTextColumn inside the row; column " +
+                 std::to_string(c) + " at " + std::to_string(placed.visual));
     }
   }
 
   {
-    const std::size_t horizontal_scroll = 4;
-    const std::size_t visible_columns = 8;
-    const auto layout = TextLayout::BuildVisibleLine(line, horizontal_scroll, visible_columns,
-                                                      tab_size);
-    const std::size_t row_start = horizontal_scroll;
-    const std::size_t row_end = horizontal_scroll + visible_columns;
+    const std::size_t row_start = 4;
+    const std::size_t row_end = 12;
+    const auto layout = TextLayout::BuildVisibleLine(line, row_start, row_end - row_start, tab_size);
 
-    const std::size_t before = TextLayout::VisualColumnFromLayoutClipped(layout, row_start,
-                                                                          row_end, 0);
-    Expect(before <= row_start,
-           "source columns before the row window must return <= row_start (clip sentinel)");
-    Expect(std::max<std::size_t>(before, row_start) == row_start,
-           "clipping via std::max with row_start must produce row_start");
+    const TextLayout::RowColumn before = TextLayout::RowColumnFromLayout(layout, row_start, row_end, 0);
+    Expect(before.side == TextLayout::RowSide::kLeft && before.visual == row_start,
+           "a source column before the row's first cell is left of the row, at its start");
 
-    const std::size_t at_end = TextLayout::VisualColumnFromLayoutClipped(
-        layout, row_start, row_end, line.size());
-    const std::size_t past_end = TextLayout::VisualColumnFromLayoutClipped(
-        layout, row_start, row_end, line.size() + 5);
-    Expect(at_end == past_end,
-           "source columns at/past line end must return the same end-of-line visual column");
-    const std::size_t walked_end =
-        TextLayout::VisualColumnForTextColumn(line, line.size(), tab_size);
-    Expect(at_end == walked_end || at_end >= row_end,
-           "end-of-line helper result must agree with the legacy walk or clip beyond row_end");
+    const TextLayout::RowColumn at_end =
+        TextLayout::RowColumnFromLayout(layout, row_start, row_end, line.size());
+    const TextLayout::RowColumn past_end =
+        TextLayout::RowColumnFromLayout(layout, row_start, row_end, line.size() + 5);
+    Expect(at_end.on_row() && at_end.visual == walked_end,
+           "the end of a line that ends on the row is on the row, at the line's width; at " +
+               std::to_string(at_end.visual));
+    Expect(past_end == at_end, "a source column past the end of the line is the end of the line");
+  }
+
+  {
+    const std::size_t row_end = 5;
+    const auto layout = TextLayout::BuildVisibleLine(line, 0, row_end, tab_size);
+
+    const TextLayout::RowColumn next_stop = TextLayout::RowColumnFromLayout(layout, 0, row_end, 4);
+    Expect(next_stop.on_row() && next_stop.visual == row_end,
+           "the caret stop after the row's last cell is on the row, at its end; at " +
+               std::to_string(next_stop.visual));
+    for (std::size_t c = 5; c <= line.size() + 1; ++c) {
+      const TextLayout::RowColumn beyond = TextLayout::RowColumnFromLayout(layout, 0, row_end, c);
+      Expect(beyond.side == TextLayout::RowSide::kRight && beyond.visual == row_end,
+             "a source column the row does not reach is right of the row, never on it; column " +
+                 std::to_string(c));
+    }
+  }
+
+  {
+    const std::size_t row_start = walked_end;
+    const std::size_t row_end = walked_end + 8;
+    const auto layout = TextLayout::BuildVisibleLine(line, row_start, row_end - row_start, tab_size);
+    Expect(layout.source_columns.empty(), "fixture: a row that starts at the end of the line shows no cell");
+    const TextLayout::RowColumn line_end =
+        TextLayout::RowColumnFromLayout(layout, row_start, row_end, line.size());
+    Expect(line_end.on_row() && line_end.visual == row_start,
+           "the end of the line is on a row that starts there, though the row shows no cell");
+    Expect(TextLayout::RowColumnFromLayout(layout, row_start, row_end, 1).side == TextLayout::RowSide::kLeft,
+           "a column of the text scrolled out is left of that row");
+  }
+
+  {
+    const auto layout = TextLayout::BuildVisibleLine("", 0, 8, tab_size);
+    const TextLayout::RowColumn only_stop = TextLayout::RowColumnFromLayout(layout, 0, 8, 0);
+    Expect(only_stop.on_row() && only_stop.visual == 0, "the one caret stop of an empty line is on its row");
   }
 }
 
@@ -7274,8 +7301,8 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverEveryEditKind",
           TestTextViewportOccurrenceSeedSpanNoWordInWhitespace);
   AddTest(tests, "TextViewport/ACaretMovedOntoAnAccentedLetterLandsAfterItsAccent",
           TestACaretMovedOntoAnAccentedLetterLandsAfterItsAccent);
-  AddTest(tests, "TextLayout/VisualColumnFromLayoutClippedMatchesWalk",
-          TestTextLayoutVisualColumnFromLayoutClippedMatchesWalk);
+  AddTest(tests, "TextLayout/RowColumnFromLayoutMatchesWalk",
+          TestTextLayoutRowColumnFromLayoutMatchesWalk);
   AddTest(tests, "TextLayout/LineVisualColumnMapMatchesWalk",
           TestTextLayoutLineVisualColumnMapMatchesWalk);
   AddTest(tests, "TextViewport/SecondaryCaretPositionsCacheStability",

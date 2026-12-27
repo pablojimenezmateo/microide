@@ -99,7 +99,10 @@ TextViewport::LineCaret TextViewport::CaretForLine(std::size_t line_index) const
   if (line_index != cursor_line_ || line_index >= document_->lines.size()) {
     return {};
   }
-  const std::size_t caret_visual = VisualColumnAt(line_index, cursor_column_);
+  return CaretAtVisualColumn(VisualColumnAt(line_index, cursor_column_));
+}
+
+TextViewport::LineCaret TextViewport::CaretAtVisualColumn(std::size_t caret_visual) const {
   if (caret_visual >= horizontal_scroll_ &&
       caret_visual <= horizontal_scroll_ + visible_columns_) {
     return LineCaret{true, caret_visual - horizontal_scroll_};
@@ -203,14 +206,32 @@ TextViewport::LineCaret TextViewport::CaretForWrappedRow(std::size_t visual_row_
   if (!soft_wrap_) {
     return CaretForLine(visual_row_index);
   }
-  if (visual_row_index != cursor_visual_row || visual_row_index >= WrappedRowCount()) {
+  if (visual_row_index != cursor_visual_row) {
+    return {};
+  }
+  return CaretOnOwnWrappedRow(visual_row_index, cursor_line_, cursor_visual_column());
+}
+
+TextViewport::LineCaret TextViewport::CaretOnWrappedRow(std::size_t visual_row_index,
+                                                        const TextPosition& caret,
+                                                        WrapRowAffinity affinity,
+                                                        std::size_t caret_visual) const {
+  if (visual_row_index != CaretVisualRow(caret, affinity, caret_visual)) {
+    return {};
+  }
+  return CaretOnOwnWrappedRow(visual_row_index, caret.line, caret_visual);
+}
+
+TextViewport::LineCaret TextViewport::CaretOnOwnWrappedRow(std::size_t visual_row_index,
+                                                           std::size_t caret_line,
+                                                           std::size_t caret_visual) const {
+  if (visual_row_index >= WrappedRowCount()) {
     return {};
   }
   const WrappedRowLayout row = WrappedRowAt(visual_row_index);
-  if (row.line_index != cursor_line_) {
+  if (row.line_index != caret_line) {
     return {};
   }
-  const std::size_t caret_visual = cursor_visual_column();
   return LineCaret{true,
                    caret_visual >= row.visual_start ? caret_visual - row.visual_start : 0};
 }

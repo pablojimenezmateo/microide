@@ -385,6 +385,7 @@ class TextViewport {
     std::size_t column = 0;
   };
   LineCaret CaretForLine(std::size_t line_index) const;
+  LineCaret CaretAtVisualColumn(std::size_t caret_visual) const;
 
   const LayoutLine& VisibleLineLayoutRef(std::size_t line_index) const;
   bool VisibleLineLruIsConsistentForTesting() const {
@@ -397,6 +398,8 @@ class TextViewport {
   const LayoutLine& VisibleWrappedRowLayoutRef(std::size_t visual_row_index) const;
   LineCaret CaretForWrappedRow(std::size_t visual_row_index,
                                std::size_t cursor_visual_row) const;
+  LineCaret CaretOnWrappedRow(std::size_t visual_row_index, const TextPosition& caret,
+                              WrapRowAffinity affinity, std::size_t caret_visual) const;
 
   LayoutLine VisibleWrappedRowLayout(std::size_t visual_row_index) const;
   LayoutLine VisibleWrappedRowLayout(std::size_t visual_row_index,
@@ -836,6 +839,8 @@ class TextViewport {
   std::size_t CaretVisualRow(const TextPosition& caret,
                              WrapRowAffinity affinity,
                              std::optional<std::size_t> caret_visual) const;
+  LineCaret CaretOnOwnWrappedRow(std::size_t visual_row_index, std::size_t caret_line,
+                                 std::size_t caret_visual) const;
   std::size_t ResolveSoftWrapCursorColumnForTargetRow(std::size_t preferred_column,
                                                       std::size_t target_row) const;
   WrapRowAffinity AffinityForRowLanding(std::size_t row_index, std::size_t visual_column) const;
