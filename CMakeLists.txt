@@ -1772,6 +1772,7 @@ add_executable(microide_kernel_tests
   src/server/ListeningPorts.cpp
   src/server/ProcessActivity.cpp
   src/server/ProcessTable.cpp
+  src/server/TerminalTable.cpp
   src/server/WorkspaceTree.cpp
   src/server/WorkspaceWatch.cpp
   tests/RemoteFrameTransportTests.cpp
