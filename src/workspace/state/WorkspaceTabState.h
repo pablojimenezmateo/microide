@@ -289,8 +289,6 @@ struct MergeTabState {
   std::optional<std::string> persisted_output_baseline;
   std::vector<MergeTrackedConflict> conflicts;
   mutable std::vector<MergeTrackedConflict> visual_conflicts;
-  mutable std::uint64_t visual_conflicts_key = 0;
-  mutable bool visual_conflicts_valid = false;
   mutable const void* marker_scan_document = nullptr;
   mutable std::uint64_t marker_scan_revision = 0;
   mutable bool marker_scan_valid = false;

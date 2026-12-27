@@ -166,7 +166,6 @@ void PersistenceCoordinator::RestoreTypedMergeResult(const PersistedEditorTabSta
   } else if (operations_.merge_conflicts_for_result) {
     merge.conflicts = operations_.merge_conflicts_for_result(merge.model, merge.result_viewport.lines().Snapshot());
   }
-  merge.visual_conflicts_valid = false;
   ++merge.model_revision;
   merge.max_visual_columns = std::max(merge.max_visual_columns, merge.result_viewport.max_visual_columns());
 }
