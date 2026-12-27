@@ -343,10 +343,6 @@ util::InlineVector<SDL_FRect, 8> WorkspaceShell::FloatingChromeRects(FloatingSur
         popup_rect.has_value()) {
       rects.push_back(*popup_rect);
     }
-    if (const auto submenu_rect = ActiveSubmenuRect(layout->menu_bar);
-        submenu_rect.has_value()) {
-      rects.push_back(*submenu_rect);
-    }
   }
   if (const auto chevron = MenuOverflowChevronRect(layout->menu_bar);
       context_.menu_state.overflow_popup_open && chevron.has_value()) {

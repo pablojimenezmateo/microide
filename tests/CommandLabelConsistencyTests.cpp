@@ -148,7 +148,7 @@ void TestLabelsAreCleanlySpaced() {
 void TestEveryMenuItemResolvesToALabel() {
   std::string blanks;
   ForEachMenuItem([&](std::string_view menu, const MenuItemSpec& item) {
-    if (item.submenu != MenuId::None || !ResolvedLabel(item).empty()) {
+    if (!ResolvedLabel(item).empty()) {
       return;
     }
     if (item.action == ActionId::DebugBreakpointToggleEnabled ||

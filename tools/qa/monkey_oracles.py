@@ -2762,12 +2762,11 @@ class SelfAccount:
     def surface_findings(surface: dict[str, Any], shown: dict[str, set[str]]) -> list[str]:
         """
         >>> inventory = {"commands": ["save"], "focusTargets": ["editor"], "tabKinds": ["editor"],
-        ...              "menus": {"File": [{"label": "Save", "command": "save"}, {"label": "More", "submenu": "Go"}]},
+        ...              "menus": {"File": [{"label": "Save", "command": "save"}]},
         ...              "contextMenus": {"file": [{"label": "Open"}, {"label": "Cut", "command": "cut"}]}}
         >>> for line in SelfAccount.surface_findings(inventory, {"focusTargets": {"editor"}, "tabKinds": {"notes"}}):
         ...     print(line)
         the app shows a notes the surface inventory's tabKinds does not list
-        the surface inventory's menu File opens a submenu Go it does not list
         the surface inventory's context menu file runs cut, which is not one of its commands
         """
         found = []
@@ -2775,16 +2774,12 @@ class SelfAccount:
             for name in sorted(names - set(surface.get(inventory) or [])):
                 found.append(f"the app shows a {name} the surface inventory's {inventory} does not list")
         commands = set(surface.get("commands") or [])
-        menus = surface.get("menus") or {}
-        for kind, table in (("menu", menus), ("context menu", surface.get("contextMenus") or {})):
+        for kind, table in (("menu", surface.get("menus") or {}), ("context menu", surface.get("contextMenus") or {})):
             for title, rows in sorted(table.items()):
                 for row in rows:
                     if "command" in row and row["command"] not in commands:
                         found.append(f"the surface inventory's {kind} {title} runs {row['command']}, "
                                      "which is not one of its commands")
-                    if "submenu" in row and row["submenu"] not in menus:
-                        found.append(f"the surface inventory's {kind} {title} opens a submenu "
-                                     f"{row['submenu']} it does not list")
         return found
 
     @classmethod

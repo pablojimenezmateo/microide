@@ -150,7 +150,7 @@ void TestMenuRegistryDebugMenuLeadsWithEnableToggle() {
 
 void TestMenuRegistryEveryItemIsWired() {
   const auto check_item = [](const MenuItemSpec& item) {
-    if (item.separator || item.submenu != MenuId::None) {
+    if (item.separator) {
       return;
     }
     if (!item.command_name.empty()) {

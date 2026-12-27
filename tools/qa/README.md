@@ -584,8 +584,8 @@ none is a data finding.
 `surface` query is the inventory coverage is measured against, and the `memory`
 query what the leak oracle subtracts before it calls the rest a leak; neither
 was asked by an ordinary run. The focus, sidebar view, panel content, overlay
-mode and tab kinds the app shows must be in the inventory, and every command or
-submenu one of its menu rows names; the memory account's totals must be the sum
+mode and tab kinds the app shows must be in the inventory, and every command
+one of its menu rows names; the memory account's totals must be the sum
 of its rows, a buffer's text and history counted once however many views show
 it.
 

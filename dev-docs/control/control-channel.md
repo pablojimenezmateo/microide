@@ -287,7 +287,7 @@ binding runs, as the `ui` action receipt names it), `chord` spelled as the menus
 
 **What is on screen (`ui`).** The locator surface for automation (`tools/qa`):
 `{window:{width,height,scale,focused}, focus, textInput, composing, modal, sidebar:{visible,view,temporary,floating}, agents,
-overlay:{visible,mode}, menu:{open,menu,activeItem,submenu,contextMenu,overflow,rowsRun,lastRun},
+overlay:{visible,mode}, menu:{open,menu,activeItem,contextMenu,overflow,rowsRun,lastRun},
 panel:{visible,content,maximized}, surfaces:{menuBar,projectTabStrip,tabStrip,
 breadcrumb,editorSurface,sidebarRail,sidebar,rightPane,bottomPanel,statusBar}, elements:[...]}`.
 `modal` names the surface that owns the keyboard and pointer (`prompt`,
@@ -309,7 +309,7 @@ selected?}` in layout units -- the coordinates the app's mouse paths test, which
 | name | element |
 |------|---------|
 | `menu:<label>` | a menu-bar item (`menu:Edit`) |
-| `menu-item:<menu>/<label>` | a row of the open menu, submenu (`menu-item:Edit/Undo`), tree context menu (`menu-item:context/...`) or overflow popup (`menu-item:more/...`); separators are not elements |
+| `menu-item:<menu>/<label>` | a row of the open menu (`menu-item:Edit/Undo`), tree context menu (`menu-item:context/...`) or overflow popup (`menu-item:more/...`); separators are not elements |
 | `project-tab:<title>` | a project tab |
 | `tab:<group>/<title>` | an editor tab of split group `<group>` (0-based); `dirty` (true, absent otherwise) while its document is unsaved -- the title never carries a mark |
 | `sidebar-view:<view id>` | a place or plugin view on the sidebar rail (`tree`, `search`, `git`, `outline`, `problems`, `tests`, `notes`, then plugin views), its label (`Files`, `Changes`, a plugin view's title) as `label`; a view that does not fit is in `button:sidebar/more`. `sidebar-view:notes` has `detail` `badge <n>` while `n` note reminders rang unseen |
@@ -469,7 +469,7 @@ starts it at the wall clock again.
 **Everything reachable (`surface`).** The inventory the QA monkey's coverage is
 measured against (`dev-docs/project/safety-plan.md` W1.7), read from the app's own
 registries so it cannot drift: `{commands, keybindings: [{id, chord, context}],
-settings, menus: {<menu>: [{label, command?, submenu?}]}, contextMenus: {<target>:
+settings, menus: {<menu>: [{label, command?}]}, contextMenus: {<target>:
 [...]}, sidebarViews, overlayModes, panelContents, tabKinds, focusTargets,
 queries}`. `tools/soak/surface.py` diffs it per commit and reports what no monkey
 run or checking flow has reached.

@@ -6,7 +6,7 @@ The `ui` control-channel query reports every on-screen element by name with its 
 ## Requirements
 ### Requirement: The ui query names what is on screen
 
-The control channel SHALL answer the query `ui` with a JSON object describing the current window: its size, the focus target, the sidebar (visible, view id), the overlay (visible, mode), the menu state (open menu, active item, submenu, context menu), the panel (visible, content, maximized), the layout's surface rects (menu bar, tab strip, breadcrumb, editor surface, sidebar, right pane, bottom panel, status bar), and an `elements` array. Each element SHALL carry a stable `name`, a `kind`, a `rect` as `[x, y, w, h]` in window coordinates (the coordinates mouse events use), and, where it applies, `label`, `enabled`, `active` and `selected`.
+The control channel SHALL answer the query `ui` with a JSON object describing the current window: its size, the focus target, the sidebar (visible, view id), the overlay (visible, mode), the menu state (open menu, active item, context menu), the panel (visible, content, maximized), the layout's surface rects (menu bar, tab strip, breadcrumb, editor surface, sidebar, right pane, bottom panel, status bar), and an `elements` array. Each element SHALL carry a stable `name`, a `kind`, a `rect` as `[x, y, w, h]` in window coordinates (the coordinates mouse events use), and, where it applies, `label`, `enabled`, `active` and `selected`.
 
 #### Scenario: Menu bar items are locatable
 - **WHEN** a client queries `ui` with no menu open

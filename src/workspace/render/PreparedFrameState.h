@@ -207,7 +207,7 @@ struct MenuPopupPaint {
     return std::string_view(text).substr(row.accelerator_at, row.accelerator_size);
   }
 };
-enum class MenuPopupSlot : std::uint8_t { Popup, Submenu, Overflow, Context, Count };
+enum class MenuPopupSlot : std::uint8_t { Popup, Overflow, Context, Count };
 
 struct SidebarRailItemPaint {
   SDL_FRect rect{};
@@ -552,7 +552,6 @@ struct PreparedFrameState {
   CardPaint text_input_marks;
   CardPaint text_input_caret;
   std::optional<SDL_FRect> menu_popup_rect;
-  std::optional<SDL_FRect> menu_submenu_rect;
   std::optional<SDL_FRect> context_menu_rect;
   const void* focused_editor = nullptr;
   bool focus_autosave_armed = false;

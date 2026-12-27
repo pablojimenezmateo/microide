@@ -124,15 +124,6 @@ def _click_rows(app: q.App, where: str, reopen: Callable[[], None], owner_prefix
         app.settle(0.12)
         app.check(f"{where}: click {name}")
         menu = app.ui()["menu"]
-        if menu["open"] and menu.get("submenu"):
-            # A submenu row opens its submenu; its own rows get the same sweep.
-            submenu = menu["submenu"]
-            app.key("Escape")
-            app.settle(0.1)
-            _click_rows(app, f"{where} > {label}",
-                        lambda: (reopen(), app.hover_named(name), app.settle(0.15)),
-                        f"menu-item:{submenu}/")
-            continue
         locator = name.split(":", 1)[1]
         app.expect(menu["rowsRun"] == before + 1 and menu["lastRun"] == locator,
                    f"{where}: clicking {name} runs it (ran {menu['lastRun']!r}, "

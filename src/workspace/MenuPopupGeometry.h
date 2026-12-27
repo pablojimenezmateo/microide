@@ -75,7 +75,5 @@ struct PopupRowGeometry {
 };
 std::optional<PopupRowGeometry> HitTestPopupRow(std::span<const MenuItemSpec> items, const SDL_FRect& popup_rect,
                                                 float x, float y);
-std::optional<SDL_FRect> PopupRowRectByIndex(std::span<const MenuItemSpec> items, const SDL_FRect& popup_rect,
-                                             std::size_t index);
 
 }

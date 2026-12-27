@@ -51,7 +51,6 @@ struct MenuItemSpec {
   std::size_t arg_count = 0;
   bool separator = false;
   bool checkable = false;
-  MenuId submenu = MenuId::None;
   std::string_view command_name;
 };
 

@@ -1821,15 +1821,10 @@ void WorkspaceShell::PrepareWorkbenchChromeUnits(FramePrepPass& pass) {
               0, ChromePainter::Always);
   {
     std::optional<SDL_FRect> popup_rect;
-    std::optional<SDL_FRect> submenu_rect;
     if (context_.menu_state.menu_bar_open) {
       popup_rect = ComputePopupMenuRect(layout.menu_bar, context_.menu_state.active_menu_id);
-      if (context_.menu_state.active_submenu_id != MenuId::None) {
-        submenu_rect = ActiveSubmenuRect(layout.menu_bar);
-      }
     }
     frame_state_.menu_popup_rect = popup_rect;
-    frame_state_.menu_submenu_rect = submenu_rect;
   }
   frame_state_.context_menu_rect = ComputeTreeContextMenuRect();
   assert((!prepare_cached_bottom_panel_vm_.has_value() ||
@@ -2121,11 +2116,6 @@ void WorkspaceShell::PrepareMenuPopupSurfaces(FramePrepPass& pass) {
     if (frame_state_.menu_popup_rect.has_value() && FindMenuSpec(context_.menu_state.active_menu_id) != nullptr) {
       lay_out(popup_at(MenuPopupSlot::Popup), MenuItems(context_.menu_state.active_menu_id),
               context_.menu_state.active_menu_item_index, *frame_state_.menu_popup_rect);
-    }
-    if (context_.menu_state.active_submenu_id != MenuId::None && frame_state_.menu_submenu_rect.has_value() &&
-        FindMenuSpec(context_.menu_state.active_submenu_id) != nullptr) {
-      lay_out(popup_at(MenuPopupSlot::Submenu), MenuItems(context_.menu_state.active_submenu_id),
-              context_.menu_state.active_submenu_item_index, *frame_state_.menu_submenu_rect);
     }
   }
   if (const auto chevron = MenuOverflowChevronRect(layout.menu_bar);

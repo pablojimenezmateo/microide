@@ -51,11 +51,6 @@ util::JsonValue MenuItems(std::span<const MenuItemSpec> items) {
     if (!command.empty()) {
       row["command"] = util::JsonValue(std::string(command));
     }
-    if (item.submenu != MenuId::None) {
-      if (const MenuSpec* sub = FindWorkspaceMenuSpec(item.submenu); sub != nullptr) {
-        row["submenu"] = util::JsonValue(std::string(sub->label));
-      }
-    }
     out.push_back(util::JsonValue(std::move(row)));
   }
   return util::JsonValue(std::move(out));

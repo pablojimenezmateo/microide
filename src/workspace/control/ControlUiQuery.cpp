@@ -257,7 +257,6 @@ util::JsonValue ControlUiQuery::Build(const WorkspaceContext& context, const Ope
   menu["open"] = util::JsonValue(menus.menu_bar_open);
   menu["menu"] = OptionalStringJson(menus.menu_bar_open ? menu_label(menus.active_menu_id) : "");
   menu["activeItem"] = util::JsonValue(static_cast<std::int64_t>(menus.active_menu_item_index));
-  menu["submenu"] = OptionalStringJson(menus.menu_bar_open ? menu_label(menus.active_submenu_id) : "");
   menu["contextMenu"] = util::JsonValue(menus.tree_context_menu.open);
   menu["overflow"] = util::JsonValue(menus.overflow_popup_open);
   menu["rowsRun"] = util::JsonValue(static_cast<std::int64_t>(menus.rows_run));

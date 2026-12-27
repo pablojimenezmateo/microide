@@ -282,7 +282,6 @@
   void RebuildPhase3Registries(bool reconcile_language_servers = true);
   void RebuildPresentationRegistries();
   std::vector<VisibleStatusItem> ComputeVisibleStatusItems(const SDL_FRect& breadcrumb) const;
-  std::optional<SDL_FRect> ActiveSubmenuRect(const SDL_FRect& menu_bar) const;
   const project::TreeEntry* SelectedTreeEntry() const;
   std::filesystem::path SelectedTreePath() const;
   TreeContextTargetKind SelectedTreeTargetKind() const;

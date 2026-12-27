@@ -36,13 +36,11 @@ class ChromeMouseCoordinator {
         compute_visible_window_control_buttons;
     std::function<void(WorkspaceShell::WindowAction)> set_pending_window_action;
     std::function<void()> request_quit;
-    std::function<std::optional<SDL_FRect>(const SDL_FRect&)> active_submenu_rect;
     std::function<std::optional<PopupRowGeometry>(
         std::span<const MenuItemSpec>, const SDL_FRect&, float, float)>
         hit_test_popup_row;
     std::function<bool(const MenuItemSpec&)> is_menu_item_enabled;
     std::function<std::optional<SDL_FRect>(const SDL_FRect&, MenuId)> compute_popup_menu_rect;
-    std::function<const MenuSpec*(MenuId)> find_menu_spec;
     std::function<std::span<const MenuItemSpec>(MenuId)> menu_items;
     std::function<void(int)> move_buffer_search_selection;
     std::function<void()> replace_current_buffer_search_match;
@@ -87,7 +85,6 @@ class ChromeMouseCoordinator {
   struct PopupRowHover {
     int index = -1;
     bool enabled = false;
-    SDL_FRect rect{};
   };
   PopupRowHover HoveredPopupRow(std::span<const MenuItemSpec> items, const SDL_FRect& popup_rect,
                                 float x, float y) const;

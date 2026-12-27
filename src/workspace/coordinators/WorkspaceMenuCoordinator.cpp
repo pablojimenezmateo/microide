@@ -93,7 +93,6 @@ void MenuCoordinator::OpenMenu(MenuId id, std::optional<SDL_FRect> anchor_rect) 
   menu_state_.active_menu_item_index = OpeningMenuItemIndex(id);
   menu_state_.hovered_popup_row_index = -1;
   menu_state_.active_menu_anchor_rect = anchor_rect;
-  CloseSubmenu();
   OweMenuFrame();
 }
 
@@ -121,24 +120,6 @@ void MenuCoordinator::CloseMenuOverflowPopup() {
   workspace::CloseMenuOverflowPopup(menu_state_);
 }
 
-void MenuCoordinator::OpenSubmenu(MenuId id, const SDL_FRect& anchor_rect) {
-  OweMenuFrame();
-  menu_state_.active_submenu_id = id;
-  menu_state_.active_submenu_item_index = OpeningMenuItemIndex(id);
-  menu_state_.hovered_submenu_row_index = -1;
-  menu_state_.active_submenu_anchor_rect = anchor_rect;
-  OweMenuFrame();
-}
-
-void MenuCoordinator::CloseSubmenu() {
-  OweMenuFrame();
-  menu_state_.active_submenu_id = MenuId::None;
-  menu_state_.active_submenu_item_index = -1;
-  menu_state_.hovered_submenu_row_index = -1;
-  menu_state_.active_submenu_anchor_rect.reset();
-  OweMenuFrame();
-}
-
 void MenuCoordinator::CloseMenuBar() {
   OweMenuFrame();
   menu_state_.menu_bar_open = false;
@@ -146,7 +127,6 @@ void MenuCoordinator::CloseMenuBar() {
   menu_state_.active_menu_item_index = -1;
   menu_state_.hovered_popup_row_index = -1;
   menu_state_.active_menu_anchor_rect.reset();
-  CloseSubmenu();
   OweMenuFrame();
 }
 
@@ -160,16 +140,6 @@ bool MenuCoordinator::ExecuteMenuItem(MenuId menu_id, std::size_t item_index) {
   if (!operations_.is_menu_item_enabled(item)) {
     return true;
   }
-  if (item.submenu != MenuId::None) {
-    if (const auto item_rect = operations_.menu_popup_item_rect(menu_id, item_index);
-        item_rect.has_value()) {
-      OpenSubmenu(item.submenu, *item_rect);
-      return true;
-    }
-    CloseSubmenu();
-    return true;
-  }
-
   menu_state_.last_run_menu_id = menu_id;
   menu_state_.last_run_item_index = item_index;
   ++menu_state_.rows_run;
@@ -309,18 +279,6 @@ MenuCoordinator& WorkspaceShell::MakeMenuCoordinator() {
               [this]() -> std::optional<SDL_FRect> {
                 const auto layout = CurrentWorkspaceLayout();
                 return layout.has_value() ? MenuOverflowChevronRect(layout->menu_bar) : std::nullopt;
-              },
-          .menu_popup_item_rect =
-              [this](MenuId id, std::size_t item_index) -> std::optional<SDL_FRect> {
-                const auto layout = CurrentWorkspaceLayout();
-                if (!layout.has_value()) {
-                  return std::nullopt;
-                }
-                const auto popup_rect = ComputePopupMenuRect(layout->menu_bar, id);
-                if (!popup_rect.has_value()) {
-                  return std::nullopt;
-                }
-                return PopupRowRectByIndex(MenuItems(id), *popup_rect, item_index);
               },
           .execute_custom_menu_item =
               [this](MenuId id, std::size_t item_index) {

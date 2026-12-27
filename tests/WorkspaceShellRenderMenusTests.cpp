@@ -75,27 +75,6 @@ void TestMenuBarPopupsPaint() {
   }
 }
 
-void TestSubmenuPopupPaints() {
-  TemporaryDirectory temp_dir;
-  const std::filesystem::path root = temp_dir.path() / "project";
-  const std::filesystem::path source = MakeProject(root);
-  constexpr int kWidth = 1400;
-  SoftwareCanvas canvas(kWidth, kWindowHeight);
-
-  WorkspaceShell shell;
-  OpenShell(shell, root, source, kWidth);
-
-  WorkspaceShellTestAccess::OpenMenuBarMenuForTest(shell, MenuId::View);
-  WorkspaceShellTestAccess::OpenSubmenuForTest(shell, MenuId::SidebarMode,
-                                               SDL_FRect{200.0f, 30.0f, 180.0f, 22.0f});
-  PaintPopupBody(shell, canvas, "a submenu should paint over its open parent menu");
-
-  WorkspaceShellTestAccess::OpenSubmenuForTest(
-      shell, MenuId::SidebarMode,
-      SDL_FRect{static_cast<float>(kWidth) - 20.0f, 30.0f, 180.0f, 22.0f});
-  WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
-}
-
 void TestOverflowPopupPaints() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -199,7 +178,6 @@ void TestMenuPopupsPaintAtDegenerateWindowSizes() {
 
 void RegisterWorkspaceShellRenderMenusTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShellRenderMenus/MenuBarPopupsPaint", TestMenuBarPopupsPaint);
-  AddTest(tests, "WorkspaceShellRenderMenus/SubmenuPopupPaints", TestSubmenuPopupPaints);
   AddTest(tests, "WorkspaceShellRenderMenus/OverflowPopupPaints", TestOverflowPopupPaints);
   AddTest(tests, "WorkspaceShellRenderMenus/TreeContextMenuPopupPaints",
           TestTreeContextMenuPopupPaints);

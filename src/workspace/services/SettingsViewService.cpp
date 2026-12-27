@@ -472,7 +472,6 @@ void SettingsViewService::OpenChoiceMenu(const SettingsOverlayRow& row) {
         .arg_count = 2,
         .separator = false,
         .checkable = true,
-        .submenu = MenuId::None,
         .command_name = {},
     });
   }
