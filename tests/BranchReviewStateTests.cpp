@@ -43,9 +43,9 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
   tests.push_back({"BranchReviewState/FileMarkedReviewedAgreesWithFileStatus",
                    [] {
                      const BranchReviewTargetIdentity target =
-                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 1);
+                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD");
                      const BranchReviewTargetIdentity other =
-                         MakeBranchReviewTargetIdentity("/repo", "base", "other-head", 1);
+                         MakeBranchReviewTargetIdentity("/repo", "base", "other-head");
                      BranchReviewStateService service;
                      const auto agree = [&](const BranchReviewTargetIdentity& t, const std::string& path,
                                             const bool expected, const char* what) {
@@ -67,7 +67,7 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
   tests.push_back({"BranchReviewState/UnreviewMissingTargetIsNoOp",
                    [] {
                      const BranchReviewTargetIdentity target =
-                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 1);
+                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD");
                      BranchReviewStateService service;
                      const std::uint64_t before = service.revision();
                      service.MarkFileUnreviewed(target, std::filesystem::path("nope.cpp"));
@@ -86,7 +86,7 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
   tests.push_back({"BranchReviewState/EveryHunkReviewedMarksTheFile",
                    [] {
                      const BranchReviewTargetIdentity target =
-                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 1);
+                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD");
                      const auto model = BuildCompareModel("a\nb\nc\nd\ne\nf\ng\nh\ni\nj\n",
                                                           "A\nb\nc\nd\ne\nf\ng\nh\ni\nJ\n");
                      Expect(model.hunks.size() == 2, "the fixture diff has two hunks");
@@ -112,7 +112,7 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                    [] {
                      const auto model = BuildCompareModel("old line\n", "new line\n");
                      const BranchReviewTargetIdentity target =
-                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 3);
+                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD");
                      const auto identity =
                          ComputeBranchReviewHunkIdentity(model, 0, std::filesystem::path("a.cpp"));
 
@@ -149,9 +149,9 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
 
                      const std::filesystem::path path("src/a.cpp");
                      const BranchReviewTargetIdentity target =
-                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 3);
+                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD");
                      const BranchReviewTargetIdentity stale_target =
-                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 4);
+                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD");
 
                      std::string moved_right = right;
                      const std::string moved_marker = "line 5 MODIFIED";
@@ -272,7 +272,7 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
 
                      const std::filesystem::path path("long.cpp");
                      const BranchReviewTargetIdentity target =
-                         MakeBranchReviewTargetIdentity("/repo", "main", "WORKTREE", 1);
+                         MakeBranchReviewTargetIdentity("/repo", "main", "WORKTREE");
                      BranchReviewStateService service;
                      for (int hunk = 0; hunk < 3; ++hunk) {
                        service.SetHunkReviewed(target, path, reviewed, hunk, true);
@@ -334,11 +334,11 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                      const auto reviewed_model = microide::compare::BuildCompareModel("old\n", "new\n");
                      const auto changed_model = microide::compare::BuildCompareModel("old\n", "newer\n");
                      BranchReviewStateService service;
-                     service.MarkFileReviewed(MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 3),
+                     service.MarkFileReviewed(MakeBranchReviewTargetIdentity("/repo", "base", "HEAD"),
                                               std::filesystem::path("/repo/src/a.cpp"),
                                               microide::compare::DiffContentFingerprint(reviewed_model));
                      const BranchReviewTargetIdentity later =
-                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 41);
+                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD");
                      Expect(service.FileStatus({.target = later, .path = "src/a.cpp"}) ==
                                 BranchReviewMarkerStatus::Reviewed,
                             "a later snapshot (a refresh, a restart) still sees the mark, by relative path");
@@ -353,7 +353,7 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
   tests.push_back({"BranchReviewState/FileReviewSurvivesTargetReload",
                    [] {
                      const BranchReviewTargetIdentity target =
-                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 1);
+                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD");
                      BranchReviewStateService service;
                      service.MarkFileReviewed(target, std::filesystem::path("src/a.cpp"));
 
@@ -394,7 +394,6 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                            .repository_root = "/repo",
                            .base_commit = "main",
                            .head_commit = "WORKTREE",
-                           .snapshot_generation = 1,
                            .last_accessed_unix_ms = at,
                            .reviewed_files = {PersistedBranchReviewFileEntry{
                                .path = file, .reviewed_diff_fingerprint = 0, .reviewed_at_unix_ms = at}},
@@ -426,7 +425,7 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                      using microide::workspace::PersistedBranchReviewTarget;
 
                      const BranchReviewTargetIdentity target =
-                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 3);
+                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD");
                      PersistedBranchReviewHunkIdentity hunk_identity{
                          .path = std::filesystem::path("./src/./a.cpp"),
                          .old_start = 1,
@@ -439,7 +438,6 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                          .repository_root = target.repository_root,
                          .base_commit = target.base_commit,
                          .head_commit = target.head_commit,
-                         .snapshot_generation = target.snapshot_generation,
                          .last_accessed_unix_ms = 1,
                          .reviewed_files = {PersistedBranchReviewFileEntry{
                              .path = std::filesystem::path("./src/./a.cpp"),
@@ -486,7 +484,7 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
   tests.push_back({"BranchReviewState/HighBitContentHashSurvivesRoundTrip",
                    [] {
                      const BranchReviewTargetIdentity target =
-                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 7);
+                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD");
                      compare::BranchReviewHunkIdentity identity;
                      identity.path = std::filesystem::path("hi.cpp");
                      identity.old_start = 1;
@@ -522,7 +520,7 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
   tests.push_back({"BranchReviewState/HighBitFileFingerprintSurvivesRoundTrip",
                    [] {
                      const BranchReviewTargetIdentity target =
-                         MakeBranchReviewTargetIdentity("/repo", "HEAD~2~1", "HEAD~2", 7);
+                         MakeBranchReviewTargetIdentity("/repo", "HEAD~2~1", "HEAD~2");
                      constexpr std::uint64_t kFingerprint = 0xDA2B853A67404A38ULL;
                      BranchReviewStateService service;
                      service.MarkFileReviewed(target, std::filesystem::path(".gitignore"), kFingerprint);
@@ -590,9 +588,9 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
   tests.push_back({"BranchReviewState/ClearTargetPreservesOtherTargets",
                    [] {
                      const BranchReviewTargetIdentity active =
-                         MakeBranchReviewTargetIdentity("/repo", "base-a", "HEAD", 1);
+                         MakeBranchReviewTargetIdentity("/repo", "base-a", "HEAD");
                      const BranchReviewTargetIdentity other =
-                         MakeBranchReviewTargetIdentity("/repo", "base-b", "HEAD", 2);
+                         MakeBranchReviewTargetIdentity("/repo", "base-b", "HEAD");
 
                      BranchReviewStateService service;
                      service.MarkFileReviewed(active, std::filesystem::path("a.cpp"));
@@ -620,11 +618,11 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                      for (std::size_t i = 0; i < BranchReviewStateService::kMaxTargetsPerRepository + 2;
                           ++i) {
                        const BranchReviewTargetIdentity target = MakeBranchReviewTargetIdentity(
-                           repo, "base-" + std::to_string(i), "HEAD", i);
+                           repo, "base-" + std::to_string(i), "HEAD");
                        service.MarkFileReviewed(target, std::filesystem::path("file.cpp"));
                      }
                      const BranchReviewTargetIdentity preserved = MakeBranchReviewTargetIdentity(
-                         repo, "base-preserve", "HEAD", 99);
+                         repo, "base-preserve", "HEAD");
                      service.PruneForRepository(repo, &preserved);
                      Expect(service.targets().size() == BranchReviewStateService::kMaxTargetsPerRepository,
                             "prune should enforce per-repository target retention");
@@ -636,10 +634,10 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                    [] {
                      BranchReviewStateService service;
                      const std::filesystem::path repo = "/repo";
-                     const BranchReviewTargetIdentity active = MakeBranchReviewTargetIdentity(repo, "base-active", "HEAD", 1);
+                     const BranchReviewTargetIdentity active = MakeBranchReviewTargetIdentity(repo, "base-active", "HEAD");
                      service.MarkFileReviewed(active, std::filesystem::path("file.cpp"));
                      for (std::size_t i = 0; i < BranchReviewStateService::kMaxTargetsPerRepository + 2; ++i) {
-                       service.MarkFileReviewed(MakeBranchReviewTargetIdentity(repo, "base-" + std::to_string(i), "HEAD", 1),
+                       service.MarkFileReviewed(MakeBranchReviewTargetIdentity(repo, "base-" + std::to_string(i), "HEAD"),
                                                 std::filesystem::path("file.cpp"));
                      }
                      for (std::size_t i = 0; i < service.targets().size(); ++i) {
@@ -656,7 +654,7 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
 
   tests.push_back({"BranchReviewState/AMarkOnTheLaterOfTwoEqualHunksFollowsThatHunk",
                    [] {
-                     const BranchReviewTargetIdentity target = MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 1);
+                     const BranchReviewTargetIdentity target = MakeBranchReviewTargetIdentity("/repo", "base", "HEAD");
                      const std::string base = "x\nA\ny\nz\nq\nA\nw\n";
                      const std::string head = "x\nB\ny\nz\nq\nB\nw\n";
                      const auto before = BuildCompareModel(base, head);
@@ -679,7 +677,7 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
   tests.push_back({"BranchReviewState/NoteRoundTrip",
                    [] {
                      const BranchReviewTargetIdentity target =
-                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 4);
+                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD");
                      const auto model = BuildCompareModel("a\n", "b\n");
                      const auto identity =
                          ComputeBranchReviewHunkIdentity(model, 0, std::filesystem::path("note.cpp"));
@@ -702,7 +700,7 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
   tests.push_back({"BranchReviewState/NotesAsReferences",
                    [] {
                      const BranchReviewTargetIdentity target =
-                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 4);
+                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD");
                      BranchReviewStateService service;
                      Expect(service.NotesAsReferences(target).empty(), "no notes, no text");
                      const auto hunk = [](std::string_view path, int old_start, int old_count, int new_start,
@@ -730,14 +728,14 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                                     "src/b.cpp (removed lines 90-92): why is this gone?",
                             "by path then line, one line a note, repository-relative:\n" + text);
                      const BranchReviewTargetIdentity other =
-                         MakeBranchReviewTargetIdentity("/repo", "other", "HEAD", 4);
+                         MakeBranchReviewTargetIdentity("/repo", "other", "HEAD");
                      Expect(service.NotesAsReferences(other).empty(), "another review's notes are not this one's");
                    }});
 
   tests.push_back({"BranchReviewState/NotesAsReferencesNarrowToAPath",
                    [] {
                      const BranchReviewTargetIdentity target =
-                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 4);
+                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD");
                      BranchReviewStateService service;
                      service.SetNote(target, BranchReviewNoteScope::File, "src/a.cpp", std::nullopt, "in src");
                      service.SetNote(target, BranchReviewNoteScope::File, "srcx/b.cpp", std::nullopt, "beside src");
@@ -759,9 +757,9 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                      BranchReviewStateService service;
                      Expect(service.MostRecentTarget("/repo") == nullptr, "no review yet");
                      const BranchReviewTargetIdentity first =
-                         MakeBranchReviewTargetIdentity("/repo", "main", "WORKTREE", 1);
+                         MakeBranchReviewTargetIdentity("/repo", "main", "WORKTREE");
                      const BranchReviewTargetIdentity second =
-                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 1);
+                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD");
                      service.SetNote(first, BranchReviewNoteScope::File, "a.txt", std::nullopt, "one");
                      service.FindOrCreateTarget(second)->last_accessed_unix_ms = 1;
                      Expect(service.MostRecentTarget("/repo") != nullptr &&
@@ -777,7 +775,7 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                    [] {
                      BranchReviewStateService service;
                      const std::filesystem::path root = "/home/someone/projects/a-repository-with-a-long-path";
-                     const BranchReviewTargetIdentity target = MakeBranchReviewTargetIdentity(root, "main", "HEAD", 1);
+                     const BranchReviewTargetIdentity target = MakeBranchReviewTargetIdentity(root, "main", "HEAD");
                      service.SetNote(target, BranchReviewNoteScope::File, "a.txt", std::nullopt, "one");
                      const microide::compare::BranchReviewTargetState* found = nullptr;
 #if MICROIDE_PERF_HARNESS_BUILD
@@ -800,7 +798,7 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
   tests.push_back({"BranchReviewState/MarkingALargeFileKeepsOtherFilesMarks",
                    [] {
                      const BranchReviewTargetIdentity target =
-                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 1);
+                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD");
                      const auto small = BuildCompareModel("a\nb\nc\nd\ne\nf\ng\nh\ni\nj\n",
                                                           "A\nb\nc\nd\ne\nf\ng\nh\ni\nJ\n");
                      std::string left;
@@ -848,7 +846,7 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
   tests.push_back({"BranchReviewState/ASentCommentIsLeftOutUntilItIsEdited",
                    [] {
                      const BranchReviewTargetIdentity target =
-                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 1);
+                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD");
                      BranchReviewStateService service;
                      service.SetNote(target, BranchReviewNoteScope::File, "a.cpp", std::nullopt, "first");
                      service.SetNote(target, BranchReviewNoteScope::File, "b.cpp", std::nullopt, "second");
@@ -876,7 +874,7 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                      using microide::compare::BranchReviewLineSpan;
                      using microide::compare::HashBranchReviewHunkLines;
                      const BranchReviewTargetIdentity target =
-                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 1);
+                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD");
                      const std::string base = "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\n";
                      const auto written_on = BuildCompareModel(base, "a\nb\nC1\nC2\nC3\nf\ng\nh\ni\nj\n");
                      const std::filesystem::path path("f.txt");
@@ -958,7 +956,7 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                      using microide::compare::BranchReviewLineSpan;
                      using microide::compare::HashBranchReviewHunkLines;
                      const BranchReviewTargetIdentity target =
-                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 1);
+                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD");
                      const auto model = BuildCompareModel("a\nb\nc\nd\ne\n", "a\nb\ne\n");
                      const std::filesystem::path path("f.txt");
                      BranchReviewStateService service;
@@ -992,7 +990,7 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
   tests.push_back({"BranchReviewState/AHunkNoteFollowsItsChangeOrIsDetached",
                    [] {
                      const BranchReviewTargetIdentity target =
-                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 1);
+                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD");
                      const std::string base = "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\n";
                      const auto written_on = BuildCompareModel(base, "A\nb\nc\nd\ne\nf\ng\nh\ni\nJ\n");
                      const std::filesystem::path path("f.txt");
@@ -1037,7 +1035,7 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
   tests.push_back({"BranchReviewState/ANoteOnAddedLinesStaysOnThem",
                    [] {
                      const BranchReviewTargetIdentity target =
-                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 1);
+                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD");
                      const std::string base = "a\nb\nc\nd\ne\nf\ng\nh\n";
                      const auto written_on = BuildCompareModel(base, "a\nfirst\nb\nc\nd\ne\nf\nsecond\ng\nh\n");
                      const std::filesystem::path path("f.txt");
@@ -1058,7 +1056,7 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
   tests.push_back({"BranchReviewState/ANoteIsDetachedWhenTheDiffIsEmpty",
                    [] {
                      const BranchReviewTargetIdentity target =
-                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 1);
+                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD");
                      const auto written_on = BuildCompareModel("a\nb\n", "a\nB\n");
                      const std::filesystem::path path("f.txt");
                      BranchReviewStateService service;
@@ -1075,7 +1073,7 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
   tests.push_back({"BranchReviewState/UnmarkingOneChangeKeepsMarksTheCapDropped",
                    [] {
                      const BranchReviewTargetIdentity target =
-                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 1);
+                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD");
                      const auto small = BuildCompareModel("a\n1\nb\n2\nc\n3\n", "a\nX\nb\nY\nc\nZ\n");
                      BranchReviewStateService service;
                      service.SetFileReviewed(target, "small.txt", small, true);
@@ -1093,7 +1091,7 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
   tests.push_back({"BranchReviewState/UnmarkingAChangeIgnoresAnIdenticalOnesMark",
                    [] {
                      const BranchReviewTargetIdentity target =
-                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 1);
+                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD");
                      const std::string base = "a\nsame\nb\nc\nd\nsame\ne\nlast\n";
                      const auto both = BuildCompareModel(base, "a\nSAME\nb\nc\nd\nSAME\ne\nLAST\n");
                      Expect(both.hunks.size() == 3, "two identical changes and another");

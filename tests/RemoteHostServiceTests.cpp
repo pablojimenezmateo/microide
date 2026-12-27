@@ -2842,7 +2842,7 @@ void TestOpenFolderOnHostEditsTheHostTree() {
       };
       compare::BranchReviewStateService& review = WorkspaceShellTestAccess::CurrentProjectState(shell).branch_review;
       const compare::BranchReviewTargetIdentity target =
-          compare::MakeBranchReviewTargetIdentity(mirror, "origin/main", "HEAD", 1);
+          compare::MakeBranchReviewTargetIdentity(mirror, "origin/main", "HEAD");
       Expect(WaitUntil(
                  [&] {
                    Pump(shell);
@@ -2868,7 +2868,7 @@ void TestOpenFolderOnHostEditsTheHostTree() {
       compare::BranchReviewStateService theirs;
       const std::filesystem::path their_mirror = "/home/other/mirror";
       const compare::BranchReviewTargetIdentity their_target =
-          compare::MakeBranchReviewTargetIdentity(their_mirror, "origin/main", "HEAD", 5);
+          compare::MakeBranchReviewTargetIdentity(their_mirror, "origin/main", "HEAD");
       std::this_thread::sleep_for(std::chrono::milliseconds(5));
       theirs.SetNote(their_target, compare::BranchReviewNoteScope::File, "agent.c", std::nullopt, "noted on the other machine");
       theirs.MarkFileReviewed(their_target, "main.c", 42);

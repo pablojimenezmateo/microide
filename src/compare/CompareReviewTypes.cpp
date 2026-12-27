@@ -119,19 +119,12 @@ WorkingTreeStagingView InferWorkingTreeStagingView(std::string_view left_ref,
 BranchReviewTargetIdentity MakeBranchReviewTargetIdentity(
     std::filesystem::path repository_root,
     std::string_view base_commit,
-    std::string_view head_commit,
-    std::uint64_t snapshot_generation) {
+    std::string_view head_commit) {
   return BranchReviewTargetIdentity{
       .repository_root = std::move(repository_root),
       .base_commit = std::string(base_commit),
       .head_commit = std::string(head_commit),
-      .snapshot_generation = snapshot_generation,
   };
-}
-
-bool BranchReviewTargetIdentity::operator==(const BranchReviewTargetIdentity& other) const {
-  return repository_root == other.repository_root && base_commit == other.base_commit &&
-         head_commit == other.head_commit;
 }
 
 }

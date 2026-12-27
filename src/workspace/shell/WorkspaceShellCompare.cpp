@@ -596,7 +596,6 @@ void WorkspaceShell::RefreshCompareTabDerivedState(CompareTabState& compare_tab)
   CompareTabReviewRefreshInput review_input{
       .repository_root = context_.current_project_state.root,
       .git_entry = std::nullopt,
-      .snapshot_generation = context_.current_project_state.sidebar.git.snapshot_generation,
       .content_changed = content_changed,
   };
   const compare::CompareSemanticFileMetadata semantic_before = compare_tab.semantic_file;

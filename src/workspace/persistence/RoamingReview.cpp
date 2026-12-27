@@ -295,7 +295,6 @@ bool MergeRoamingReview(std::vector<PersistedBranchReviewTarget> theirs, Persist
       state->targets.push_back(std::move(their));
       changed = true;
     } else if (their.last_accessed_unix_ms > mine->last_accessed_unix_ms) {
-      their.snapshot_generation = mine->snapshot_generation;
       *mine = std::move(their);
       changed = true;
     }

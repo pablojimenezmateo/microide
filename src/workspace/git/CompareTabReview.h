@@ -25,7 +25,6 @@ enum class CompareCollapsedContextAction {
 struct CompareTabReviewRefreshInput {
   std::filesystem::path repository_root;
   std::optional<project::GitRepositoryEntry> git_entry;
-  std::uint64_t snapshot_generation = 0;
   bool opened_from_commit_picker = false;
   bool content_changed = true;
 };
