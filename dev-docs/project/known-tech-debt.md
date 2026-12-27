@@ -128,23 +128,21 @@ engine keeps the queue, the pass and the table's one writer
 
 ### TD-2026-12-27-485 — what the soak still does not reach on purpose.
 
-Left from the 2026-12-27 coverage round (`tools/qa/README.md` names what was added):
+Left from the 2026-12-27 coverage rounds (`tools/qa/README.md` names what was added; the
+history of a host terminal and a pull cut inside a file are now faults of the `remote` profile):
 
-- **Older rows of a host terminal** (`TerminalSessionHostHistory.cpp`: `RequestOlderHostHistory`,
-  `PrependHostHistory`, `FillHostGap`). They run when a terminal on the host holds more rows than
-  the attach sent (500 by default) and the user scrolls to its top. The `remote` profile opens host
-  terminals but never does the three steps in a row. Needed: a remote step that prints a few
-  thousand numbered lines, cuts the link, and scrolls to the top after the reattach, with an oracle
-  that the first line printed is reached (the host kept it) and no row is shown twice.
-- **A pull cut mid-transfer.** The link cut and server kill of the `remote` profile land between
-  operations far more often than inside one. A fault that stops the host's server (`SIGSTOP`, as
-  `HostStall` does) once a large file's transfer has started, then kills it, would aim at
-  `MirrorSyncEngine::ApplyFetched`'s partial paths; `RemoteConvergence` already judges the result.
 - **A second notes client that speaks the sync protocol.** `apply_to_notes_hub` writes the hub's
   files as another machine's sync would leave them; it does not hold a session, so the hub's
   per-client state (`NotesHubRecord`, the tombstone and conflict-copy paths of `NotesSyncPolicy`
   that need two tables) is reached only by `remote.py`'s NC group in the qa-remote lane. Needed: a
-  second headless app (`--control`) with its own notes folder linked to the same hub.
+  second app with its own notes folder linked to the same hub, started as the NC group starts one.
+- **Forgetting a remote project's mirror** (`RemoveMirror`). It needs a second remote project that
+  is closed first; the `remote` profile opens one and keeps it.
+- **The host's port scan without `sock_diag`** (`ParseListeningSockets`). The `/proc/net/tcp`
+  fallback runs only on a kernel that refuses the netlink request, which the dev PC's does not.
+- **Three failures no fault makes**: the control socket's path taken away under a running app
+  (`ControlSocketServer.cpp`), a git commit that fails (`GitCommitExecutor.cpp`), and a tree
+  operation rolled back half way (`LocalTreeOps.cpp`).
 
 ## Guardrails — rejected experiments, do not retry
 

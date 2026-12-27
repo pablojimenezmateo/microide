@@ -12,7 +12,9 @@ import random
 import re
 import time
 import sys
+import shutil
 import tempfile
+import functools
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -206,12 +208,13 @@ class Kill9OracleTests(unittest.TestCase):
         app = _RelaunchingApp()
         app.active = 0  # the dirty buffer is in the background project
         oracle = monkey_oracles.DataOracle(app)
-        started = time.monotonic()
+        clock = _FaultClock(mock.Mock())
         with mock.patch.object(monkey_oracles, "CRASH_SAFETY_QUIET_S", 0.0), \
-                mock.patch.object(monkey_oracles.time, "sleep", lambda _s: None):
+                mock.patch.object(monkey_oracles.time, "monotonic", clock.monotonic), \
+                mock.patch.object(monkey_oracles.time, "sleep", clock.sleep):
             found = oracle.kill9_and_check(random.Random(1), waited=True)
         self.assertEqual(found, [], found)
-        self.assertLess(time.monotonic() - started, 3.0, "no wait for a buffer the lap has not loaded")
+        self.assertLess(clock.now, 3.0, "no wait for a buffer the lap has not loaded")
 
     def _merge_result_beside_the_files_buffer(self, result_back: bool) -> list:
         """A merge's typed result and the file's own unsaved buffer (a diff's
@@ -248,7 +251,8 @@ class Kill9OracleTests(unittest.TestCase):
         self.assertEqual(len(found), 1, found)
         self.assertIn("the unsaved merge result for scheduler.cpp did not come back", found[0])
 
-    def _merge_tab_beside_the_files_buffer(self, back: list[tuple[str, str]]) -> list:
+    def _merge_tab_beside_the_files_buffer(self, back: list[tuple[str, str]],
+                                           before: tuple = (("editor", "file"), ("merge", "result"))) -> list:
         """A merge opened on its four files, which the session brings back as
         the merge it was, beside the file's own unsaved buffer. `back`: the
         (surface, sha) of the unsaved buffers on the file after the relaunch."""
@@ -256,7 +260,7 @@ class Kill9OracleTests(unittest.TestCase):
             return [{"path": "/p/b/out.txt", "dirty": True, "sha256": sha, "bytes": 2826 if sha == "file" else 2163,
                      "project": "/p/b", "title": "out.txt", "surface": surface} for surface, sha in texts]
         app = _RelaunchingApp()
-        app.docs[1] = docs([("editor", "file"), ("merge", "result")])
+        app.docs[1] = docs(before)
         relaunch = app.crash_and_relaunch
 
         def restore(*args, **kwargs):
@@ -275,6 +279,10 @@ class Kill9OracleTests(unittest.TestCase):
         # with other content, and as a result that had not come back.
         self.assertEqual(self._merge_tab_beside_the_files_buffer([("editor", "file"), ("merge", "result")]), [])
         self.assertEqual(self._merge_tab_beside_the_files_buffer([("merge", "result"), ("editor", "file")]), [])
+
+    def test_a_lone_merge_comes_back_as_itself_or_as_its_files_buffer(self) -> None:
+        for surface in ("merge", "editor"):
+            self.assertEqual(self._merge_tab_beside_the_files_buffer([(surface, "result")], (("merge", "result"),)), [])
 
     def test_either_text_lost_or_changed_beside_a_merge_that_comes_back_is_reported(self) -> None:
         lost = self._merge_tab_beside_the_files_buffer([("merge", "result")])
@@ -6655,6 +6663,734 @@ class _ReminderApp:
             self.reminders = self.reminders[1:]
         return {"now": self.now, "aheadSeconds": self.ahead,
                 "reminders": [{k: v for k, v in r.items() if k != "every"} for r in self.reminders]}
+
+
+class _ConflictWorld:
+    """A remote project and its Host Conflicts section: a file changed on both sides
+    while apart is a conflict some time after they meet, its row ticks at a
+    click, and an action row settles the ticked ones."""
+
+    ROWS = ("Select all", "Keep Local", "Take Remote", "Merge")
+
+    def __init__(self, root: Path, wrong: str = "") -> None:
+        self.wrong = wrong
+        self.mirror, self.host = root / "mirror", root / "host"
+        for side in (self.mirror, self.host):
+            (side / "src").mkdir(parents=True)
+            (side / "src" / "main.cpp").write_text("int main() {}\n")
+        self.state = "not ready" if wrong == "not settled" else "ready"
+        self.conflicts = 0
+        self.ticked = False
+        self.shown = False
+        self.tab = "editor"
+        self.lines: list[str] = []
+        self.now = 0.0
+        self.met_at: float | None = None
+        self.acted: tuple[float, str] | None = None
+        self.raises_after = 2.0
+        self.settles_after = 2.0
+        self.running = True
+        self.top = 100
+        self.moves = 0
+
+    def alive(self) -> bool:
+        return self.running
+
+    def query(self, what, args=None):
+        assert what == "status"
+        return {"projectRoot": str(self.mirror),
+                "remote": {"state": self.state, "conflicts": self.conflicts, "filesPending": 0, "blocked": 0}}
+
+    def active_tab(self):
+        return {"kind": self.tab}
+
+    def _rows(self) -> list[str]:
+        if not self.shown or not self.conflicts or self.wrong == "no rows":
+            return []
+        actions = [row for row in self.ROWS if not (self.wrong == "no action row" and row != "Select all")]
+        return [*actions, ("[x] " if self.ticked else "[ ] ") + "src/main.cpp"]
+
+    def elements(self, kind=None, prefix=""):
+        assert (kind, prefix) == ("row", "row:git/")
+        rows = [{"kind": "row", "name": f"row:git/{label}", "rect": [0, self.top + 20 * index, 200, 20]}
+                for index, label in enumerate(self._rows())]
+        if rows and self.moves:
+            self.moves -= 1
+            self.top += 200
+        return rows
+
+    def send_line(self, line: str, record: bool = True) -> dict:
+        assert record is False
+        self.lines.append(line)
+        file = self.mirror / "src" / "main.cpp"
+        if line.startswith("type "):
+            if self.wrong in ("cannot type", "cannot type and dies"):
+                self.running = self.wrong == "cannot type"
+                raise monkey_oracles.q.QaFailure("the editor is read-only")
+            self.typed = line[len("type "):].strip('"')
+        elif line == "save" and self.wrong != "save does nothing":
+            file.write_text(self.typed + file.read_text())
+        elif line == "remote-reconnect":
+            self.met_at = self.now
+        elif line == "remote-conflicts":
+            self.shown = True
+        elif line.startswith("pointer click "):
+            at = int((float(line.split()[3]) - self.top) // 20)
+            row = self._rows()[at] if at >= 0 else "a changed file"
+            if row.startswith("[") and self.wrong != "tick ignored":
+                self.ticked = True
+            elif self.ticked and row in self.ROWS[1:]:
+                self.acted = (self.now, row)
+        elif line.startswith("remote-resolve "):
+            self.tab = "editor"
+            self.acted = (self.now, "Keep Local")
+        return {"ok": True}
+
+    def tick(self, now: float) -> None:
+        self.now = now
+        mine, host = self.mirror / "src" / "main.cpp", self.host / "src" / "main.cpp"
+        if self.met_at is not None and now - self.met_at >= self.raises_after and self.acted is None:
+            if self.wrong == "takes the host silently":
+                mine.write_text(host.read_text())
+            elif self.wrong == "mangles the mirror silently":
+                mine.write_text("mangled\n")
+            elif self.wrong != "raises nothing":
+                self.conflicts = 1
+        if self.wrong == "dies" and self.met_at is not None:
+            self.running = False
+        if self.acted is None or now - self.acted[0] < self.settles_after or self.wrong == "never settles":
+            return
+        row = self.acted[1]
+        if row == "Merge":
+            if self.wrong != "merge opens nothing":
+                self.tab = "merge"
+            if self.wrong == "merge takes a side":
+                mine.write_text(host.read_text())
+            return
+        if (row == "Keep Local") != (self.wrong == "takes the other side"):
+            host.write_text(mine.read_text())
+        else:
+            mine.write_text(host.read_text())
+        if self.wrong != "stays in conflict":
+            self.conflicts = 0
+
+
+class ConflictRowsTest(unittest.TestCase):
+    def test_a_row_is_clicked_only_where_it_stays(self) -> None:
+        # Remote seed 62: the lists above the conflicts grew between the look
+        # and the click, which opened another file's diff.
+        def change(world):
+            world.moves = 3
+        found, outcomes, world = self.judge("local", change=change)
+        self.assertEqual((found, outcomes), ([], {"local: settled": 1}))
+        self.assertEqual([line for line in world.lines if line.startswith("pointer")],
+                         ["pointer click 100.0 790.0", "pointer click 100.0 730.0"])
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def judge(self, how: str = "local", wrong: str = "", slow: float = 1.0, change=None, outcomes=None):
+        world = _ConflictWorld(Path(tempfile.mkdtemp(dir=self.tmp.name)), wrong)
+        if change:
+            change(world)
+        clock = _FaultClock(world)
+        with mock.patch.object(monkey_oracles.time, "monotonic", clock.monotonic), \
+                mock.patch.object(monkey_oracles.time, "sleep", clock.sleep), \
+                mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", slow):
+            oracle = monkey_oracles.ConflictRows(world, world.mirror, world.host)
+            if outcomes is not None:
+                oracle.outcomes = outcomes
+            found = oracle.run("src/main.cpp", how, "// both 5")
+        return found, dict(oracle.outcomes), world
+
+    def sides(self, world) -> tuple[str, str]:
+        return ((world.mirror / "src/main.cpp").read_text().splitlines()[0],
+                (world.host / "src/main.cpp").read_text().splitlines()[0])
+
+    def test_keep_local_and_take_remote_leave_both_sides_with_that_text(self) -> None:
+        found, outcomes, world = self.judge("local")
+        self.assertEqual((found, outcomes), ([], {"local: settled": 1}))
+        self.assertEqual(self.sides(world), ("// both 5 on this machine int main() {}", "// both 5 on this machine int main() {}"))
+        found, outcomes, world = self.judge("remote")
+        self.assertEqual((found, outcomes), ([], {"remote: settled": 1}))
+        self.assertEqual(self.sides(world), ("// both 5 on the host", "// both 5 on the host"))
+
+    def test_the_conflict_is_made_apart_and_settled_through_the_rows(self) -> None:
+        _, _, world = self.judge("remote")
+        self.assertEqual([line.split(" ")[0] for line in world.lines],
+                         ["remote-disconnect", "open", "goto", "type", "save", "remote-reconnect", "remote-conflicts",
+                          "pointer", "pointer"])
+        self.assertEqual(world.lines[1], f"open {monkey_oracles.q.quote_arg(str(world.mirror / 'src/main.cpp'))}")
+        self.assertEqual(world.lines[2:4], ["goto 1:1", 'type "// both 5 on this machine "'])
+        self.assertEqual(world.lines[-2:], ["pointer click 100.0 190.0", "pointer click 100.0 150.0"],
+                         "the file's row, then Take Remote, each at its middle")
+        self.assertEqual(self.judge("local")[2].lines[-1], "pointer click 100.0 130.0")
+        self.assertEqual(self.judge("merge")[2].lines[-2:],
+                         ["pointer click 100.0 170.0", "remote-resolve src/main.cpp local"])
+
+    def test_merge_opens_the_merge_takes_no_side_and_the_run_then_keeps_its_own(self) -> None:
+        found, outcomes, world = self.judge("merge")
+        self.assertEqual((found, outcomes, world.conflicts), ([], {"merge: opened": 1}, 0))
+        found, outcomes, world = self.judge("merge", "merge opens nothing")
+        self.assertEqual((found, outcomes), ([("state", "Merge on the conflict of src/main.cpp opened no merge")],
+                                             {"merge: not opened": 1}))
+        self.assertEqual(world.lines[-1], "remote-resolve src/main.cpp local", "settled all the same")
+        found, outcomes, _ = self.judge("merge", "merge takes a side")
+        self.assertEqual((found, outcomes), ([("data", "Merge on the conflict of src/main.cpp changed a side before "
+                                                       "anything was resolved")], {"merge: a side taken": 1}))
+
+    def test_a_conflict_never_raised_or_settled_silently_is_reported(self) -> None:
+        found, outcomes, _ = self.judge(wrong="raises nothing")
+        self.assertEqual((found, outcomes), ([("remote", "src/main.cpp was changed on both sides while apart and after "
+                                                         "60 s there is no conflict and neither moved")],
+                                             {"nothing happened": 1}))
+        found, outcomes, _ = self.judge(wrong="takes the host silently")
+        self.assertEqual(outcomes, {"taken silently": 1})
+        self.assertEqual(found, [("data", "src/main.cpp was changed on both sides while apart and one side was taken "
+                                          "without a conflict: the mirror opens with ['// both 5 on the host'], the "
+                                          "host's with ['// both 5 on the host']")])
+
+    def test_a_mirror_changed_without_a_conflict_is_told_side_by_side(self) -> None:
+        found, _, _ = self.judge(wrong="mangles the mirror silently")
+        self.assertEqual(found, [("data", "src/main.cpp was changed on both sides while apart and one side was taken "
+                                          "without a conflict: the mirror opens with ['mangled'], the host's with "
+                                          "['// both 5 on the host']")])
+
+    def test_after_a_merge_the_run_waits_only_until_the_conflict_is_gone(self) -> None:
+        _, _, world = self.judge("merge")
+        self.assertEqual(world.conflicts, 0, "kept as this machine's before the run goes on")
+        self.assertLess(world.now, 20.0, "and no longer than that takes")
+
+    def test_every_outcome_is_counted_each_time(self) -> None:
+        for how, wrong, outcome in (
+                ("local", "", "local: settled"), ("local", "not settled", "not settled"),
+                ("local", "save does nothing", "not made"), ("local", "cannot type", "not made"),
+                ("local", "raises nothing", "nothing happened"), ("local", "takes the host silently", "taken silently"),
+                ("local", "no rows", "row not ticked"), ("local", "no action row", "no action row"),
+                ("remote", "never settles", "remote: not settled"), ("merge", "", "merge: opened"),
+                ("merge", "merge opens nothing", "merge: not opened"),
+                ("merge", "merge takes a side", "merge: a side taken")):
+            shared: collections.Counter[str] = collections.Counter()
+            self.judge(how, wrong, outcomes=shared)
+            self.judge(how, wrong, outcomes=shared)
+            self.assertEqual(dict(shared), {outcome: 2}, (how, wrong))
+
+    def test_an_app_that_died_while_the_conflict_was_made_is_not_reported_here(self) -> None:
+        self.assertEqual(self.judge(wrong="cannot type and dies")[:2], ([], {"not made": 1}))
+        path = Path(self.tmp.name) / "bytes"
+        path.write_bytes(b"caf\xe9\n")
+        self.assertEqual(monkey_oracles._text_or_blank(path), "caf\ufffd\n")
+        self.assertEqual(monkey_oracles._text_or_blank(Path(self.tmp.name) / "missing"), "")
+
+    def test_rows_that_are_missing_or_do_nothing_are_state_findings(self) -> None:
+        for wrong, outcome, said in (
+                ("no rows", "row not ticked", "the conflict on src/main.cpp has no row in the Host Conflicts section that a "
+                                              "click ticks"),
+                ("tick ignored", "row not ticked", "the conflict on src/main.cpp has no row in the Host Conflicts section "
+                                                   "that a click ticks"),
+                ("no action row", "no action row", "the Host Conflicts section shows no Keep Local row")):
+            found, outcomes, _ = self.judge(wrong=wrong)
+            self.assertEqual((found, outcomes), ([("state", said)], {outcome: 1}), wrong)
+
+    def test_a_side_left_with_the_wrong_text_is_reported_by_whose_it_is(self) -> None:
+        found, outcomes, _ = self.judge("local", "takes the other side")
+        self.assertEqual(outcomes, {"local: not settled": 1})
+        self.assertEqual(found, [("data", "Keep Local on the conflict of src/main.cpp did not leave both sides with "
+                                          "this machine's text: the mirror opens with ['// both 5 on the host'], the "
+                                          "host's with ['// both 5 on the host'] (0 conflicts)")])
+        found, outcomes, _ = self.judge("remote", "never settles")
+        self.assertEqual(outcomes, {"remote: not settled": 1})
+        self.assertEqual(found, [("data", "Take Remote on the conflict of src/main.cpp did not leave both sides with "
+                                          "the host's text: the mirror opens with ['// both 5 on this machine int main() "
+                                          "{}'], the host's with ['// both 5 on the host'] (1 conflicts)")])
+        found, outcomes, _ = self.judge("local", "never settles")
+        self.assertEqual(found[0][0], "remote", "this machine's text is kept; it is the host that did not get it")
+        found, outcomes, _ = self.judge("local", "stays in conflict")
+        self.assertEqual((found[0][0], outcomes), ("remote", {"local: not settled": 1}))
+
+    def test_the_waits_are_as_long_as_a_slow_run_allows(self) -> None:
+        def raises_late(seconds):
+            def change(world):
+                world.raises_after = seconds
+            return change
+
+        def settles_late(seconds):
+            def change(world):
+                world.settles_after = seconds
+            return change
+        limit = monkey_oracles.ConflictRows.RAISE_SECONDS
+        self.assertEqual(self.judge(slow=2.0, change=raises_late(1.5 * limit))[1], {"local: settled": 1})
+        self.assertEqual(self.judge(slow=2.0, change=raises_late(2.5 * limit))[1], {"nothing happened": 1})
+        self.assertIn("after 120 s", self.judge(slow=2.0, change=raises_late(2.5 * limit))[0][0][1])
+        limit = monkey_oracles.ConflictRows.SETTLE_SECONDS
+        self.assertEqual(self.judge(slow=2.0, change=settles_late(1.5 * limit))[1], {"local: settled": 1})
+        self.assertEqual(self.judge(slow=2.0, change=settles_late(2.5 * limit))[1], {"local: not settled": 1})
+
+    def test_what_is_not_judged(self) -> None:
+        found, outcomes, world = self.judge(wrong="not settled")
+        self.assertEqual((found, outcomes, world.lines), ([], {"not settled": 1}, []))
+        for key in ("conflicts", "blocked"):
+            world = _ConflictWorld(Path(tempfile.mkdtemp(dir=self.tmp.name)))
+            status = world.query("status")
+            status["remote"][key] = 1
+            world.query = lambda what, args=None, status=status: status
+            oracle = monkey_oracles.ConflictRows(world, world.mirror, world.host)
+            self.assertEqual((oracle.run("src/main.cpp", "local", "m"), dict(oracle.outcomes), world.lines),
+                             ([], {"not settled": 1}, []), key)
+        found, outcomes, world = self.judge(wrong="save does nothing")
+        self.assertEqual((found, outcomes), ([], {"not made": 1}))
+        self.assertNotIn("remote-reconnect", world.lines)
+        found, outcomes, _ = self.judge(wrong="cannot type")
+        self.assertEqual((found, outcomes), ([("remote", "a conflict on src/main.cpp could not be made: the editor is "
+                                                         "read-only")], {"not made": 1}))
+        self.assertEqual(self.judge(wrong="dies")[0], [("remote", "src/main.cpp was changed on both sides while apart "
+                                                                  "and after 60 s there is no conflict and neither "
+                                                                  "moved")])
+
+
+class _HistoryWorld:
+    """A host terminal: what a program printed stays on the host, a terminal
+    of an app started again holds the tail, and a wheel at its top fetches a page."""
+
+    TAIL = 40
+    PAGE = 25
+
+    def __init__(self, wrong: str = "") -> None:
+        self.wrong = wrong
+        self.state = "not ready" if wrong == "not settled" else "ready"
+        self.host_rows: list[str] = []
+        self.held: list[str] = []
+        self.lines: list[str] = []
+        self.now = 0.0
+        self.printed_at: float | None = None
+        self.back_at: float | None = None
+        self.prints_after = 1.0
+        self.attaches_after = 2.0
+        self.pages_after = 0.0
+        self.wheeled_at: float | None = None
+        self.tail = self.TAIL
+        self.above = 0
+        self.running = True
+
+    def alive(self) -> bool:
+        return self.running
+
+    def query(self, what, args=None):
+        if what == "terminal-output":
+            assert args == {"lines": 20000}
+            if self.wrong == "terminal gone" and self.back_at is not None:
+                raise monkey_oracles.q.QaFailure("no terminal tabs")
+            return {"text": "\n".join(["$ seq", *self.held, "$ "])}
+        assert what == "status"
+        return {"projectRoot": "/mirror", "remote": {"state": self.state, "filesPending": 0}}
+
+    def wait_staged(self, limit: float) -> bool | None:
+        self.lines.append(f"(staged within {limit:.0f})")
+        return {"never staged": False, "an older app": None}.get(self.wrong, True)
+
+    def crash_and_relaunch(self, restore_workspace: bool = False) -> None:
+        assert restore_workspace is True, "the remote project is not the one the run names"
+        self.lines.append("(killed)")
+        self.state, self.held = "offline", []
+        self.back_at = self.now
+
+    def ui(self):
+        return {} if self.wrong == "no geometry" else {"terminal": {"rect": [0, 400, 800, 200]}}
+
+    def send_line(self, line: str, record: bool = True) -> dict:
+        assert record is False
+        self.lines.append(line)
+        if line.startswith("term "):
+            if self.wrong in ("no terminal", "no terminal and dies"):
+                self.running = self.wrong == "no terminal"
+                raise monkey_oracles.q.QaFailure("no host session")
+            self.command = line
+            self.printed_at = self.now
+        elif line.startswith("pointer wheel "):
+            assert line == "pointer wheel 400.0 500.0 -40", line
+            if self.wheeled_at is None:
+                self.wheeled_at = self.now
+        return {"ok": True}
+
+    def _page(self) -> None:
+        first = max(0, self.above - self.PAGE)
+        page = self.host_rows[first:self.above]
+        self.above = first
+        if self.wrong == "page twice":
+            page = page + page[-1:]
+        if self.wrong == "page reversed":
+            page = page[::-1]
+        if self.wrong == "page skips a line":
+            page = page[:1] + page[2:]
+        self.held = page + self.held
+
+    def tick(self, now: float) -> None:
+        self.now = now
+        if (self.wrong == "dies while paging" and self.wheeled_at is not None) or \
+                (self.wrong == "dies while apart" and self.back_at is not None):
+            self.running = False
+        if self.printed_at is not None and now - self.printed_at >= self.prints_after and not self.host_rows \
+                and self.wrong != "prints nothing":
+            tag = re.search(r"sed s/\^/(QA-H\d+-)/", self.command).group(1)
+            count = int(re.search(r"seq 1 (\d+)", self.command).group(1))
+            self.host_rows = [f"{tag}{n}" for n in range(1, count + 1)]
+            self.held = list(self.host_rows)
+        if self.back_at is not None and now - self.back_at >= self.attaches_after and self.state == "offline" \
+                and self.wrong != "never back":
+            self.state = "ready"
+            tail = len(self.host_rows) if self.wrong == "holds it all" else self.tail
+            self.held = [] if self.wrong == "no tail" else self.host_rows[-tail:]
+            self.above = len(self.host_rows) - tail
+            if self.wrong == "tail loses its end":
+                self.held = self.held[:-1]
+        if self.wheeled_at is not None and now - self.wheeled_at >= self.pages_after \
+                and self.wrong != "never pages" and self.above > 0:
+            self.wheeled_at = None
+            self._page()
+
+
+class HostHistoryTest(unittest.TestCase):
+    def judge(self, wrong: str = "", slow: float = 1.0, lines: int = 100, change=None, outcomes=None):
+        world = _HistoryWorld(wrong)
+        if change:
+            change(world)
+        clock = _FaultClock(world)
+        with mock.patch.object(monkey_oracles.time, "monotonic", clock.monotonic), \
+                mock.patch.object(monkey_oracles.time, "sleep", clock.sleep), \
+                mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", slow):
+            oracle = monkey_oracles.HostHistory(world, Path("/mirror"), world.wait_staged)
+            if outcomes is not None:
+                oracle.outcomes = outcomes
+            found = oracle.run(7, lines)
+        return found, dict(oracle.outcomes), world
+
+    def test_a_terminal_that_pages_every_line_back_once_in_order_is_clean(self) -> None:
+        found, outcomes, world = self.judge()
+        self.assertEqual((found, outcomes), ([], {"paged": 1}))
+        self.assertEqual(world.held, [f"QA-H7-{n}" for n in range(1, 101)])
+        self.assertEqual(world.lines[:4], ["set-setting terminal.restore_sessions true",
+                                           'term sh -c "seq 1 100 | sed s/^/QA-H7-/; exec sh"',
+                                           "(staged within 20)", "(killed)"])
+        self.assertEqual(self.judge(slow=2.0)[2].lines[2], "(staged within 40)")
+        self.assertEqual(self.judge("an older app")[1], {"paged": 1}, "one that cannot say so is not waited for")
+        self.assertEqual(set(world.lines[4:]), {"pointer wheel 400.0 500.0 -40"})
+        self.assertEqual(len(world.lines[4:]), 3, "a wheel a page, and none once line 1 is there")
+        self.assertIn("seq 1 1500 ", self.judge(lines=monkey_oracles.HOST_HISTORY_LINES)[2].lines[1])
+
+    def test_a_terminal_given_everything_at_once_is_clean_and_counted_apart(self) -> None:
+        found, outcomes, world = self.judge("holds it all")
+        self.assertEqual((found, outcomes), ([], {"held whole": 1}))
+        self.assertEqual(world.lines[4:], [], "nothing to page")
+
+    def test_lines_lost_doubled_or_out_of_order_are_data_findings(self) -> None:
+        said = "a host terminal that printed 100 lines and was given 40 of them when the app started again " \
+               "holds, scrolled to its top, "
+        for wrong, what in (("never pages", "only lines 61 to 100 of 100"),
+                            ("page twice", "line 10 twice"),
+                            ("page reversed", "line 9 after line 10"),
+                            ("page skips a line", "line 2 missing between 1 and 3")):
+            found, outcomes, _ = self.judge(wrong)
+            self.assertEqual((found, outcomes), ([("data", said + what)], {"paged": 1, "wrong": 1}), wrong)
+        found, outcomes, _ = self.judge("no geometry")
+        self.assertEqual(found, [("data", said + "only lines 61 to 100 of 100")])
+
+    def test_a_tail_that_does_not_come_back_is_a_remote_finding(self) -> None:
+        for wrong in ("never back", "no tail", "tail loses its end"):
+            found, outcomes, world = self.judge(wrong)
+            self.assertEqual((found, outcomes), ([("remote", "a host terminal that printed 100 lines did not show its "
+                                                             "last one again 60 s after the app was started "
+                                                             "again")], {"tail not back": 1}), wrong)
+            self.assertEqual(world.lines[4:], [])
+
+    def test_the_waits_are_as_long_as_a_slow_run_allows(self) -> None:
+        def late(name, seconds):
+            def change(world):
+                setattr(world, name, seconds)
+            return change
+        for name, limit, outcome in (("prints_after", monkey_oracles.HostHistory.PRINT_SECONDS, "not printed"),
+                                     ("attaches_after", monkey_oracles.HostHistory.ATTACH_SECONDS, "tail not back")):
+            self.assertEqual(self.judge(slow=2.0, change=late(name, 1.5 * limit))[1], {"paged": 1}, name)
+            self.assertEqual(self.judge(slow=2.0, change=late(name, 2.5 * limit))[1], {outcome: 1}, name)
+        limit = monkey_oracles.HostHistory.PAGE_SECONDS
+        self.assertEqual(self.judge(slow=2.0, change=late("pages_after", 1.5 * limit))[1], {"paged": 1})
+        self.assertEqual(self.judge(slow=2.0, change=late("pages_after", 2.5 * limit))[1], {"paged": 1, "wrong": 1})
+        self.assertIn("120 s after", self.judge("never back", slow=2.0)[0][0][1])
+
+    def test_a_tail_of_one_line_or_none_tagged_is_paged_all_the_same(self) -> None:
+        def tail(rows):
+            def change(world):
+                world.tail = rows
+            return change
+        self.assertEqual(self.judge(change=tail(1))[:2], ([], {"paged": 1}))
+        self.assertEqual(self.judge(change=tail(2))[:2], ([], {"paged": 1}))
+
+    def test_every_outcome_is_counted_each_time(self) -> None:
+        for wrong, outcome in (("", {"paged": 2}), ("holds it all", {"held whole": 2}), ("not settled", {"not settled": 2}),
+                               ("prints nothing", {"not printed": 2}),
+                               ("never staged", {"session not written": 2}), ("never back", {"tail not back": 2}),
+                               ("no terminal", {"not made": 2}), ("dies while paging", {"app died": 2}),
+                               ("never pages", {"paged": 2, "wrong": 2})):
+            shared: collections.Counter[str] = collections.Counter()
+            self.judge(wrong, outcomes=shared)
+            self.judge(wrong, outcomes=shared)
+            self.assertEqual(dict(shared), outcome, wrong)
+
+    def test_an_app_that_died_is_not_reported_here(self) -> None:
+        self.assertEqual(self.judge("dies while apart")[:2], ([], {"tail not back": 1}))
+        self.assertEqual(self.judge("no terminal and dies")[:2], ([], {"not made": 1}))
+
+    def test_a_terminal_that_cannot_be_read_reads_as_empty(self) -> None:
+        self.assertEqual(self.judge("terminal gone")[1], {"tail not back": 1})
+        world = _HistoryWorld()
+        world.query = lambda what, args=None: {}
+        self.assertEqual(monkey_oracles.HostHistory(world, Path("/mirror"), world.wait_staged)._text(), "")
+        world.query = mock.Mock(side_effect=monkey_oracles.q.QaFailure("gone"))
+        self.assertEqual(monkey_oracles.HostHistory(world, Path("/mirror"), world.wait_staged)._text(), "")
+
+    def test_the_verdict_names_the_first_thing_wrong(self) -> None:
+        verdict = monkey_oracles.history_verdict
+        self.assertEqual((verdict([1, 2, 3, 4], 4), verdict([], 4)), (None, "none of its 4 lines"))
+        self.assertEqual((verdict([3, 4], 4), verdict([1, 2, 4], 4)),
+                         ("only lines 3 to 4 of 4", "line 3 missing between 2 and 4"))
+        self.assertEqual((verdict([1, 2, 2, 3, 4], 4), verdict([3, 1, 2, 4], 4), verdict([1, 2, 3], 4)),
+                         ("line 2 twice", "line 1 after line 3", "its last line is 3 of 4"))
+        self.assertEqual(monkey_oracles.history_rows("$ seq\nQA-H7-1\nQA-H7-2  \n(gap)\nQA-H7-4\nQA-H70-9\n", "QA-H7-"),
+                         [1, 2, 4])
+
+    def test_what_is_not_judged(self) -> None:
+        found, outcomes, world = self.judge("not settled")
+        self.assertEqual((found, outcomes, world.lines), ([], {"not settled": 1}, []))
+        found, outcomes, world = self.judge("prints nothing")
+        self.assertEqual((found, outcomes, len(world.lines)), ([], {"not printed": 1}, 2))
+        found, outcomes, world = self.judge("never staged")
+        self.assertEqual((found, outcomes, world.lines[-1]), ([], {"session not written": 1}, "(staged within 20)"))
+        found, outcomes, _ = self.judge("no terminal")
+        self.assertEqual((found, outcomes), ([("remote", "a host terminal's history could not be paged: no host "
+                                                         "session")], {"not made": 1}))
+        self.assertEqual(self.judge("dies while paging")[:2], ([], {"app died": 1}))
+
+
+class _PullWorld:
+    """A project whose mirror takes the host's rewrite of the cut file some
+    time after the link is back -- or in one of the ways it must not."""
+
+    def __init__(self, root: Path, wrong: str = "", had_old: bool = True, arrives_after: float = 3.0) -> None:
+        self.wrong = wrong
+        self.mirror, self.host = root / "mirror", root / "host"
+        self.mirror.mkdir(parents=True)
+        self.host.mkdir()
+        self.old = monkey_oracles.pull_cut_bytes(1, blocks=3)
+        if had_old:
+            (self.mirror / monkey_oracles.PULL_CUT_FILE).write_bytes(self.old)
+            (self.host / monkey_oracles.PULL_CUT_FILE).write_bytes(self.old)
+        self.arrives_after = arrives_after
+        self.owes_after = 0.0
+        self.state = "not ready" if wrong == "not settled" else "ready"
+        self.faults: list[str] = []
+        self.lines: list[str] = []
+        self.now = 0.0
+        self.back_at: float | None = None
+        self.running = True
+
+    def alive(self) -> bool:
+        return self.running
+
+    @staticmethod
+    def _bytes(path: Path) -> bytes | None:
+        return path.read_bytes() if path.exists() else None
+
+    def _host_file(self) -> bytes:
+        return self._bytes(self.host / monkey_oracles.PULL_CUT_FILE) or b""
+
+    def query(self, what, args=None):
+        assert what == "status"
+        if self.wrong == "whole at once" and (self.host / monkey_oracles.PULL_CUT_FILE).exists():
+            (self.mirror / monkey_oracles.PULL_CUT_FILE).write_bytes(self._host_file())
+        differs = self._bytes(self.host / monkey_oracles.PULL_CUT_FILE) != \
+            self._bytes(self.mirror / monkey_oracles.PULL_CUT_FILE)
+        pending = int(self.state == "ready" and self.wrong != "owes nothing" and not self.faults and differs
+                      and self.now >= self.owes_after)
+        return {"projectRoot": str(self.mirror), "remote": {"state": self.state, "filesPending": pending}}
+
+    def fault(self, kind: str) -> int:
+        self.faults.append(kind)
+        file = self.mirror / monkey_oracles.PULL_CUT_FILE
+        new = self._host_file()
+        if kind == "server" and self.wrong == "part at the cut":
+            file.write_bytes(new[:1000])
+        if kind == "server" and self.wrong == "whole at the cut":
+            file.write_bytes(new)
+        return 1
+
+    def send_line(self, line: str, record: bool = True) -> dict:
+        assert record is False
+        self.lines.append(line)
+        self.back_at = self.now
+        return {"ok": True}
+
+    def tick(self, now: float) -> None:
+        self.now = now
+        if self.back_at is None or self.wrong == "never arrives":
+            return
+        file = self.mirror / monkey_oracles.PULL_CUT_FILE
+        new = self._host_file()
+        if self.wrong == "dies" and now - self.back_at >= 1.0:
+            self.running = False
+        elif self.wrong == "mixes on the way" and now - self.back_at >= 1.0:
+            file.write_bytes(new[:monkey_oracles.PULL_CUT_BLOCK] + self.old[monkey_oracles.PULL_CUT_BLOCK:])
+        elif now - self.back_at >= self.arrives_after:
+            file.write_bytes(new)
+
+
+class PullCutTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def judge(self, wrong: str = "", slow: float = 1.0, runs: int = 1, outcomes=None, **world_args):
+        world = _PullWorld(Path(tempfile.mkdtemp(dir=self.tmp.name)), wrong, **world_args)
+        clock = _FaultClock(world)
+        blocks = functools.partial(monkey_oracles.pull_cut_bytes, blocks=3)
+        with mock.patch.object(monkey_oracles.time, "monotonic", clock.monotonic), \
+                mock.patch.object(monkey_oracles.time, "sleep", clock.sleep), \
+                mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", slow), \
+                mock.patch.object(monkey_oracles, "pull_cut_bytes", blocks):
+            oracle = monkey_oracles.PullCut(world, world, world.mirror, world.host)
+            if outcomes is not None:
+                oracle.outcomes = outcomes
+            for run in range(runs):
+                found = oracle.run(7 + run)
+                world.faults, world.back_at = [], None
+                world.old = (world.mirror / monkey_oracles.PULL_CUT_FILE).read_bytes() \
+                    if (world.mirror / monkey_oracles.PULL_CUT_FILE).exists() else world.old
+        return found, dict(oracle.outcomes), world
+
+    def test_a_file_that_stays_old_until_it_is_whole_is_clean(self) -> None:
+        found, outcomes, world = self.judge()
+        self.assertEqual((found, outcomes), ([], {"cut on the old, then whole": 1}))
+        self.assertEqual(world.faults, [], "reset by the helper")
+        found, outcomes, world = self.judge(had_old=False)
+        self.assertEqual((found, outcomes), ([], {"cut on the old, then whole": 1}), "no file yet is the old state")
+        self.assertEqual((world.mirror / monkey_oracles.PULL_CUT_FILE).read_bytes(),
+                         monkey_oracles.pull_cut_bytes(7, blocks=3))
+
+    def test_the_host_is_stopped_then_killed_once_the_download_is_owed_and_the_link_asked_back(self) -> None:
+        world = _PullWorld(Path(tempfile.mkdtemp(dir=self.tmp.name)))
+        clock = _FaultClock(world)
+        seen: list[tuple[str, bytes]] = []
+        fault = world.fault
+        world.fault = lambda kind: (seen.append((kind, world._host_file()[:6])), fault(kind))[1]
+        with mock.patch.object(monkey_oracles.time, "monotonic", clock.monotonic), \
+                mock.patch.object(monkey_oracles.time, "sleep", clock.sleep), \
+                mock.patch.object(monkey_oracles, "pull_cut_bytes",
+                                  functools.partial(monkey_oracles.pull_cut_bytes, blocks=3)):
+            monkey_oracles.PullCut(world, world, world.mirror, world.host).run(9)
+        self.assertEqual(seen, [("stall", b"pull 9"), ("server", b"pull 9")], "the host holds the new file at the cut")
+        self.assertEqual(world.lines, ["remote-reconnect"])
+        self.assertAlmostEqual(clock.now, 3.0, delta=0.01, msg="no wait before the cut: the download was owed at once")
+
+    def test_a_download_never_owed_is_cut_all_the_same_after_the_start_limit(self) -> None:
+        limit = monkey_oracles.PullCut.START_SECONDS
+        for slow in (1.0, 2.0):
+            world = _PullWorld(Path(tempfile.mkdtemp(dir=self.tmp.name)), "owes nothing")
+            clock = _FaultClock(world)
+            cut_at: list[float] = []
+            fault = world.fault
+            world.fault = lambda kind: (cut_at.append(clock.now), fault(kind))[1]
+            with mock.patch.object(monkey_oracles.time, "monotonic", clock.monotonic), \
+                    mock.patch.object(monkey_oracles.time, "sleep", clock.sleep), \
+                    mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", slow), \
+                    mock.patch.object(monkey_oracles, "pull_cut_bytes",
+                                      functools.partial(monkey_oracles.pull_cut_bytes, blocks=3)):
+                oracle = monkey_oracles.PullCut(world, world, world.mirror, world.host)
+                self.assertEqual(oracle.run(9), [])
+            self.assertAlmostEqual(cut_at[0], limit * slow, delta=0.05)
+
+    def test_a_file_already_whole_is_cut_at_once(self) -> None:
+        found, outcomes, world = self.judge("whole at the cut")
+        self.assertEqual((found, outcomes), ([], {"cut on the new, then whole": 1}))
+
+    def test_a_part_or_a_mix_is_a_data_finding(self) -> None:
+        found, outcomes, _ = self.judge("part at the cut")
+        self.assertEqual(found, [("data", "a pull cut mid-transfer left qa-pull-cut.bin in the mirror as the first "
+                                          "1000 bytes of the new content")])
+        self.assertEqual(outcomes, {"mixed at the cut": 1})
+        found, outcomes, world = self.judge("mixes on the way")
+        self.assertEqual(found, [("data", "after a pull cut mid-transfer qa-pull-cut.bin was in the mirror as the new "
+                                          "content up to byte 65541, then the old (196608 bytes)")])
+        self.assertEqual(outcomes, {"mixed after the cut": 1})
+        self.assertEqual(world.lines, ["remote-reconnect"])
+
+    def test_a_pull_that_never_completes_is_a_remote_finding_after_the_limit(self) -> None:
+        limit = monkey_oracles.PullCut.ARRIVE_SECONDS
+        found, outcomes, _ = self.judge("never arrives")
+        self.assertEqual(found, [("remote", "a pull cut mid-transfer did not complete once the link was back: "
+                                            "qa-pull-cut.bin is still the old content after 180 s (state ready, "
+                                            "0 pending)")])
+        self.assertEqual(outcomes, {"never arrived": 1})
+        self.assertEqual(self.judge(slow=2.0, arrives_after=1.5 * limit)[1], {"cut on the old, then whole": 1})
+        self.assertEqual(self.judge(slow=2.0, arrives_after=2.5 * limit)[1], {"never arrived": 1})
+        self.assertIn("after 360 s", self.judge(slow=2.0, arrives_after=2.5 * limit)[0][0][1])
+
+    def test_an_unsettled_project_or_a_dead_app_is_not_judged(self) -> None:
+        found, outcomes, world = self.judge("not settled", runs=2)
+        self.assertEqual((found, outcomes, world.lines), ([], {"not settled": 2}, []))
+        self.assertFalse((world.host / monkey_oracles.PULL_CUT_FILE).read_bytes() !=
+                         monkey_oracles.pull_cut_bytes(1, blocks=3), "the host is not touched")
+        self.assertEqual(self.judge("dies")[:2], ([], {"app died": 1}))
+
+    def cut_at(self, wrong: str = "", owes_after: float = 0.0, had_old: bool = True) -> float:
+        world = _PullWorld(Path(tempfile.mkdtemp(dir=self.tmp.name)), wrong, had_old=had_old)
+        world.owes_after = owes_after
+        clock = _FaultClock(world)
+        cut_at: list[float] = []
+        fault = world.fault
+        world.fault = lambda kind: (cut_at.append(clock.now), fault(kind))[1]
+        with mock.patch.object(monkey_oracles.time, "monotonic", clock.monotonic), \
+                mock.patch.object(monkey_oracles.time, "sleep", clock.sleep), \
+                mock.patch.object(monkey_oracles, "pull_cut_bytes",
+                                  functools.partial(monkey_oracles.pull_cut_bytes, blocks=3)):
+            monkey_oracles.PullCut(world, world, world.mirror, world.host).run(9)
+        return cut_at[0]
+
+    def test_the_cut_waits_for_the_download_to_be_owed_or_the_file_to_be_whole(self) -> None:
+        self.assertAlmostEqual(self.cut_at(owes_after=1.0), 1.0, delta=0.05)
+        self.assertAlmostEqual(self.cut_at(owes_after=1.0, had_old=False), 1.0, delta=0.05,
+                               msg="no file yet is not the whole file")
+        self.assertAlmostEqual(self.cut_at("whole at once", owes_after=99.0), 0.0, delta=0.05,
+                               msg="a file already whole is not waited on")
+
+    def test_every_outcome_is_counted_each_time(self) -> None:
+        for wrong, outcome in (("part at the cut", "mixed at the cut"), ("mixes on the way", "mixed after the cut"),
+                               ("dies", "app died"), ("never arrives", "never arrived")):
+            shared: collections.Counter[str] = collections.Counter()
+            self.judge(wrong, outcomes=shared)
+            self.judge(wrong, outcomes=shared)
+            self.assertEqual(dict(shared), {outcome: 2}, wrong)
+
+    def test_the_file_and_what_it_holds_are_told_apart(self) -> None:
+        whole = monkey_oracles.pull_cut_bytes(1)
+        self.assertEqual((len(whole), whole[:15], whole[15:17], whole[-1:]),
+                         (384 * 65536, b"pull 1 block 0\n", b"..", b"."))
+        old, new = monkey_oracles.pull_cut_bytes(1, blocks=3), monkey_oracles.pull_cut_bytes(2, blocks=3)
+        which = monkey_oracles.which_version
+        self.assertEqual((which(old, old, new), which(new, old, new), which(None, None, new)), ("old", "new", "old"))
+        self.assertEqual(which(None, old, new), "no file, where the old content was")
+        self.assertEqual(which(b"", None, new), "an empty file")
+        self.assertEqual(which(new[:100], old, new), "the first 100 bytes of the new content")
+        self.assertEqual(which(new + b"x", old, new), "neither content (196609 bytes, as the new up to byte 196608)")
+        self.assertEqual(which(b"zzz", None, new), "neither content (3 bytes, as the new up to byte 0)")
+        self.assertEqual(which(b"zzz", old, new), "neither content (3 bytes, as the new up to byte 0)")
+        self.assertEqual(which(new[:70000] + b"z" * 10, old, new),
+                         "neither content (70010 bytes, as the new up to byte 70000)")
+        self.assertEqual(which(new[:70000] + old[70000:], old, new),
+                         "the new content up to byte 131077, then the old (196608 bytes)")
+
+    def test_the_outcomes_count_every_cut(self) -> None:
+        self.assertEqual(self.judge(runs=2)[1], {"cut on the old, then whole": 2})
+        self.assertEqual(self.judge("never arrives", runs=2)[1], {"never arrived": 1, "not settled": 1},
+                         "a project still owing the file is not cut again")
 
 
 class ReminderClockTest(unittest.TestCase):

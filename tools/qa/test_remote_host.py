@@ -7,7 +7,6 @@ import os
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -257,11 +256,12 @@ class WaitGoneTests(unittest.TestCase):
         return proc, needle
 
     def test_it_returns_once_the_process_has_exited(self):
-        proc, needle = self._sleeper(0.3)
-        start = time.monotonic()
-        self.assertTrue(rh.LoopbackHost._wait_gone(needle, 5.0))
-        self.assertLess(time.monotonic() - start, 3.0)
-        proc.wait()
+        looks = iter([[7], [7], []])
+        slept: list[float] = []
+        with mock.patch.object(rh.LoopbackHost, "_matching", staticmethod(lambda _needle: next(looks))), \
+                mock.patch.object(rh.time, "sleep", slept.append):
+            self.assertTrue(rh.LoopbackHost._wait_gone("a process", 5.0))
+        self.assertEqual(len(slept), 2, "one wait a look that still finds it, and none after")
 
     def test_it_gives_up_at_the_deadline_without_killing(self):
         proc, needle = self._sleeper(30)
