@@ -75,7 +75,7 @@ MirrorSyncEngine::MirrorSyncEngine(RemoteWorkspace& workspace, MirrorStore& stor
   }
   queue_.Post([this]() {
     if (options_.policy.trash_pulled_delete) {
-      recently_deleted_.TrashLeftovers(options_.policy.trash);
+      recently_deleted_.TrashLeftovers(options_.policy.trash, store_.tree());
     } else {
       recently_deleted_.EraseLeftovers();
     }

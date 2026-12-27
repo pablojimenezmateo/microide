@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -26,6 +27,9 @@ struct TrashedPath {
   std::chrono::system_clock::time_point deleted_at;
 };
 std::vector<TrashedPath> ListTrashFolder(const std::filesystem::path& trash);
+std::vector<TrashedPath> ListTrashRecordsWithoutAFile(const std::filesystem::path& trash);
+std::optional<TrashedPath> TrashRecordOf(const std::filesystem::path& place);
+void RemoveAbandonedTrashStaging(const std::filesystem::path& trash);
 [[nodiscard]] TrashOperationResult RestoreFromTrash(const TrashedPath& item, const std::filesystem::path& destination);
 void RemoveTrashedBefore(const std::filesystem::path& trash, std::chrono::system_clock::time_point cutoff);
 void ForgetTrashInfo(const std::filesystem::path& trashed_path);

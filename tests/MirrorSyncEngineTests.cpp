@@ -2515,8 +2515,10 @@ struct TrashedDeleteWatch {
   std::filesystem::path trash;
   std::filesystem::path waiting;
   std::filesystem::path image;
+  std::filesystem::path trash_image;
   bool no_direct_move = false;
   std::atomic<int> set_aside{0};
+  std::atomic<bool> waited_beside_the_tree{false};
   std::atomic<bool> listed_when_it_left{false};
 };
 
@@ -2536,10 +2538,11 @@ int WatchATrashedDelete(const char* site, std::string_view what) {
     return watch.no_direct_move && into_trash ? EXDEV : 0;
   }
   if (name == "tree.set-aside" && watch.set_aside.fetch_add(1) == 0) {
+    watch.waited_beside_the_tree = what.starts_with(watch.waiting.native());
     watch.listed_when_it_left = !platform::ListTrashFolder(watch.trash).empty();
     std::error_code ignored;
     std::filesystem::create_directories(watch.image, ignored);
-    std::filesystem::copy(watch.trash, watch.image / "trash", std::filesystem::copy_options::recursive, ignored);
+    std::filesystem::copy(watch.trash, watch.trash_image, std::filesystem::copy_options::recursive, ignored);
     std::filesystem::copy(watch.waiting, watch.image / "waiting", std::filesystem::copy_options::recursive, ignored);
   }
   return 0;
@@ -2549,10 +2552,15 @@ struct TrashedDelete {
   MirrorSession session;
   TrashedDeleteWatch watch{.trash = session.temp.path() / "trash",
                            .waiting = session.mirror_dir / "meta" / "recently-deleted",
-                           .image = session.temp.path() / "image"};
+                           .image = session.temp.path() / "image",
+                           .trash_image = session.temp.path() / "image" / "trash"};
 
-  explicit TrashedDelete(bool no_direct_move) {
+  explicit TrashedDelete(bool no_direct_move, const std::filesystem::path& trash = {}) {
     watch.no_direct_move = no_direct_move;
+    if (!trash.empty()) {
+      watch.trash = trash;
+      watch.trash_image = trash.parent_path() / "trash-image";
+    }
     WriteFile(session.host / "plan.md", "the plan\n");
     remote::MirrorSyncEngine::Options options;
     options.policy.trash_pulled_delete = [](std::string_view) { return true; };
@@ -2578,11 +2586,33 @@ void TestMirrorADeletedFileIsInTheTrashTheMomentItLeavesTheTree() {
 
 void TestMirrorADeleteCutShortOnItsWayToAnotherDiskIsFinishedUnderItsName() {
   TrashedDelete deleted(true);
-  const std::filesystem::path trash = deleted.watch.image / "trash";
+  const std::filesystem::path trash = deleted.watch.trash_image;
   Expect(!TrashHolds(trash, deleted.session.Tree("plan.md")), "the cut comes before the file is in the trash");
-  remote::RecentlyDeleted(deleted.watch.image / "waiting").TrashLeftovers(trash);
+  remote::RecentlyDeleted(deleted.watch.image / "waiting").TrashLeftovers(trash, deleted.session.mirror_dir / "tree");
   Expect(TrashHolds(trash, deleted.session.Tree("plan.md")),
          "the next start finishes the move, and the file keeps its name and where it was deleted from");
+}
+
+void TestMirrorADeleteToATrashOnAnotherFilesystemIsFinishedUnderItsName() {
+  const TemporaryDirectory here;
+  const std::optional<std::filesystem::path> elsewhere = DirectoryOnAnotherFilesystem(here.path());
+  if (!elsewhere.has_value()) {
+    SkipHere("no writable directory on a second filesystem (/dev/shm, XDG_RUNTIME_DIR)");
+    return;
+  }
+  const RemovedAtTheEnd other{*elsewhere / here.path().filename()};
+  TrashedDelete deleted(false, other.path / "trash");
+  Expect(deleted.watch.waited_beside_the_tree, "the file cannot be renamed into that trash, so it waits beside the tree");
+  Expect(ReadFile(platform::ListTrashFolder(deleted.watch.trash).front().trashed) == "the plan\n",
+         "and is then copied there whole");
+  const std::filesystem::path trash = deleted.watch.trash_image;
+  Expect(!TrashHolds(trash, deleted.session.Tree("plan.md")) && Holds(deleted.watch.image / "waiting" / "to-trash" / "plan.md", "the plan\n"),
+         "cut there, the file waits beside the tree and its record in the trash");
+  remote::RecentlyDeleted(deleted.watch.image / "waiting").TrashLeftovers(trash, deleted.session.mirror_dir / "tree");
+  Expect(TrashHolds(trash, deleted.session.Tree("plan.md")) &&
+             ReadFile(platform::ListTrashFolder(trash).front().trashed) == "the plan\n" &&
+             !std::filesystem::exists(deleted.watch.image / "waiting"),
+         "a start after that cut finishes the move to the other filesystem under the file's name");
 }
 
 struct DeleteHeldHalfway {
@@ -3562,6 +3592,8 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
           TestMirrorADeletedFileIsInTheTrashTheMomentItLeavesTheTree);
   AddTest(tests, "MirrorSyncEngine/ADeleteCutShortOnItsWayToAnotherDiskIsFinishedUnderItsName",
           TestMirrorADeleteCutShortOnItsWayToAnotherDiskIsFinishedUnderItsName);
+  AddTest(tests, "MirrorSyncEngine/ADeleteToATrashOnAnotherFilesystemIsFinishedUnderItsName",
+          TestMirrorADeleteToATrashOnAnotherFilesystemIsFinishedUnderItsName);
   AddTest(tests, "MirrorSyncEngine/IsBusyWhileAnApprovedMassDeleteApplies",
           TestMirrorIsBusyWhileAnApprovedMassDeleteApplies);
   AddTest(tests, "MirrorSyncEngine/RecordsWatchedPullsBeforeAQuit", TestMirrorRecordsWatchedPullsBeforeAQuit);

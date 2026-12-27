@@ -1,13 +1,34 @@
 #include "project/remote/RecentlyDeleted.h"
 
+#include <chrono>
 #include <iterator>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
 #include "platform/FsOps.h"
 #include "platform/Trash.h"
+#include "util/PathMatch.h"
 
 namespace microide::project::remote {
+
+namespace {
+
+constexpr std::chrono::minutes kAMoveIsOver{1};
+constexpr std::string_view kToTrash = "to-trash";
+
+void FinishTrashing(const std::filesystem::path& waiting, const std::filesystem::path& trash) {
+  const std::filesystem::path place = trash / "files" / waiting.filename();
+  if (platform::TrashPlaceIsReserved(place)) {
+    (void)platform::MovePathNoOverwrite(waiting, place);
+  } else if (platform::TrashRecordOf(place).has_value()) {
+    platform::RemovePath(waiting);
+  } else {
+    (void)platform::MovePathToTrashFolder(trash, waiting, waiting);
+  }
+}
+
+}
 
 void RecentlyDeleted::Item::Erase() const {
   if (!trashed) {
@@ -21,15 +42,32 @@ void RecentlyDeleted::EraseLeftovers() const {
   std::filesystem::remove_all(directory_, ignored);
 }
 
-void RecentlyDeleted::TrashLeftovers(const std::filesystem::path& trash) const {
+void RecentlyDeleted::TrashLeftovers(const std::filesystem::path& trash, const std::filesystem::path& tree,
+                                     std::chrono::system_clock::time_point now) const {
+  if (trash.empty()) {
+    return;
+  }
+  const std::filesystem::path to_trash = directory_ / kToTrash;
   std::error_code ignored;
+  for (const auto& left : std::filesystem::directory_iterator(to_trash, ignored)) {
+    FinishTrashing(left.path(), trash);
+  }
   for (const auto& left : std::filesystem::directory_iterator(directory_, ignored)) {
-    const std::filesystem::path place = trash / "files" / left.path().filename();
-    if (!platform::TrashPlaceIsReserved(place) || !platform::MovePathNoOverwrite(left.path(), place)) {
+    if (left.path() != to_trash) {
       (void)platform::MovePathToTrashFolder(trash, left.path(), left.path());
     }
   }
-  EraseLeftovers();
+  std::filesystem::remove(to_trash, ignored);
+  std::filesystem::remove(directory_, ignored);
+  platform::RemoveAbandonedTrashStaging(trash);
+  for (const platform::TrashedPath& record : platform::ListTrashRecordsWithoutAFile(trash)) {
+    const bool waits = std::filesystem::symlink_status(to_trash / record.trashed.filename(), ignored).type() !=
+                       std::filesystem::file_type::not_found;
+    if (!waits && record.deleted_at + kAMoveIsOver < now && record.deleted_from != tree &&
+        util::PathEqualsOrWithin(record.deleted_from, tree)) {
+      platform::ForgetTrashInfo(record.trashed);
+    }
+  }
 }
 
 std::filesystem::path RecentlyDeleted::NextPlace() {
@@ -52,8 +90,8 @@ RecentlyDeleted::Trashed RecentlyDeleted::MoveToTrash(const std::filesystem::pat
   bool waits = false;
   if (out.result.status == FileOpResult::Status::Error) {
     std::error_code ignored;
-    std::filesystem::create_directories(directory_, ignored);
-    const std::filesystem::path waiting = directory_ / out.place.filename();
+    std::filesystem::create_directories(directory_ / kToTrash, ignored);
+    const std::filesystem::path waiting = directory_ / kToTrash / out.place.filename();
     out.result = SetAsideTreeEntry(tree, path, expect, waiting, &out.moved);
     if (out.moved && !platform::MovePathNoOverwrite(waiting, out.place)) {
       out.moved = false;

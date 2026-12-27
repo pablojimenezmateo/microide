@@ -2,6 +2,7 @@
 
 #include "platform/AppDirectories.h"
 #include "platform/FsOps.h"
+#include "util/DurableFile.h"
 #include "util/Hex.h"
 #include "util/StringUtil.h"
 #include "util/TextFileIO.h"
@@ -97,6 +98,17 @@ std::optional<std::string> InfoValue(const std::string& info, std::string_view k
 
 std::filesystem::path TrashInfoPathFor(const std::filesystem::path& trashed_path) {
   return trashed_path.parent_path().parent_path() / "info" / (trashed_path.filename().string() + std::string(kInfoExtension));
+}
+
+std::optional<TrashedPath> RecordOf(const std::filesystem::path& place) {
+  const std::optional<std::string> info = util::ReadTextFile(TrashInfoPathFor(place));
+  const std::optional<std::string> from = info.has_value() ? InfoValue(*info, "Path=") : std::nullopt;
+  const std::optional<std::string> date = info.has_value() ? InfoValue(*info, "DeletionDate=") : std::nullopt;
+  const auto deleted_at = date.has_value() ? ParseDeletionTimestamp(*date) : std::nullopt;
+  if (!from.has_value() || !deleted_at.has_value()) {
+    return std::nullopt;
+  }
+  return TrashedPath{.trashed = place, .deleted_from = util::PercentDecode(*from), .deleted_at = *deleted_at};
 }
 
 TrashOperationResult ReservePlace(const std::filesystem::path& trash_root, const std::filesystem::path& deleted_from) {
@@ -230,16 +242,47 @@ std::vector<TrashedPath> ListTrashFolder(const std::filesystem::path& trash) {
   std::vector<TrashedPath> items;
   std::error_code error;
   for (std::filesystem::directory_iterator it(trash / "files", error), end; !error && it != end; it.increment(error)) {
-    const std::optional<std::string> info = util::ReadTextFile(TrashInfoPathFor(it->path()));
-    const std::optional<std::string> from = info.has_value() ? InfoValue(*info, "Path=") : std::nullopt;
-    const std::optional<std::string> date = info.has_value() ? InfoValue(*info, "DeletionDate=") : std::nullopt;
-    const auto deleted_at = date.has_value() ? ParseDeletionTimestamp(*date) : std::nullopt;
-    if (from.has_value() && deleted_at.has_value()) {
-      items.push_back(
-          TrashedPath{.trashed = it->path(), .deleted_from = util::PercentDecode(*from), .deleted_at = *deleted_at});
+    if (std::optional<TrashedPath> item = RecordOf(it->path()); item.has_value()) {
+      items.push_back(std::move(*item));
     }
   }
   return items;
+}
+
+std::optional<TrashedPath> TrashRecordOf(const std::filesystem::path& place) { return RecordOf(place); }
+
+void RemoveAbandonedTrashStaging(const std::filesystem::path& trash) {
+  std::vector<std::filesystem::path> abandoned;
+  std::error_code error;
+  for (std::filesystem::directory_iterator it(trash / "files", error), end; !error && it != end; it.increment(error)) {
+    std::error_code ignored;
+    if (util::TemporaryStagingIsAbandoned(it->path().filename().native()) &&
+        !std::filesystem::exists(TrashInfoPathFor(it->path()), ignored)) {
+      abandoned.push_back(it->path());
+    }
+  }
+  for (const std::filesystem::path& staged : abandoned) {
+    RemovePath(staged);
+  }
+}
+
+std::vector<TrashedPath> ListTrashRecordsWithoutAFile(const std::filesystem::path& trash) {
+  std::vector<TrashedPath> records;
+  std::error_code error;
+  for (std::filesystem::directory_iterator it(trash / "info", error), end; !error && it != end; it.increment(error)) {
+    if (it->path().extension() != kInfoExtension) {
+      continue;
+    }
+    const std::filesystem::path place = trash / "files" / it->path().stem();
+    std::error_code status_error;
+    if (std::filesystem::symlink_status(place, status_error).type() != std::filesystem::file_type::not_found) {
+      continue;
+    }
+    if (std::optional<TrashedPath> record = RecordOf(place); record.has_value()) {
+      records.push_back(std::move(*record));
+    }
+  }
+  return records;
 }
 
 TrashOperationResult RestoreFromTrash(const TrashedPath& item, const std::filesystem::path& destination) {

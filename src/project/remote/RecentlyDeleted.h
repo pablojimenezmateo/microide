@@ -32,7 +32,8 @@ class RecentlyDeleted {
   explicit RecentlyDeleted(std::filesystem::path directory) : directory_(std::move(directory)) {}
 
   void EraseLeftovers() const;
-  void TrashLeftovers(const std::filesystem::path& trash) const;
+  void TrashLeftovers(const std::filesystem::path& trash, const std::filesystem::path& tree,
+                      std::chrono::system_clock::time_point now = std::chrono::system_clock::now()) const;
   std::filesystem::path NextPlace();
 
   struct Trashed {
