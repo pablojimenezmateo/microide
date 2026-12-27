@@ -3552,6 +3552,43 @@ void TestMergeRowDamageFollowsEveryStateTransition() {
   }
 }
 
+void TestSelectingAnotherConflictRepaintsTheOneWithAnEmptySide() {
+  FlowFixture fixture("notes.txt", "notes\n");
+  const auto side = [](std::string_view above, std::string_view twentieth, std::string_view fortieth) {
+    std::string text(above);
+    for (int i = 1; i <= 50; ++i) {
+      text += i == 20 ? std::string(twentieth) : i == 40 ? std::string(fortieth) : "line" + std::to_string(i) + "\n";
+    }
+    return text;
+  };
+  const std::string added = "one\ntwo\nthree\n";
+  WriteFile(fixture.root / "base.txt", side("", "line20\n", "line40\n"));
+  WriteFile(fixture.root / "incoming.txt", side("", "", "theirs\n"));
+  WriteFile(fixture.root / "current.txt", side(added, "ours\n", "ours too\n"));
+  WriteFile(fixture.root / "result.txt",
+            side(added, "<<<<<<< HEAD\nours\n=======\n>>>>>>> in\n",
+                 "<<<<<<< HEAD\nours too\n=======\ntheirs\n>>>>>>> in\n"));
+  Expect(TestAccess::OpenMergeEditor(fixture.shell, fixture.root / "base.txt", fixture.root / "incoming.txt",
+                                     fixture.root / "current.txt", fixture.root / "result.txt"),
+         "the merge editor opens");
+  auto& merge = TestAccess::ActiveMerge(fixture.shell);
+  Expect(merge.conflicts.size() == 2 &&
+             merge.conflicts.front().incoming_start_line == merge.conflicts.front().incoming_end_line,
+         "fixture: two conflicts, the first with nothing on the incoming side");
+  if (merge.conflicts.size() != 2) {
+    return;
+  }
+  for (const std::size_t selected : {std::size_t{0}, std::size_t{1}, std::size_t{0}}) {
+    merge.selected_hunk = selected;
+    fixture.ExpectFresh(workspace::RenderInvalidation{.full = selected == 0 && merge.scroll_row == 0,
+                                                      .rects = {SDL_FRect{0.0f, 0.0f, 1.0f, 1.0f}}},
+                        "conflict " + std::to_string(selected) + " selected");
+  }
+  merge.selected_hunk = 1;
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = false, .rects = {SDL_FRect{0.0f, 0.0f, 1.0f, 1.0f}}},
+                      "the conflict with an empty side no longer selected");
+}
+
 void TestADiagnosticThatGainsAFixRepaintsItsGutter() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -14066,6 +14103,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestCompareRowDamageFollowsEveryStateTransition);
   AddTest(tests, "QaFlowRegression/GitSidebarRowDamageFollowsEveryStateTransition",
           TestGitSidebarRowDamageFollowsEveryStateTransition);
+  AddTest(tests, "QaFlowRegression/SelectingAnotherConflictRepaintsTheOneWithAnEmptySide",
+          TestSelectingAnotherConflictRepaintsTheOneWithAnEmptySide);
   AddTest(tests, "QaFlowRegression/MergeRowDamageFollowsEveryStateTransition",
           TestMergeRowDamageFollowsEveryStateTransition);
   AddTest(tests, "QaFlowRegression/ADiagnosticThatGainsAFixRepaintsItsGutter",

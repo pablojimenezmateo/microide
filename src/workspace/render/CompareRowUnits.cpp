@@ -4,6 +4,7 @@
 #include <string_view>
 
 #include "util/Fnv1a.h"
+#include "workspace/MergeTrackedConflicts.h"
 #include "workspace/MergeWrapRows.h"
 #include "workspace/git/CompareTabReview.h"
 #include "workspace/render/CompareReviewControls.h"
@@ -268,16 +269,15 @@ void AppendMergeSideRowUnits(const MergeTabState& merge, const CompareRowGeometr
       line_key_valid = true;
     }
     key = Mix(key, line_key);
-    for (std::size_t i = 0; i < merge.conflicts.size(); ++i) {
-      const MergeTrackedConflict& conflict = merge.conflicts[i];
-      const bool incoming = line >= conflict.incoming_start_line && line < conflict.incoming_end_line;
-      const bool current = line >= conflict.current_start_line && line < conflict.current_end_line;
-      if (incoming || current) {
-        key = Mix(Mix(Mix(key, i), (incoming ? 1u : 0u) | (current ? 2u : 0u)),
-                  (conflict.valid ? 1u : 0u) | (conflict.resolved ? 2u : 0u) | (i == selected ? 4u : 0u));
-        key = Mix(key, static_cast<std::uint64_t>(conflict.last_choice));
-
+    for (const bool incoming : {true, false}) {
+      const std::optional<std::size_t> at = FindMergeTrackedConflictAtSourceLine(merge, visual, incoming);
+      if (!at.has_value() || *at >= merge.conflicts.size()) {
+        continue;
       }
+      const MergeTrackedConflict& conflict = merge.conflicts[*at];
+      key = Mix(Mix(Mix(key, *at), incoming ? 1u : 2u),
+                (conflict.valid ? 1u : 0u) | (conflict.resolved ? 2u : 0u) | (*at == selected ? 4u : 0u));
+      key = Mix(key, static_cast<std::uint64_t>(conflict.last_choice));
     }
     units.push_back({RowBand(geometry, row), key});
     ++painted_rows;
