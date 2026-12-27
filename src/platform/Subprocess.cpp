@@ -23,6 +23,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include "util/Log.h"
 #include "util/PosixFd.h"
 #include "util/PosixPipe.h"
 #include "util/ScopeExit.h"
@@ -252,9 +253,11 @@ std::string SearchPathIn(const std::vector<std::string>& environment) {
   return {};
 }
 
-void ReapChild(pid_t pid) {
-  while (waitpid(pid, nullptr, 0) < 0 && errno == EINTR) {
+int ReapChild(pid_t pid) {
+  int status = 0;
+  while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
   }
+  return status;
 }
 
 SubprocessResult RunSubprocessUninstrumented(const std::vector<std::string>& argv,
@@ -515,12 +518,14 @@ int StartDetachedProcess(const std::vector<std::string>& argv) {
     return errno;
   }
   if (exec_error != 0) {
-    ReapChild(pid);
+    (void)ReapChild(pid);
     return exec_error;
   }
-  std::thread([pid]() {
+  std::thread([pid, program = argv.front()]() {
     util::NameCurrentThread("child-reap");
-    ReapChild(pid);
+    if (const int status = ReapChild(pid); WIFEXITED(status) && WEXITSTATUS(status) != 0) {
+      util::Log(program + " exited with " + std::to_string(WEXITSTATUS(status)));
+    }
   }).detach();
   return 0;
 }
