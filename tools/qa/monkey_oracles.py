@@ -3060,6 +3060,11 @@ class ConflictRows:
     def _remote(self) -> dict[str, Any]:
         return _remote_of(self.app, self.mirror)
 
+    def _connect_failed(self) -> bool:
+        """Disconnected with a reason: a disconnect that was asked for has none."""
+        remote = self._remote()
+        return remote.get("state") == "disconnected" and bool(remote.get("error"))
+
     def _press(self, label: str) -> bool:
         """Clicks the Host Conflicts row called `label` once two looks find it in
         one place: the save that made the conflict also refreshes the lists above
@@ -3107,7 +3112,21 @@ class ConflictRows:
 
         def sides() -> tuple[str, str]:
             return _text_or_blank(mirror_file), _text_or_blank(host_file)
-        if not _await(self.app, self.RAISE_SECONDS, lambda: bool(self._remote().get("conflicts")) or sides() != (ours, theirs)):
+        def met() -> bool:
+            return bool(self._remote().get("conflicts")) or sides() != (ours, theirs)
+        # A first connection that fails (soak a732c2b00fd4: ssh took 8 s on a
+        # recorded run and the link was given up) leaves the project
+        # disconnected with the reason and a Reconnect row: the app does not
+        # retry by itself, so the run presses it once more. Still apart, the two
+        # never met, and whether it connects at all is RemoteConvergence's to say.
+        came = _await(self.app, self.RAISE_SECONDS, lambda: met() or self._connect_failed())
+        if came and not met():
+            self.app.send_line("remote-reconnect", record=False)
+            came = _await(self.app, self.RAISE_SECONDS, met)
+            if not came and self._connect_failed():
+                self.outcomes["not connected"] += 1
+                return []
+        if not came:
             self.outcomes["nothing happened"] += 1
             return [("remote", f"{name} was changed on both sides while apart and after "
                                f"{self.RAISE_SECONDS * q.SLOW_FACTOR:.0f} s there is no conflict and neither moved")]

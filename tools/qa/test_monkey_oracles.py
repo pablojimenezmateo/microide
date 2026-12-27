@@ -6838,6 +6838,8 @@ class _ConflictWorld:
             (side / "src").mkdir(parents=True)
             (side / "src" / "main.cpp").write_text("int main() {}\n")
         self.state = "not ready" if wrong == "not settled" else "ready"
+        self.error = ""
+        self.failed_connects = 0
         self.conflicts = 0
         self.ticked = False
         self.shown = False
@@ -6858,7 +6860,8 @@ class _ConflictWorld:
     def query(self, what, args=None):
         assert what == "status"
         return {"projectRoot": str(self.mirror),
-                "remote": {"state": self.state, "conflicts": self.conflicts, "filesPending": 0, "blocked": 0}}
+                "remote": {"state": self.state, "error": self.error, "conflicts": self.conflicts, "filesPending": 0,
+                           "blocked": 0}}
 
     def active_tab(self):
         return {"kind": self.tab}
@@ -6889,7 +6892,13 @@ class _ConflictWorld:
             self.typed = line[len("type "):].strip('"')
         elif line == "save" and self.wrong != "save does nothing":
             file.write_text(self.typed + file.read_text())
+        elif line == "remote-disconnect":
+            self.state = "disconnected"
+        elif line == "remote-reconnect" and self.failed_connects:
+            self.failed_connects -= 1
+            self.error = "connection closed: link dead"
         elif line == "remote-reconnect":
+            self.state, self.error = "ready", ""
             self.met_at = self.now
         elif line == "remote-conflicts":
             self.shown = True
@@ -7009,6 +7018,24 @@ class ConflictRowsTest(unittest.TestCase):
         self.assertEqual(found, [("data", "src/main.cpp was changed on both sides while apart and one side was taken "
                                           "without a conflict: the mirror opens with ['// both 5 on the host'], the "
                                           "host's with ['// both 5 on the host']")])
+
+    def test_a_connection_that_fails_is_asked_for_once_more(self) -> None:
+        # Soak a732c2b00fd4: the link died while the server started, the
+        # project stayed disconnected and the oracle blamed the conflict.
+        def fails(times):
+            def change(world):
+                world.failed_connects = times
+            return change
+        found, outcomes, world = self.judge(change=fails(1))
+        self.assertEqual((found, outcomes), ([], {"local: settled": 1}))
+        self.assertEqual(world.lines.count("remote-reconnect"), 2)
+        shared: collections.Counter[str] = collections.Counter()
+        self.judge(change=fails(2), outcomes=shared)
+        found, _, world = self.judge(change=fails(2), outcomes=shared)
+        self.assertEqual((found, dict(shared)), ([], {"not connected": 2}))
+        self.assertEqual(world.lines.count("remote-reconnect"), 2)
+        found, outcomes, _ = self.judge(wrong="raises nothing", change=fails(1))
+        self.assertEqual((found[0][0], outcomes), ("remote", {"nothing happened": 1}), "connected, it owes the conflict")
 
     def test_a_mirror_changed_without_a_conflict_is_told_side_by_side(self) -> None:
         found, _, _ = self.judge(wrong="mangles the mirror silently")
