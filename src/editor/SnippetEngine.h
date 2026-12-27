@@ -25,9 +25,13 @@ struct SnippetNestedLink {
   std::size_t parent_index = 0;
 };
 
+struct SnippetStopRange : SelectionRange {
+  std::size_t body_order = 0;
+};
+
 struct SnippetSessionState {
   bool active = false;
-  std::unordered_map<int, std::vector<SelectionRange>> ranges_by_tab;
+  std::unordered_map<int, std::vector<SnippetStopRange>> ranges_by_tab;
   std::vector<int> navigate_order;
   std::size_t navigate_index = 0;
   std::unordered_map<int, std::vector<std::string>> choices_by_tab;

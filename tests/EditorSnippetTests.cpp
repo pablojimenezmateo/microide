@@ -229,6 +229,22 @@ void TestSnippetTypingInANestedMirrorLeavesTheFirstLineOfItsMultiLineParentAlone
              (taken ? "took" : "declined") + " the text), got: " + SnippetBufferText(viewport));
 }
 
+void TestSnippetZeroWidthStopBeforeTheEditedOneStaysWhereItIs() {
+  TextViewport viewport;
+  SnippetSessionState session;
+  Expect(ExpandSnippetInAnEmptyDocument(viewport, session, "$2$1"), "fixture: the snippet expands");
+  Expect(SnippetBufferText(viewport).empty(),
+         "fixture: two bare stops expand to nothing, got: " + SnippetBufferText(viewport));
+  Expect(SnippetTryInsertText(viewport, session, "a"), "fixture: typing at the first stop is taken");
+  Expect(SnippetBufferText(viewport) == "a",
+         "fixture: the first stop holds 'a', got: " + SnippetBufferText(viewport));
+  Expect(SnippetNavigateTab(viewport, session, false), "fixture: Tab goes to the second stop");
+  Expect(SnippetTryInsertText(viewport, session, "b"),
+         "fixture: typing at the second stop is taken, tab 2: " + DescribeSnippetTab(session, 2));
+  Expect(SnippetBufferText(viewport) == "ba",
+         "the second stop is written before the first, got: " + SnippetBufferText(viewport));
+}
+
 void TestSnippetLinesTakeTheIndentationOfTheTriggerLine() {
   constexpr std::string_view kBody = "if (${1:ready}) {\n\t$0\n}\n\ndone();";
   struct Case {
@@ -1069,6 +1085,8 @@ void RegisterEditorSnippetTests(std::vector<TestCase>& tests) {
           TestSnippetTypingOverAPlaceholderLeavesItsMultiLineMirrorInPlace);
   AddTest(tests, "EditorSnippet/TypingInANestedMirrorLeavesTheFirstLineOfItsMultiLineParentAlone",
           TestSnippetTypingInANestedMirrorLeavesTheFirstLineOfItsMultiLineParentAlone);
+  AddTest(tests, "EditorSnippet/ZeroWidthStopBeforeTheEditedOneStaysWhereItIs",
+          TestSnippetZeroWidthStopBeforeTheEditedOneStaysWhereItIs);
   AddTest(tests, "EditorSnippet/ParseRejectsHugeTabId", TestSnippetParseRejectsHugeTabId);
   AddTest(tests, "EditorSnippet/ParseRejectsTooManyPlaceholders",
           TestSnippetParseRejectsTooManyPlaceholders);
