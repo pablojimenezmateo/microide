@@ -492,6 +492,32 @@ std::optional<std::vector<RemoteWorkspace::FetchedObject>> RemoteWorkspace::Fetc
       error);
 }
 
+std::optional<std::set<std::string>> RemoteWorkspace::HeldByHostSync(const std::vector<std::string>& paths,
+                                                                     std::string* error,
+                                                                     std::chrono::milliseconds timeout) {
+  constexpr std::uint64_t kOnlyWhetherItIsThere = 1;
+  std::set<std::string> held;
+  for (std::size_t from = 0; from < paths.size(); from += kMaxObjectsPerFetch) {
+    const std::size_t to = std::min(paths.size(), from + kMaxObjectsPerFetch);
+    std::vector<std::string> asked(paths.begin() + static_cast<std::ptrdiff_t>(from),
+                                   paths.begin() + static_cast<std::ptrdiff_t>(to));
+    std::optional<std::vector<FetchedObject>> objects = AwaitObjects(
+        [&](FetchDone done) {
+          return FetchObjects(std::move(asked), Lane::Interactive, std::move(done), kOnlyWhetherItIsThere);
+        },
+        connection_, timeout, error);
+    if (!objects.has_value()) {
+      return std::nullopt;
+    }
+    for (FetchedObject& object : *objects) {
+      if (!object.missing) {
+        held.insert(std::move(object.path));
+      }
+    }
+  }
+  return held;
+}
+
 std::optional<std::vector<RemoteWorkspace::FetchedObject>> RemoteWorkspace::ReadHostFileSync(
     std::string host_path, std::string* error, std::chrono::milliseconds timeout) {
   return AwaitObjects(

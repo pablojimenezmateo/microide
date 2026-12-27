@@ -5,6 +5,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -67,6 +68,9 @@ class RemoteWorkspace {
   std::optional<std::vector<FetchedObject>> FetchObjectsSync(
       std::vector<std::string> paths, Lane lane, std::string* error,
       std::chrono::milliseconds timeout = std::chrono::seconds(120));
+  static constexpr std::size_t kMaxObjectsPerFetch = 4096;
+  std::optional<std::set<std::string>> HeldByHostSync(const std::vector<std::string>& paths, std::string* error,
+                                                      std::chrono::milliseconds timeout = std::chrono::seconds(120));
   std::optional<std::vector<FetchedObject>> ReadHostFileSync(
       std::string host_path, std::string* error,
       std::chrono::milliseconds timeout = std::chrono::seconds(120));

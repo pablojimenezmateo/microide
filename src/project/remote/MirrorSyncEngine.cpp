@@ -896,7 +896,11 @@ void MirrorSyncEngine::SyncNow(std::optional<UntrackedFiles> swept) {
   tree_ops_.Drain();
   std::string error;
   std::optional<RemoteWorkspace::Manifest> manifest = workspace_.FetchManifestSync(&error);
-  if (!manifest.has_value()) {
+  std::optional<std::set<std::string>> ignored_by_host;
+  if (manifest.has_value()) {
+    ignored_by_host = workspace_.HeldByHostSync(PushedAndNeverListed(store_, manifest->rows), &error);
+  }
+  if (!ignored_by_host.has_value()) {
     {
       std::lock_guard lock(mutex_);
       status_.error = error.empty() ? "the host did not send its manifest" : std::move(error);
@@ -935,7 +939,7 @@ void MirrorSyncEngine::SyncNow(std::optional<UntrackedFiles> swept) {
     host_unreadable_.EndListing();
   }
   for (const Unlisted& gone : diff.unlisted) {
-    ReconcileDelete(gone.path, plan, gone.host_held);
+    ReconcileDelete(gone.path, plan, ignored_by_host->contains(gone.path) ? HostHeld::AsListed : gone.host_held);
   }
   HoldMassDelete(plan, previously_remote);
   TraceListing({.event = "listing",

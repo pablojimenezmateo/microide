@@ -820,7 +820,7 @@ void RemoteServer::HandleObjectFetch(Connection& connection, std::uint64_t id,
                                      const util::JsonValue& params) {
   const std::shared_ptr<ServedTree> served = TreeOf(connection);
   const util::JsonValue& objects = params["objects"];
-  if (!served || !objects.IsArray() || objects.AsArray().size() > 4096) {
+  if (!served || !objects.IsArray() || objects.AsArray().size() > remote::RemoteWorkspace::kMaxObjectsPerFetch) {
     ReplyInvalidParams(connection.peer, id, served != nullptr,
                        "objects must be an array of at most 4096");
     return;

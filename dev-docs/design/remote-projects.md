@@ -1056,6 +1056,10 @@ host notices when the link drops.
   is never compared by id: it was asked for after every removal and write the host
   had answered, so it settles them all. Batches are compared by id; the server
   sends a connection none before its first listing.
+- **A pushed file no listing names may be one the host ignores.** A file made here
+  under a `.gitignore` rule reaches the host and is never listed. Before a full
+  listing takes such a file for deleted, the client asks the host whether it is
+  there (`object/fetch` bounded to one byte), and keeps it when it is.
 - **The engine's own writes into `tree/` are not external changes locally
   either.** A pull is a temp+rename into the mirror, and the local
   `FileIndexWatcher` and the editor's external-change sweep see it like any other

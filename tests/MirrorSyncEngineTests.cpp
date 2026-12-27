@@ -743,6 +743,22 @@ void TestMirrorAPushedFileDeletedWhileTheLinkWasDownGoesWithTheReconnect() {
          "the host held it and no longer lists it, so it goes here too, whatever number the push was answered with");
 }
 
+void TestMirrorAFileMadeHereThatTheHostIgnoresStaysHere() {
+  MirrorSession session;
+  WriteFile(session.host / ".gitignore", "*.log\n");
+  RequireGitCommandSuccess(session.host, {"init", "-q"}, "the host is a repository");
+  session.Connect();
+  session.Sync();
+  WriteFile(session.Tree("notes.log"), "mine\n");
+  session.engine->NotifyLocalWrite("notes.log");
+  session.engine->Flush();
+  Expect(ReadFile(session.host / "notes.log") == "mine\n", "the host takes the file");
+  session.Sync();
+  session.Sync();
+  Expect(std::filesystem::exists(session.Tree("notes.log")),
+         "no listing names a file the host ignores, and that says nothing about it being gone");
+}
+
 pid_t PidIn(const std::filesystem::path& pid_file) {
   const std::string text = ReadFile(pid_file);
   const std::optional<std::int64_t> pid = util::ParseInt64(text.substr(0, text.find('\n')));
@@ -3383,6 +3399,8 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
           TestMirrorAFileMadeAgainWhileTheLinkWasDownComesWithTheReconnect);
   AddTest(tests, "MirrorSyncEngine/APushedFileDeletedWhileTheLinkWasDownGoesWithTheReconnect",
           TestMirrorAPushedFileDeletedWhileTheLinkWasDownGoesWithTheReconnect);
+  AddTest(tests, "MirrorSyncEngine/AFileMadeHereThatTheHostIgnoresStaysHere",
+          TestMirrorAFileMadeHereThatTheHostIgnoresStaysHere);
   AddTest(tests, "MirrorSyncEngine/ReconnectToANewServerFlushesTheJournal",
           TestMirrorReconnectToANewServerFlushesTheJournal);
   AddTest(tests, "MirrorSyncEngine/AClosedConnectionGivesAQueuedJobNoClient",
