@@ -79,7 +79,10 @@ PathMutationCoordinator::RetargetSpecialTabForRename(TabEntry& tab,
   const std::filesystem::path updated_current = update_merge_path(tab.merge->current_path);
   const std::filesystem::path updated_output = update_merge_path(tab.merge->output_path);
 
-  if (!preserve_unsaved_state) {
+  if (!preserve_unsaved_state && tab.merge->result_viewport.dirty()) {
+    if (tab.merge->follows_index) {
+      return TabRetargetOutcome::MustClose;
+    }
     auto rebuilt =
         operations_.build_merge_tab_entry(updated_base, updated_incoming, updated_current, updated_output);
     if (!rebuilt.has_value() || !rebuilt->merge.has_value()) {
