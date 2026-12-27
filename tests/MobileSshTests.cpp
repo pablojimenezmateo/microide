@@ -41,6 +41,7 @@
 #include "mobile/HostsStore.h"
 #include "mobile/LinkTerminalHost.h"
 #include "mobile/MobileBridge.h"
+#include "mobile/SocketDial.h"
 #include "mobile/MobileLink.h"
 #include "mobile/SecretBytes.h"
 #include "mobile/SshLink.h"
@@ -1140,11 +1141,72 @@ class BlackHole {
   }
 
   std::uint16_t port() const { return listener_.port; }
+  const sockaddr_in& address() const { return listener_.address; }
 
  private:
   LoopbackListener listener_;
   util::UniqueFd filler_;
 };
+
+addrinfo AddressOf(const sockaddr_in& address, const addrinfo* next) {
+  addrinfo info{};
+  info.ai_family = AF_INET;
+  info.ai_socktype = SOCK_STREAM;
+  info.ai_addrlen = sizeof address;
+  info.ai_addr = const_cast<sockaddr*>(reinterpret_cast<const sockaddr*>(&address));
+  info.ai_next = const_cast<addrinfo*>(next);
+  return info;
+}
+
+void TestAHostIsReachedOnItsSecondAddressWhenTheFirstNeverAnswers() {
+  const BlackHole drops(BlackHole::Kind::DropsConnects);
+  const LoopbackListener answers(8);
+  const addrinfo second = AddressOf(answers.address, nullptr);
+  const addrinfo first = AddressOf(drops.address(), &second);
+  const auto cancel = std::make_shared<project::remote::StreamCancel>();
+  std::string error;
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+  const std::optional<mobile::DialedSocket> dialed = mobile::DialFirstReachable(&first, cancel, deadline, &error);
+  Expect(dialed.has_value() && std::chrono::steady_clock::now() < deadline,
+         "the address that answers is reached with time left to greet it: " + error);
+  sockaddr_in peer{};
+  socklen_t length = sizeof peer;
+  Expect(::getpeername(dialed->fd.Get(), reinterpret_cast<sockaddr*>(&peer), &length) == 0 &&
+             ntohs(peer.sin_port) == answers.port,
+         "and it is the socket handed over");
+  cancel->Cancel();
+  char byte = 0;
+  Expect(::recv(dialed->fd.Get(), &byte, 1, 0) == 0, "which a cancel still ends");
+}
+
+void TestADialThatReachesNoAddressSaysWhy() {
+  const std::uint16_t closed = FreeLoopbackPort();
+  sockaddr_in refused{};
+  refused.sin_family = AF_INET;
+  refused.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  refused.sin_port = htons(closed);
+  const BlackHole drops(BlackHole::Kind::DropsConnects);
+  const addrinfo second = AddressOf(refused, nullptr);
+  const addrinfo first = AddressOf(refused, &second);
+  const auto cancel = std::make_shared<project::remote::StreamCancel>();
+  std::string error;
+  Expect(!mobile::DialFirstReachable(&first, cancel, std::chrono::steady_clock::now() + std::chrono::seconds(20), &error)
+              .has_value() &&
+             error == "Connection refused",
+         "addresses that refuse fail at once with the reason: " + error);
+  const addrinfo hole = AddressOf(drops.address(), nullptr);
+  std::thread canceller([&] { cancel->Cancel(); });
+  const bool reached =
+      mobile::DialFirstReachable(&hole, cancel, std::chrono::steady_clock::now() + std::chrono::seconds(20), &error)
+          .has_value();
+  canceller.join();
+  Expect(!reached && error == mobile::kDialCancelled, "a cancel ends a dial that hangs: " + error);
+  Expect(!mobile::DialFirstReachable(&hole, std::make_shared<project::remote::StreamCancel>(),
+                                     std::chrono::steady_clock::now(), &error)
+              .has_value() &&
+             error == "Timed out connecting",
+         "a dial out of time says so: " + error);
+}
 
 constexpr std::chrono::milliseconds kIntoTheHang{500};
 
@@ -1259,6 +1321,9 @@ void RegisterMobileSshTests(std::vector<TestCase>& tests) {
           TestClosingATerminalOnThePhoneEndsItForTheDesktopToo);
   AddTest(tests, "MobileSsh/ThePhoneAttachesToAHostTerminalTakesItsSizeAndTypesIntoIt",
           TestThePhoneAttachesToAHostTerminalTakesItsSizeAndTypesIntoIt);
+  AddTest(tests, "MobileSsh/AHostIsReachedOnItsSecondAddressWhenTheFirstNeverAnswers",
+          TestAHostIsReachedOnItsSecondAddressWhenTheFirstNeverAnswers);
+  AddTest(tests, "MobileSsh/ADialThatReachesNoAddressSaysWhy", TestADialThatReachesNoAddressSaysWhy);
   AddTest(tests, "MobileSsh/ALinkEndsAnAttemptAHostNeverAnswers", TestALinkEndsAnAttemptAHostNeverAnswers);
   AddTest(tests, "MobileSsh/ALinkEndsAnAttemptAHostBehindAJumpNeverAnswers",
           TestALinkEndsAnAttemptAHostBehindAJumpNeverAnswers);

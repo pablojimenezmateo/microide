@@ -8,15 +8,13 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
-#include <fcntl.h>
 #include <functional>
-#include <netdb.h>
-#include <poll.h>
 #include <string>
 #include <string_view>
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include "mobile/SocketDial.h"
 #include "mobile/SshChannelPump.h"
 #include "util/CrashPoint.h"
 #include "util/PosixFd.h"
@@ -101,87 +99,7 @@ class Deadline {
 
 constexpr std::string_view kTimedOut = "Timed out";
 
-constexpr std::string_view kCancelled = "cancelled";
-
-struct ConnectedSocket {
-  util::UniqueFd fd;
-  project::remote::StreamCancel::Registration on_cancel;
-};
-
-struct AddressesFree {
-  void operator()(addrinfo* addresses) const { ::freeaddrinfo(addresses); }
-};
-
-bool AwaitConnected(int fd, std::chrono::steady_clock::time_point deadline, std::string* error) {
-  pollfd watched{.fd = fd, .events = POLLOUT, .revents = 0};
-  for (;;) {
-    const auto left = std::chrono::ceil<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
-    const int ready = ::poll(&watched, 1, static_cast<int>(std::max<std::int64_t>(0, left.count())));
-    if (ready < 0 && errno == EINTR) {
-      continue;
-    }
-    if (ready <= 0) {
-      *error = "Timed out connecting";
-      return false;
-    }
-    int socket_error = 0;
-    socklen_t length = sizeof socket_error;
-    if (::getsockopt(fd, SOL_SOCKET, SO_ERROR, &socket_error, &length) != 0 || socket_error != 0) {
-      *error = std::strerror(socket_error != 0 ? socket_error : errno);
-      return false;
-    }
-    return true;
-  }
-}
-
-std::optional<ConnectedSocket> ConnectSocket(const HostEndpoint& endpoint,
-                                             const std::shared_ptr<project::remote::StreamCancel>& cancel,
-                                             const Deadline& deadline, std::string* error) {
-  addrinfo hints{};
-  hints.ai_family = AF_UNSPEC;
-  hints.ai_socktype = SOCK_STREAM;
-  addrinfo* found = nullptr;
-  const std::string port = std::to_string(endpoint.port);
-  if (const int failed = ::getaddrinfo(endpoint.address.c_str(), port.c_str(), &hints, &found); failed != 0) {
-    *error = "Could not resolve " + endpoint.address + ": " + ::gai_strerror(failed);
-    return std::nullopt;
-  }
-  const std::unique_ptr<addrinfo, AddressesFree> addresses(found);
-  for (const addrinfo* address = addresses.get(); address != nullptr; address = address->ai_next) {
-    ConnectedSocket connected{
-        .fd = util::UniqueFd(::socket(address->ai_family, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0)),
-        .on_cancel = {}};
-    if (!connected.fd.IsValid()) {
-      *error = std::strerror(errno);
-      continue;
-    }
-    util::UniqueFd duplicate(::fcntl(connected.fd.Get(), F_DUPFD_CLOEXEC, 0));
-    if (!duplicate.IsValid()) {
-      *error = std::strerror(errno);
-      continue;
-    }
-    connected.on_cancel = cancel->ShutDownOnCancel(std::move(duplicate));
-    const bool started =
-        ::connect(connected.fd.Get(), address->ai_addr, address->ai_addrlen) == 0 || errno == EINPROGRESS;
-    if (!started) {
-      *error = std::strerror(errno);
-    }
-    if (cancel->cancelled()) {
-      *error = kCancelled;
-      return std::nullopt;
-    }
-    if (started && AwaitConnected(connected.fd.Get(), deadline.at(), error)) {
-      return connected;
-    }
-    if (cancel->cancelled()) {
-      *error = kCancelled;
-      return std::nullopt;
-    }
-  }
-  return std::nullopt;
-}
-
-bool HandSocket(ssh_session session, ConnectedSocket& connected) {
+bool HandSocket(ssh_session session, DialedSocket& connected) {
   const socket_t fd = connected.fd.Get();
   if (ssh_options_set(session, SSH_OPTIONS_FD, &fd) != SSH_OK) {
     return false;
@@ -246,7 +164,7 @@ std::optional<SshFailure> Dial(ssh_session session, const HostEndpoint& endpoint
                                project::remote::StreamCancel::Registration& on_cancel) {
   SetEndpoint(session, endpoint);
   std::string error;
-  std::optional<ConnectedSocket> connected = ConnectSocket(endpoint, cancel, deadline, &error);
+  std::optional<DialedSocket> connected = DialHost(endpoint.address, endpoint.port, cancel, deadline.at(), &error);
   if (!connected.has_value()) {
     return Failure(SshStage::Connect, std::move(error));
   }
