@@ -77,20 +77,11 @@ history of a host terminal and a pull cut inside a file are now faults of the `r
   (`ControlSocketServer.cpp`), a git commit that fails (`GitCommitExecutor.cpp`), and a tree
   operation rolled back half way (`LocalTreeOps.cpp`).
 
-### TD-2026-12-27-489 — what the full read of `src/project/remote` and `src/server` left unfixed.
+### TD-2026-12-27-489 — two waits of the remote transport poll every millisecond.
 
-Its three confirmed defects are fixed (2026-12-27): the accept loop that spun without a free
-descriptor, a refused cancel of a port forward reported as done, and `microide-edit` losing the
-old text to a write cut short.
-
-Reported by the reader, not checked by a second one:
-
-- a `RemoteServerClient::Spawn` that times out leaves a host process nobody holds a handle to;
-- the output of an orphan past 4 MiB is dropped without a word;
-- `HashAt` and `RowsFor` guard only the last component of a path against symbolic links;
-- a mirror's folder maps `:` to `_`, so the hosts `h:22` and `h_22` share one;
-- `Flush` and `AwaitSendRoom` poll every millisecond;
-- the server's status table prints process arguments with their control characters.
+`RemoteFrameTransport::Flush` (the end of a link) and `RemoteServer::AwaitSendRoom` (a stream to a
+client that reads slowly) sleep a millisecond between two looks at what is unwritten. The rest of
+what the full read of `src/project/remote` and `src/server` found is fixed (2026-12-27).
 
 ### TD-2026-12-27-490 — what the full read of the editor, diff, merge, git and debug code left unfixed.
 
