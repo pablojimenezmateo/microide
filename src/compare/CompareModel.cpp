@@ -702,6 +702,17 @@ void BuildLineDiffOpsInto(std::span<const std::string_view> left_lines,
   }
 }
 
+ReusedLineDiff::ReusedLineDiff() : scratch_(std::make_unique<detail::DiffScratch>()) {}
+ReusedLineDiff::~ReusedLineDiff() = default;
+ReusedLineDiff::ReusedLineDiff(ReusedLineDiff&&) noexcept = default;
+ReusedLineDiff& ReusedLineDiff::operator=(ReusedLineDiff&&) noexcept = default;
+
+const DiffOps& ReusedLineDiff::Between(std::span<const std::string_view> left_lines,
+                                       std::span<const std::string_view> right_lines) {
+  BuildLineDiffOpsInto(left_lines, right_lines, CompareBuildOptions{}, *scratch_, ops_);
+  return ops_;
+}
+
 CompareBuildResult BuildCompareModelProfiled(const std::string& left, const std::string& right) {
   return BuildCompareModelProfiled(left, right, CompareBuildOptions{});
 }

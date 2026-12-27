@@ -173,4 +173,18 @@ void BuildLineDiffOpsInto(std::span<const std::string_view> left_lines,
                           DiffOps& ops,
                           LineDiffBuildStats* stats = nullptr);
 
+class ReusedLineDiff {
+ public:
+  ReusedLineDiff();
+  ~ReusedLineDiff();
+  ReusedLineDiff(ReusedLineDiff&&) noexcept;
+  ReusedLineDiff& operator=(ReusedLineDiff&&) noexcept;
+
+  const DiffOps& Between(std::span<const std::string_view> left_lines, std::span<const std::string_view> right_lines);
+
+ private:
+  std::unique_ptr<detail::DiffScratch> scratch_;
+  DiffOps ops_;
+};
+
 }

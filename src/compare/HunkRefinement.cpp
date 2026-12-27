@@ -28,6 +28,7 @@ struct RefineScratch {
   StructuralMatch match;
   std::vector<std::string_view> words_lhs;
   std::vector<std::string_view> words_rhs;
+  ReusedLineDiff word_diff;
   std::vector<LinePair> pairs;
   std::vector<std::uint64_t> best;
   std::vector<std::uint32_t> pred;
@@ -36,6 +37,12 @@ struct RefineScratch {
   std::vector<std::uint32_t> chain;
 
   void ReleaseIfLarge() {
+    constexpr std::size_t kRetainWords = 1024;
+    if (words_lhs.capacity() + words_rhs.capacity() > kRetainWords) {
+      std::vector<std::string_view>().swap(words_lhs);
+      std::vector<std::string_view>().swap(words_rhs);
+      word_diff = ReusedLineDiff();
+    }
     constexpr std::size_t kRetainTokens = 1u << 16;
     if (lhs.tokens.capacity() + rhs.tokens.capacity() > kRetainTokens) {
       lhs = DiffSyntaxTree();
@@ -155,8 +162,7 @@ void AddReplacedWords(std::span<const std::string_view> left_lines,
                       const DiffToken& rhs, HunkRefinement& out, RefineScratch& scratch) {
   SplitWords(lhs.text, scratch.words_lhs);
   SplitWords(rhs.text, scratch.words_rhs);
-  const DiffOps ops = BuildLineDiffOps(scratch.words_lhs, scratch.words_rhs);
-  for (const DiffOp& op : ops) {
+  for (const DiffOp& op : scratch.word_diff.Between(scratch.words_lhs, scratch.words_rhs)) {
     if (op.kind == DiffOpKind::Delete) {
       AddRange(left_lines, lhs.line, op.text.data(), op.text.data() + op.text.size(),
                out.left_spans);

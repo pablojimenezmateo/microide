@@ -12,6 +12,7 @@
 #include "compare/CompareMoves.h"
 #include "compare/HunkRefinement.h"
 #include "compare/StructuralDiff.h"
+#include "perf/AllocationCounter.h"
 #include "util/StringUtil.h"
 
 namespace microide::tests {
@@ -888,10 +889,43 @@ void TestNovelSpansNeverSplitACharacter() {
   }
 }
 
+void TestRefiningReplacedWordsAllocatesNothingOnceWarm() {
+  constexpr int kLines = 64;
+  std::string left;
+  std::string right;
+  for (int line = 0; line < kLines; ++line) {
+    left += "call(\"the quick brown fox " + std::to_string(line) + "\");\n";
+    right += "call(\"the slow brown fox " + std::to_string(line) + "\");\n";
+  }
+  const std::vector<std::string_view> left_lines = Lines(left);
+  const std::vector<std::string_view> right_lines = Lines(right);
+  const std::shared_ptr<const DiffSyntax> syntax = CSyntax();
+  compare::HunkRefinement refinement;
+  compare::RefineHunk(left_lines, right_lines, *syntax, refinement);
+#if MICROIDE_PERF_HARNESS_BUILD
+  const perf::AllocationSnapshot before = perf::Allocations::Snapshot();
+#endif
+  compare::RefineHunk(left_lines, right_lines, *syntax, refinement);
+#if MICROIDE_PERF_HARNESS_BUILD
+  const perf::AllocationDelta delta = perf::Allocations::DeltaSince(before);
+  Expect(delta.allocations == 0, "comparing the words of " + std::to_string(kLines) +
+                                     " replaced strings reuses its buffers, allocations: " +
+                                     std::to_string(delta.allocations));
+#endif
+  for (std::size_t index = 0; index < static_cast<std::size_t>(kLines); ++index) {
+    const std::string_view line = left_lines[index];
+    const auto& spans = refinement.left_spans[index];
+    Expect(spans.size() == 1 && line.substr(spans[0].start, spans[0].end - spans[0].start) == "quick",
+           "each line marks the one word that changed: " + std::string(line));
+  }
+}
+
 }
 
 void RegisterStructuralDiffTests(std::vector<TestCase>& tests) {
   AddTest(tests, "StructuralDiff/NovelSpansNeverSplitACharacter", TestNovelSpansNeverSplitACharacter);
+  AddTest(tests, "StructuralDiff/RefiningReplacedWordsAllocatesNothingOnceWarm",
+          TestRefiningReplacedWordsAllocatesNothingOnceWarm);
   AddTest(tests, "StructuralDiff/LexerReadsCommentsStringsAndOperators",
           TestLexerReadsCommentsStringsAndOperators);
   AddTest(tests, "StructuralDiff/LexerApostropheInWordIsNotAQuote",
