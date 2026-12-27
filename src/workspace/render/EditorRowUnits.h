@@ -34,6 +34,8 @@ struct EditorRowKeyInputs {
   const editor::FileDecorations* decorations = nullptr;
   bool rows_have_gaps = false;
   std::span<const std::size_t> sticky_lines;
+  std::span<const editor::BreakpointGutterMark> breakpoint_marks;
+  std::optional<std::size_t> execution_line;
   bool caret_drawn = false;
   std::span<const editor::PublishedDiagnostic> diagnostics;
   std::span<const std::pair<std::size_t, std::uint64_t>> occurrence_lines;

@@ -1618,7 +1618,6 @@ void WorkspaceShell::PrepareTextPaneUnits(FramePrepPass& pass, EditorPanesPass& 
   const auto setting = [this](std::string_view id, bool default_value) {
     return SettingFlagEnabled(GetSettingValue(id), default_value);
   };
-  const bool debug_enabled = panes.debug_enabled;
   const BufferSearchState& buffer_search = *panes.buffer_search;
   const bool find_shown = panes.find_shown;
   const bool focused = gi == focused_group;
@@ -1642,17 +1641,6 @@ void WorkspaceShell::PrepareTextPaneUnits(FramePrepPass& pass, EditorPanesPass& 
       .Add(viewport->horizontal_scroll());
   AddViewportLayout(pane_key, *viewport)
       .Add(reinterpret_cast<std::uintptr_t>(decorations));
-  if (debug_enabled) {
-    pane_key.Add(project_state.breakpoint_store.revision())
-        .Add(project_state.function_breakpoint_store.revision())
-        .Add(project_state.debug_execution.stopped)
-        .Add(project_state.debug_execution.focused_frame_index);
-    const auto& frames = project_state.debug_execution.frames;
-    if (project_state.debug_execution.focused_frame_index < frames.size()) {
-      const auto& frame = frames[project_state.debug_execution.focused_frame_index];
-      pane_key.Add(frame.line).Add(std::string_view(frame.source_path_normalized));
-    }
-  }
   {
     const editor::EditorViewModel& vm = paint.view_model;
     pane_key.Add(vm.sticky_lines.size());
@@ -1694,11 +1682,6 @@ void WorkspaceShell::PrepareTextPaneUnits(FramePrepPass& pass, EditorPanesPass& 
     if (vm.ghost_text_tail.has_value()) {
       pane_key.Add(vm.ghost_text_tail->visual_row).Add(vm.ghost_text_tail->text);
     }
-    pane_key.Add(vm.execution_line_index.has_value() ? *vm.execution_line_index + 1 : 0);
-    pane_key.Add(vm.breakpoint_gutter_marks.size());
-    for (const editor::BreakpointGutterMark& mark : vm.breakpoint_gutter_marks) {
-      pane_key.Add(mark.line_index).Add(mark.enabled).Add(mark.verified).Add(mark.has_condition).Add(mark.is_logpoint);
-    }
     if (paint.drop_indicator.has_value()) {
       pane_key.Add(paint.drop_indicator->line).Add(paint.drop_indicator->column);
     }
@@ -1716,6 +1699,8 @@ void WorkspaceShell::PrepareTextPaneUnits(FramePrepPass& pass, EditorPanesPass& 
       .decorations = decorations,
       .rows_have_gaps = !paint.view_model.row_gaps.empty(),
       .sticky_lines = paint.view_model.sticky_lines,
+      .breakpoint_marks = paint.view_model.breakpoint_gutter_marks,
+      .execution_line = paint.view_model.execution_line_index,
       .caret_drawn = paint.active && prepared_frame_draw_editor_caret_,
       .diagnostics = diagnostics,
       .occurrence_lines = focused && frame_state_.occurrence_viewport == viewport

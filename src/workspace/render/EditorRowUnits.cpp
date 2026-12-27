@@ -172,6 +172,14 @@ void FoldLineStatesIntoRows(const EditorRowKeyInputs& inputs, std::span<const Ro
   for (const auto& [line, hash] : inputs.extra_line_keys) {
     ForRowsOfLine(by_line, line, [&](std::size_t row) { fold_into(row, 0xE0, hash, 0); });
   }
+  for (const editor::BreakpointGutterMark& mark : inputs.breakpoint_marks) {
+    const std::uint64_t look = (mark.enabled ? 1u : 0u) | (mark.verified ? 2u : 0u) | (mark.has_condition ? 4u : 0u) |
+                               (mark.is_logpoint ? 8u : 0u);
+    ForRowsOfLine(by_line, mark.line_index, [&](std::size_t row) { fold_into(row, 0xB9, look, 0); });
+  }
+  if (inputs.execution_line.has_value()) {
+    ForRowsOfLine(by_line, *inputs.execution_line, [&](std::size_t row) { fold_into(row, 0xEC, 0, 0); });
+  }
   if (inputs.bracket_pair.has_value()) {
     const editor::BracketMatchPair& pair = *inputs.bracket_pair;
     ForRowsOfLine(by_line, pair.open_line, [&](std::size_t row) { fold_into(row, 0xB0, pair.open_column, 0); });

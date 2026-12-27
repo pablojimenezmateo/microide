@@ -4661,6 +4661,36 @@ void TestNewLinesAtTheEndOfAFileDamageNothingBelowTheLastRow() {
   }
 }
 
+void TestABreakpointInOneFileDamagesNoPaneOfAnother() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("breaks.txt", "zero\none\ntwo\nthree\nfour\nfive\nsix\nseven\n");
+  WriteFile(fixture.root / "other.txt", "alpha\nbeta\ngamma\n");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "set-setting debug.enabled on"), "debugger on");
+  Expect(TestAccess::ExecuteControlCommand(fixture.shell, "split-right").ok, "two panes");
+  TestAccess::OpenFileInNewTab(fixture.shell, fixture.root / "other.txt");
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "breaks.txt beside other.txt");
+  const SDL_FRect other = TestAccess::ActiveEditorPaneRect(fixture.shell);
+  const SDL_FRect breaks = TestAccess::InactiveEditorPaneRect(fixture.shell);
+  for (std::size_t line = 1; line <= 6; ++line) {
+    Expect(TestAccess::ExecuteControlCommand(fixture.shell,
+                                             "breakpoint-set " + fixture.file.string() + " " + std::to_string(line))
+               .ok,
+           "the breakpoint is set");
+    const workspace::RenderInvalidation damage = FrameDamage(fixture.shell, fixture.canvas, fixture.width,
+                                                             fixture.height,
+                                                             fixture.shell.ConsumePendingRenderInvalidation());
+    const std::string what = "a breakpoint on line " + std::to_string(line);
+    Expect(!damage.full && AnyRectIntersects(damage.rects, breaks), what + " repaints its dot: " +
+                                                                        DescribeRects(damage.rects));
+    Expect(!AnyRectIntersects(damage.rects, other),
+           what + " of breaks.txt repaints nothing of the pane showing other.txt (" +
+               DescribeRects(std::vector<SDL_FRect>{other}) + "): " + DescribeRects(damage.rects));
+    fixture.ExpectFresh(damage, what);
+  }
+}
+
 void TestTheVerifierIsToldOfEverySurfaceThatCoversDamage() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -13660,6 +13690,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestNewLinesAtTheEndOfAFileDamageNothingBelowTheLastRow);
   AddTest(tests, "QaFlowRegression/OpeningATabDamagesNoChromeThatDidNotChange",
           TestOpeningATabDamagesNoChromeThatDidNotChange);
+  AddTest(tests, "QaFlowRegression/ABreakpointInOneFileDamagesNoPaneOfAnother",
+          TestABreakpointInOneFileDamagesNoPaneOfAnother);
   AddTest(tests, "QaFlowRegression/TheVerifierIsToldOfEverySurfaceThatCoversDamage",
           TestTheVerifierIsToldOfEverySurfaceThatCoversDamage);
   AddTest(tests, "QaFlowRegression/OpeningLookAlikeFilesUnderAFindWithOptionsRepaintsOnlyWhatDiffers",
