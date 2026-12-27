@@ -13,6 +13,7 @@
 #include "project/remote/RemoteManifest.h"
 #include "project/remote/RemoteProtocol.h"
 #include "util/CrashPoint.h"
+#include "util/InvokeIfSet.h"
 #include "util/PerformanceCounters.h"
 
 namespace microide::project::remote {
@@ -241,9 +242,7 @@ std::shared_ptr<NotesSyncLink::Engine> NotesSyncLink::OpenEngine(std::string* er
               },
           .kept_twice =
               [this](const std::string& path, const std::string& copy) {
-                if (!Closing() && callbacks_.kept_twice) {
-                  callbacks_.kept_twice(path, copy);
-                }
+                util::InvokeIfSet(callbacks_.kept_twice, path, copy);
               },
           .save_waits =
               [this](const std::string& path) {

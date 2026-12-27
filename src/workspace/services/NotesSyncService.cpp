@@ -93,7 +93,6 @@ void NotesSyncService::Stop() {
       operations_.retire(std::move(retired));
     }
   }
-  unseen_copies_.clear();
   dismissed_news_.Clear();
   status_ = Link::Status{};
   synced_at_.reset();

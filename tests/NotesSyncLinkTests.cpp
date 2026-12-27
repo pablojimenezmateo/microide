@@ -524,6 +524,39 @@ void TestALinkThatQuitsStartsNoWatchOnTheSyncLock() {
   machine.link.reset();
 }
 
+void TestACopyKeptWhileTheLinkQuitsIsStillReported() {
+  LinkedMachine machine;
+  WriteFile(machine.notes / "plan.md", "a\nb\nc\n");
+  machine.Start(machine.Config());
+  Expect(machine.Reaches(NotesSyncLink::State::Synced), "the notes are linked to the hub");
+  Expect(WaitUntil([&]() { return std::filesystem::exists(machine.hub / "plan.md"); }, 20s), "plan is on the hub");
+  machine.link.reset();
+  WriteFile(machine.notes / "plan.md", "a\nb here\nc\n");
+  WriteFile(machine.hub / "plan.md", "a\nb there\nc\n");
+  g_link_is_quitting.store(false);
+  util::SetCrashPointHook(NoteWhatAQuittingLinkStarts);
+  std::atomic<bool> copy_is_written{false};
+  std::atomic<int> reported{0};
+  NotesSyncLink::Callbacks callbacks;
+  callbacks.materialized = [&](const std::vector<std::string>& paths) {
+    if (std::ranges::any_of(paths, [](const std::string& path) { return path.starts_with("plan (conflict"); })) {
+      copy_is_written.store(true);
+      g_link_is_quitting.wait(false);
+    }
+  };
+  callbacks.kept_twice = [&](const std::string&, const std::string&) { ++reported; };
+  machine.link = std::make_unique<NotesSyncLink>(machine.Config(), std::move(callbacks));
+  machine.link->Start();
+  Expect(WaitUntil([&]() { return copy_is_written.load(); }, 20s),
+         "the engine wrote the copy and is held before it says so");
+  machine.link->Quit();
+  machine.link.reset();
+  util::SetCrashPointHook(nullptr);
+  Expect(reported.load() == 1,
+         [&] { return "a copy that was kept while the link quit is reported: " + std::to_string(reported.load()); });
+  Expect(ReadFile(machine.notes / "plan.md") == "a\nb there\nc\n", "and the note took the hub's text");
+}
+
 void TestARefusedLinkTakesOverWhenTheHolderCloses() {
   LinkedMachine machine;
   auto first_window = std::make_unique<project::remote::MirrorLock>(machine.SyncFolder());
@@ -642,6 +675,7 @@ void RegisterNotesSyncLinkTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSyncLink/ASecondWindowOnTheSameNotesStartsNoEngineAndWritesNothing",
           TestASecondWindowOnTheSameNotesStartsNoEngineAndWritesNothing);
   AddTest(tests, "NotesSyncLink/ALinkThatQuitsStartsNoWatchOnTheSyncLock", TestALinkThatQuitsStartsNoWatchOnTheSyncLock);
+  AddTest(tests, "NotesSyncLink/ACopyKeptWhileTheLinkQuitsIsStillReported", TestACopyKeptWhileTheLinkQuitsIsStillReported);
   AddTest(tests, "NotesSyncLink/ALinkThatSyncsKeepsItsEngineWhenTheLockFileIsTouched",
           TestALinkThatSyncsKeepsItsEngineWhenTheLockFileIsTouched);
   AddTest(tests, "NotesSyncLink/ARefusedLinkTakesOverWhenTheHolderCloses", TestARefusedLinkTakesOverWhenTheHolderCloses);
