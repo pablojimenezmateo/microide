@@ -59,7 +59,7 @@ def flow_plugin_paint(app: q.App) -> None:
     and a click on it runs the command it named."""
     lines = {"underline": (255, 0, 255), "strikethrough": (0, 255, 255), "check": (254, 1, 2),
              "bookmark": (2, 254, 1), "diamond": (1, 2, 254), "dash": (254, 254, 3)}
-    open_file(app, "notes/paint.qalang", "first line\nsecond line\nthird\nfourth\n")
+    open_file(app, "qa-plugins/paint.qalang", "first line\nsecond line\nthird\nfourth\n")
     app.expect(not any(_pixels(app, color) for color in lines.values()), "none of the colours is on screen before")
     app.send("qa.lang.decorate")
     for name, color in lines.items():

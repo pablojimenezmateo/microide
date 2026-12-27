@@ -26,7 +26,7 @@ return ide.plugin({
     end)
 
     ctx.commands.add("qa.lang.decorate", function(cmd_ctx, args)
-      ctx.decorations.set("notes/paint.qalang", {
+      ctx.decorations.set("qa-plugins/paint.qalang", {
         text_styles = {
           { line = 1, start_col = 1, end_col = 6, underline = true, line_color = "#ff00ff" },
           { line = 2, whole_line = true, strike = true, line_color = "#00ffff" },

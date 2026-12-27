@@ -499,13 +499,17 @@ class ReachSourceTests(unittest.TestCase):
         self.assertLessEqual({f"snippet:{name}" for name in mk.SNIPPET_STEPS}, kinds, "every step is reachable")
 
     def test_a_plugin_action_puts_a_plugins_file_in_front_first(self) -> None:
-        monkey = _monkey(3, self.project)
-        key = monkey.plugin_action()
-        self.assertTrue(key.startswith("plugin:open-"), key)
-        self.assertEqual(monkey.app.sent[0][1], {"external": "plugin-files", "target": "", "counter": 1})
-        self.assertTrue((self.project / "notes.qaapi").is_file())
-        opened = self.lines(monkey)[0].split(" ", 1)[1].strip('"')
-        self.assertIn(str(Path(opened).relative_to(self.project)), mk.PLUGIN_FILES)
+        opened = set()
+        for seed in range(200):
+            monkey = _monkey(seed, self.project)
+            key = monkey.plugin_action()
+            self.assertEqual(monkey.app.sent[0][1], {"external": "plugin-files", "target": "", "counter": 1})
+            path = Path(self.lines(monkey)[0].split(" ", 1)[1].strip('"'))
+            self.assertTrue(path.is_file(), path)
+            opened.add(str(path.relative_to(self.project)))
+            if path.suffix != ".qalsp":
+                self.assertEqual(key, f"plugin:open-{path.suffix}")
+        self.assertEqual(opened, set(mk.PLUGIN_FILES))
 
     def test_a_scripted_servers_file_is_asked_for_a_workspace_edit(self) -> None:
         asked = set()

@@ -686,6 +686,7 @@ PLUGIN_FILES = {
     "qa-plugins/main.qalsp": "qa_name = 1\nuse qa_name\n",
     "qa-plugins/other.qalsp": "use qa_name\nuse qa_name\n",
     "qa-plugins/old.qalsp": "old\n",
+    "qa-plugins/paint.qalang": "begin\n<one>\n%% two\n%[ three\nfour ]%\n",
     "qa-plugins/snip.cpp": "#include <vector>\n\nint snip() {\n\n\n\n  return 0;\n}\n",
 }
 SNIPPET_FILE = "qa-plugins/snip.cpp"
@@ -1339,10 +1340,11 @@ PROFILE_PLUGINS: dict[str, tuple[str, ...]] = {
                 "qa-chaos-lsp", "qa-chaos-dap"),
     # Self-contained: no network, no tool to install (prettier and eslint run npx).
     # And tools/qa's own: every provider and event (qa-api), snippets, the save
-    # pipeline, a scripted language server whose edits reach other files (qa-lsp),
+    # pipeline, a scripted language server whose edits reach other files (qa-lsp), a
+    # language only a plugin describes, with decorations and an image (qa-language),
     # and registrations the host refuses (qa-broken).
     "plugins": ("surface-preview", "presentation-demo", "todo-highlight", "eol-annotations", "language-tools",
-                "qa-api", "qa-snippets", "qa-save", "qa-lsp", "qa-broken"),
+                "qa-api", "qa-snippets", "qa-save", "qa-lsp", "qa-language", "qa-broken"),
 }
 # Settings the plugin source flips: what plugin content is laid out and where.
 PLUGIN_SETTINGS = ("plugins.inline_surfaces", "plugins.code_lens_above")
