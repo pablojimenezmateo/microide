@@ -2,21 +2,30 @@
 
 #include <poll.h>
 
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
 #include "mobile/MobileBridge.h"
+#include "mobile/BridgeSupport.h"
 #include "mobile/NoteRewrite.h"
+#include "mobile/PhoneNotes.h"
 #include "platform/Trash.h"
 #include "project/NoteHistory.h"
 #include "project/FileWriteGate.h"
+#include "project/remote/NotesHubConnection.h"
+#include "project/remote/NotesSyncLink.h"
+#include "project/remote/RemoteProtocol.h"
 #include "support/PhoneFixture.h"
 #include "util/JsonValue.h"
 
@@ -280,6 +289,48 @@ void TestUnlinkingEndsTheLinkAndLosesNoChange() {
   Expect(fs::exists(phone.notes() / "left.md"), "the note is here");
   Expect(phone.Link()["ok"].AsBool() && phone.Wait([&](const JsonValue&) { return fs::exists(phone.hub / "left.md"); }),
          [&] { return "and it is on the hub once the notes are linked again:\n" + phone.Describe(); });
+}
+
+bool HasGone(project::remote::NotesSyncLink::Departure& departure) {
+  std::stop_source asked_once;
+  asked_once.request_stop();
+  return departure.AwaitUnless(asked_once.get_token());
+}
+
+void TestANewLinkStartsOnlyOnceTheOneBeforeItHasGone() {
+  PhoneNotes saved;
+  saved.ChooseHub();
+  const TemporaryDirectory files;
+  mobile::PhoneNotes phone(files.path(), "Test phone", [] {});
+  Expect(!phone.Prepare().has_value(), "the notes folder is made");
+  const std::string hub_id = Call(mi_hosts_list(saved.fixture.hosts().c_str()))["hosts"].AsArray().front()["id"].AsString();
+  std::shared_ptr<project::remote::NotesSyncLink::Departure> first_gone;
+  std::atomic<int> gone_when_the_next_connected{-1};
+  const auto hub = [&] {
+    project::remote::NotesHubConnector connect = project::remote::NotesHubOverStream(
+        {.opener = mobile::OpenerForSavedHost(saved.fixture.hosts(), hub_id, saved.fixture.UnwrappedKey("background")),
+         .hello = project::remote::MobileHello("test")});
+    return mobile::PhoneNotes::Hub{
+        .name = "hub",
+        .connect = [&, connect = std::move(connect)](project::remote::NotesHubConnection::Listener listener) {
+          if (first_gone != nullptr) {
+            gone_when_the_next_connected = HasGone(*first_gone) ? 1 : 0;
+          }
+          return connect(std::move(listener));
+        }};
+  };
+  phone.SyncWith(hub());
+  std::shared_ptr<mobile::PhoneNotes::Link> in_use = phone.link();
+  first_gone = in_use->Gone();
+  std::thread linking_again([&] { phone.SyncWith(hub()); });
+  const mobile::PhoneNotes::Link* first = in_use.get();
+  Expect(WaitUntil([&] { return phone.link().get() != first; }, kNotesBudget), "the notes let go of their first link");
+  in_use.reset();
+  linking_again.join();
+  Expect(gone_when_the_next_connected == 1,
+         "a call that still used the first link kept it alive, and the next link waited for it to go");
+  phone.StopSync();
+  Expect(phone.link() == nullptr, "unlinked, the notes hold no link");
 }
 
 void TestANoteDeletedOnTheHubIsRecentlyDeletedAndComesBack() {
@@ -726,6 +777,8 @@ void RegisterMobileNotesTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MobileNotes/InTheBackgroundOnWifiALargeAttachmentSyncs", [] { TestALargeAttachmentSyncs(true, true); });
   AddTest(tests, "MobileNotes/WithTheAppOpenALargeAttachmentSyncsOffWifi", [] { TestALargeAttachmentSyncs(false, false); });
   AddTest(tests, "MobileNotes/AWaitingAttachmentSyncsWhenTheAppIsOpened", TestAWaitingAttachmentSyncsWhenTheAppIsOpened);
+  AddTest(tests, "MobileNotes/ANewLinkStartsOnlyOnceTheOneBeforeItHasGone",
+          TestANewLinkStartsOnlyOnceTheOneBeforeItHasGone);
   AddTest(tests, "MobileNotes/UnlinkingEndsTheLinkAndLosesNoChange", TestUnlinkingEndsTheLinkAndLosesNoChange);
   AddTest(tests, "MobileNotes/ANoteDeletedOnTheHubIsRecentlyDeletedAndComesBack",
           TestANoteDeletedOnTheHubIsRecentlyDeletedAndComesBack);

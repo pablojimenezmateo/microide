@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <climits>
+#include <stop_token>
 #include <system_error>
 #include <utility>
 
@@ -183,10 +184,18 @@ void PhoneNotes::SyncWith(Hub hub) {
 }
 
 void PhoneNotes::StopSync() {
-  std::shared_ptr<Link> ended;
+  std::shared_ptr<Link::Departure> gone;
   {
+    std::shared_ptr<Link> ended;
     std::lock_guard lock(mutex_);
-    ended = std::exchange(link_, nullptr);
+    if (link_ != nullptr) {
+      last_link_gone_ = link_->Gone();
+      ended = std::exchange(link_, nullptr);
+    }
+    gone = last_link_gone_;
+  }
+  if (gone != nullptr) {
+    (void)gone->AwaitUnless(std::stop_token());
   }
 }
 

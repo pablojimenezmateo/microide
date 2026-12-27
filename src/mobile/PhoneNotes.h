@@ -131,6 +131,7 @@ class PhoneNotes {
   std::vector<KeptTwice> kept_twice_;
   std::uint64_t revision_ = 0;
   std::shared_ptr<Link> link_;
+  std::shared_ptr<Link::Departure> last_link_gone_;
 };
 
 }
