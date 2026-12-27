@@ -46,13 +46,12 @@ void SettingsStore::BindActiveProject(SettingsLayer* project) {
 
 void SettingsStore::Reindex() {
   std::unordered_map<std::string, std::string, TransparentHash, std::equal_to<>> next;
-  if (user_ != nullptr) {
-    for (const auto& [id, value] : *user_) {
-      next[id] = value;
+  for (const SettingsLayer* layer : {static_cast<const SettingsLayer*>(user_), static_cast<const SettingsLayer*>(project_),
+                                     static_cast<const SettingsLayer*>(&session_)}) {
+    if (layer == nullptr) {
+      continue;
     }
-  }
-  if (project_ != nullptr) {
-    for (const auto& [id, value] : *project_) {
+    for (const auto& [id, value] : *layer) {
       next[id] = value;
     }
   }
@@ -85,6 +84,7 @@ void SettingsStore::SetUser(std::string_view id, std::string value) {
     return;
   }
   settings_layer::Upsert(*user_, id, std::move(value));
+  settings_layer::Erase(session_, id);
   Reindex();
 }
 
@@ -93,17 +93,28 @@ void SettingsStore::SetProject(std::string_view id, std::string value) {
     return;
   }
   settings_layer::Upsert(*project_, id, std::move(value));
+  settings_layer::Erase(session_, id);
+  Reindex();
+}
+
+void SettingsStore::SetForSession(std::string_view id, std::string value) {
+  if (!IsValidSettingId(id)) {
+    return;
+  }
+  settings_layer::Upsert(session_, id, std::move(value));
   Reindex();
 }
 
 void SettingsStore::ResetUser(std::string_view id) {
-  if (user_ != nullptr && settings_layer::Erase(*user_, id)) {
+  const bool was_stored = user_ != nullptr && settings_layer::Erase(*user_, id);
+  if (settings_layer::Erase(session_, id) || was_stored) {
     Reindex();
   }
 }
 
 void SettingsStore::ResetProject(std::string_view id) {
-  if (project_ != nullptr && settings_layer::Erase(*project_, id)) {
+  const bool was_stored = project_ != nullptr && settings_layer::Erase(*project_, id);
+  if (settings_layer::Erase(session_, id) || was_stored) {
     Reindex();
   }
 }
@@ -114,6 +125,10 @@ const std::string* SettingsStore::FindInUserLayer(std::string_view id) const {
 
 const std::string* SettingsStore::FindInProjectLayer(std::string_view id) const {
   return project_ != nullptr ? settings_layer::Find(*project_, id) : nullptr;
+}
+
+const std::string* SettingsStore::FindInSessionLayer(std::string_view id) const {
+  return settings_layer::Find(session_, id);
 }
 
 }

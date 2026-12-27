@@ -871,7 +871,7 @@
     return shell.SetSettingValue(id, std::move(value), false);
   }
   static bool IsSettingTransient(const WorkspaceShell& shell, std::string_view id) {
-    return shell.context_.transient_setting_keys.count(std::string(id)) != 0;
+    return shell.settings_store_.FindInSessionLayer(id) != nullptr;
   }
   static void LoadThemes(WorkspaceShell& shell) { shell.MakePersistenceCoordinator().LoadThemes(); }
   static void SetRawUserSetting(WorkspaceShell& shell, std::string_view id, std::string value) {

@@ -30,6 +30,7 @@ class SettingsStore {
 
   void SetUser(std::string_view id, std::string value);
   void SetProject(std::string_view id, std::string value);
+  void SetForSession(std::string_view id, std::string value);
   void ResetUser(std::string_view id);
   void ResetProject(std::string_view id);
 
@@ -39,6 +40,8 @@ class SettingsStore {
 
   const std::string* FindInUserLayer(std::string_view id) const;
   const std::string* FindInProjectLayer(std::string_view id) const;
+  const std::string* FindInSessionLayer(std::string_view id) const;
+  const SettingsLayer& SessionLayer() const { return session_; }
 
  private:
   struct TransparentHash {
@@ -50,6 +53,7 @@ class SettingsStore {
 
   SettingsLayer* user_ = nullptr;
   SettingsLayer* project_ = nullptr;
+  SettingsLayer session_;
   std::unordered_map<std::string, std::string, TransparentHash, std::equal_to<>> resolved_;
   std::uint64_t revision_ = 0;
 };

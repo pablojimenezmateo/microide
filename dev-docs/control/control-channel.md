@@ -49,9 +49,10 @@ vocabulary, not a parallel control path.
   had been confusing for a while.
 - `--set <id> <value>` (repeatable) and the spec `settings` key apply the same
   values **transiently**: live this session but never written to the saved config.
-  They are tracked in `WorkspaceContext::transient_setting_keys` and stripped by
-  the persistence coordinator before `SaveUserConfig`/`SaveConfigState` serialize,
-  so a headless drive can flip `control.enabled`/`debug.enabled` without clobbering
+  They live in the session layer of `SettingsStore`, above the user's and the
+  project's stored values, which stay as they are and are what
+  `SaveUserConfig`/`SaveConfigState` write; a durable change of the same setting
+  ends its session value. So a headless drive can flip `control.enabled`/`debug.enabled` without clobbering
   the user's config. The debugger also auto-enables (transiently) when a spec
   carries breakpoints or a launch, removing the old ordering trap.
 

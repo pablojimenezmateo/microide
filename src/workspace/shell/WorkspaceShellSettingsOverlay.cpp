@@ -45,10 +45,10 @@ std::uint64_t MixCatalogText(std::uint64_t hash, std::string_view text) {
   return util::Fnv1aValue(util::Fnv1aBytes(hash, text), text.size());
 }
 
-std::uint64_t SettingsCatalogInputs(const WorkspaceContext& context, std::size_t plugin_reloads,
+std::uint64_t SettingsCatalogInputs(const WorkspaceContext& context, const SettingsLayer& session, std::size_t plugin_reloads,
                                     std::uint64_t theme_generation) {
   std::uint64_t hash = util::Fnv1aValue(util::Fnv1aValue(util::kFnv1aOffsetBasis, plugin_reloads), theme_generation);
-  for (const auto* layer : {&context.user_settings, &context.current_project_state.settings}) {
+  for (const auto* layer : {&context.user_settings, &context.current_project_state.settings, &session}) {
     hash = util::Fnv1aValue(hash, layer->size());
     for (const auto& [id, value] : *layer) {
       hash = MixCatalogText(MixCatalogText(hash, id), value);
@@ -66,7 +66,8 @@ std::uint64_t SettingsCatalogInputs(const WorkspaceContext& context, std::size_t
 std::optional<std::string> ValueInViewScope(const SettingsStore& store, const SettingsViewService& view,
                                             std::optional<SettingScope> scope, std::string_view id,
                                             std::optional<std::string> effective) {
-  if (scope.has_value() && view.WriteScopeFor(*scope) == SettingScope::User) {
+  if (scope.has_value() && view.WriteScopeFor(*scope) == SettingScope::User &&
+      store.FindInSessionLayer(id) == nullptr) {
     const std::string* user = store.FindInUserLayer(id);
     return user != nullptr ? std::optional<std::string>(*user) : std::nullopt;
   }
@@ -210,29 +211,23 @@ bool WorkspaceShell::WriteSettingValue(std::string_view id, std::string value,
 
   const bool write_user_layer = *scope == SettingScope::User || as_user_default;
 
-  if (persist) {
-    context_.transient_setting_keys.erase(std::string(id));
-  } else {
-    context_.transient_setting_keys.insert(std::string(id));
+  if (id == "ui.scale") {
+    if (const float* parsed = std::get_if<float>(&*parsed_builtin_value); parsed != nullptr) {
+      MakePersistenceCoordinator().ApplyUiScale(*parsed, false, false);
+    }
   }
-
-  if (write_user_layer) {
-    if (id == "ui.scale") {
-      if (const float* parsed = std::get_if<float>(&*parsed_builtin_value); parsed != nullptr) {
-        MakePersistenceCoordinator().ApplyUiScale(*parsed, false, false);
-      }
-    }
+  if (!persist) {
+    settings_store_.SetForSession(id, std::move(stored_value));
+  } else if (write_user_layer) {
     settings_store_.SetUser(id, std::move(stored_value));
-    ApplyCanonicalPreferenceSideEffects(id);
-    if (persist) {
-      MakePersistenceCoordinator().SaveUserConfig(PersistenceCoordinator::SaveReason::SettingChanged);
-    }
   } else {
     settings_store_.SetProject(id, std::move(stored_value));
-    ApplyCanonicalPreferenceSideEffects(id);
-    if (persist) {
-      MakePersistenceCoordinator().SaveConfigState(PersistenceCoordinator::SaveReason::SettingChanged);
-    }
+  }
+  ApplyCanonicalPreferenceSideEffects(id);
+  if (persist && write_user_layer) {
+    MakePersistenceCoordinator().SaveUserConfig(PersistenceCoordinator::SaveReason::SettingChanged);
+  } else if (persist) {
+    MakePersistenceCoordinator().SaveConfigState(PersistenceCoordinator::SaveReason::SettingChanged);
   }
   ApplyLiveSettings();
   NoteLayoutInputsChanged();
@@ -253,16 +248,21 @@ void WorkspaceShell::RefreshSettingsOverlayCatalog() {
     return;
   }
   const std::uint64_t inputs =
-      SettingsCatalogInputs(context_, reload_plugins_invocation_count_, theme_service_.Generation());
+      SettingsCatalogInputs(context_, settings_store_.SessionLayer(), reload_plugins_invocation_count_,
+                            theme_service_.Generation());
   if (settings_view_service_.CatalogBuiltFrom(inputs)) {
     return;
   }
   settings_view_service_.NoteCatalogBuiltFrom(inputs);
-  settings_view_service_.RebuildSettingsRows(
-      AllSettingInfos(plugin_runtime_.Host(), {theme_service_.Ids(), theme_service_.DisplayNames(), theme_service_.ActiveId()}),
-                                                context_.user_settings,
-                                                context_.current_project_state.settings,
-                                                BuildPluginToggleRows(plugin_runtime_.Host()));
+  std::vector<SettingInfo> infos = AllSettingInfos(
+      plugin_runtime_.Host(), {theme_service_.Ids(), theme_service_.DisplayNames(), theme_service_.ActiveId()});
+  for (SettingInfo& info : infos) {
+    if (const std::string* session = settings_store_.FindInSessionLayer(info.id); session != nullptr) {
+      info.value_in_effect = *session;
+    }
+  }
+  settings_view_service_.RebuildSettingsRows(infos, context_.user_settings, context_.current_project_state.settings,
+                                             BuildPluginToggleRows(plugin_runtime_.Host()));
 }
 
 void WorkspaceShell::TogglePluginEnabled(std::string_view plugin_id) {
@@ -413,10 +413,8 @@ bool WorkspaceShell::ResetSettingInScope(std::string_view id, SettingScope scope
     settings_store_.ResetProject(id);
   }
   if (id == "ui.scale") {
-    if (const auto parsed = util::ParseFloat(GetSettingValue("ui.scale").value_or("1.0"));
-        parsed.has_value()) {
-      MakePersistenceCoordinator().ApplyUiScale(*parsed, false, false);
-    }
+    MakePersistenceCoordinator().ApplyUiScale(std::get<float>(DefaultSettingValue(*FindBuiltinSettingSpec(id))), false,
+                                              false);
   }
   ApplyCanonicalPreferenceSideEffects(id);
   if (scope == SettingScope::User) {
@@ -437,7 +435,7 @@ void WorkspaceShell::ApplyCanonicalPreferenceSideEffects(std::string_view id) {
   auto& coordinator = MakePersistenceCoordinator();
   coordinator.MaterializeCanonicalPreferences();
   if (id == "editor.colorscheme") {
-    const std::string* stored = settings_layer::Find(context_.user_settings, id);
+    const std::string* stored = settings_store_.Resolve(id);
     (void)coordinator.ApplyColorscheme(stored != nullptr ? std::string_view(*stored) : render::kDefaultThemeId, false);
   }
 }

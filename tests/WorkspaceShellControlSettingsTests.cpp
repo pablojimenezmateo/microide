@@ -135,12 +135,67 @@ void TestTransientSettingNotPersisted() {
          "transient value should be visible live");
 
   WorkspaceShellTestAccess::SaveUserConfig(shell);
-  WorkspaceShellTestAccess::RestoreUserConfig(shell);
+  WorkspaceShell next;
+  WorkspaceShellTestAccess::RestoreUserConfig(next);
 
-  Expect(WorkspaceShellTestAccess::GetSettingValue(shell, "control.enabled") == "true",
+  Expect(WorkspaceShellTestAccess::GetSettingValue(next, "control.enabled") == "true",
          "durable setting should survive the persist/restore round-trip");
-  Expect(WorkspaceShellTestAccess::GetSettingValue(shell, "debug.enabled") != "true",
+  Expect(WorkspaceShellTestAccess::GetSettingValue(next, "debug.enabled") != "true",
          "transient setting must not persist to the saved config");
+}
+
+void TestASettingForOneStartKeepsTheStoredValue() {
+  using Access = WorkspaceShellTestAccess;
+  TemporaryDirectory temp;
+  ScopedAppHomes homes(temp.path() / "state", temp.path() / "config");
+  const std::filesystem::path project = temp.path() / "project";
+  WriteFile(project / "a.txt", "alpha\n");
+  const std::vector<std::pair<std::string, std::string>> stored = {
+      {"editor.wrap", "word"}, {"terminal.shell", "/bin/sh"}, {"ui.scale", "1.5"}};
+  const std::vector<std::pair<std::string, std::string>> for_one_start = {
+      {"editor.wrap", "off"}, {"terminal.shell", "/bin/bash"}, {"ui.scale", "2"}};
+  {
+    WorkspaceShell shell;
+    Expect(Access::OpenProjectTab(shell, project, false, false), "the project opens");
+    for (const auto& [id, value] : stored) {
+      Expect(Access::SetSettingValue(shell, id, value), "a stored value: " + id);
+    }
+    shell.Shutdown();
+  }
+  {
+    WorkspaceShell shell;
+    microide::workspace::WorkspaceStartupOptions options;
+    options.setting_overrides = for_one_start;
+    shell.SetStartupOptions(std::move(options));
+    shell.Initialize({});
+    for (const auto& [id, value] : for_one_start) {
+      Expect(Access::GetSettingValue(shell, id) == value, "in effect for this start: " + id);
+    }
+    Expect(Access::SetSettingValue(shell, "editor.autosave", "off") &&
+               Access::SetSettingValue(shell, "editor.tab_size", "3"),
+           "another setting changes, which writes both records");
+    shell.Shutdown();
+  }
+  WorkspaceShell shell;
+  shell.Initialize({});
+  for (const auto& [id, value] : stored) {
+    Expect(Access::GetSettingValue(shell, id) == value,
+           "the stored value is back: " + id + " is " + Access::GetSettingValue(shell, id).value_or("unset"));
+  }
+  Expect(Access::GetSettingValue(shell, "editor.tab_size") == "3", "and what was changed is kept");
+}
+
+void TestResettingTheUiScaleReturnsToItsDefault() {
+  using Access = WorkspaceShellTestAccess;
+  TemporaryDirectory temp;
+  ScopedAppHomes homes(temp.path() / "state", temp.path() / "config");
+  WorkspaceShell shell;
+  shell.Initialize({});
+  const std::optional<std::string> unset = Access::GetSettingValue(shell, "ui.scale");
+  Expect(Access::SetSettingValue(shell, "ui.scale", "1.5") && Access::GetSettingValue(shell, "ui.scale") != unset,
+         "fixture: another scale");
+  Expect(Access::ResetSettingToDefault(shell, "ui.scale"), "reset");
+  Expect(Access::GetSettingValue(shell, "ui.scale") == unset, "the scale is the default again");
 }
 
 void TestStartupOverridesAreTransient() {
@@ -622,6 +677,10 @@ void RegisterWorkspaceShellControlSettingsTests(std::vector<TestCase>& tests) {
           TestSettingsStepperStopsAtTheBounds);
   AddTest(tests, "WorkspaceShellControlSettings/TransientSettingNotPersisted",
           TestTransientSettingNotPersisted);
+  AddTest(tests, "WorkspaceShellControlSettings/ASettingForOneStartKeepsTheStoredValue",
+          TestASettingForOneStartKeepsTheStoredValue);
+  AddTest(tests, "WorkspaceShellControlSettings/ResettingTheUiScaleReturnsToItsDefault",
+          TestResettingTheUiScaleReturnsToItsDefault);
   AddTest(tests, "WorkspaceShellControlSettings/StartupOverridesAreTransient",
           TestStartupOverridesAreTransient);
   AddTest(tests, "WorkspaceShellControlSettings/RestoredSettingsAreCanonicalized",

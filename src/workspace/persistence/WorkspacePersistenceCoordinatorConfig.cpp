@@ -6,6 +6,7 @@
 #include <variant>
 
 #include "util/InvokeIfSet.h"
+#include "util/Parse.h"
 #include "workspace/git/CommitWorkflowState.h"
 #include "workspace/persistence/SettingsStore.h"
 #include "workspace/WorkspaceCommandParsing.h"
@@ -19,6 +20,7 @@ namespace microide::workspace {
 namespace {
 
 constexpr std::string_view kColorschemeSetting = "editor.colorscheme";
+constexpr std::string_view kUiScaleSetting = "ui.scale";
 
 }
 
@@ -47,8 +49,7 @@ bool PersistenceCoordinator::ApplyColorscheme(std::string_view name, bool persis
   }
   theme_service_.Apply(CurrentProjectState().root);
   if (persist && selection == ThemeService::Selection::Selected) {
-    settings_layer::Upsert(context_.user_settings, kColorschemeSetting, std::string(theme_service_.ActiveId()));
-    settings_store_.Reindex();
+    settings_store_.SetUser(kColorschemeSetting, std::string(theme_service_.ActiveId()));
     SaveUserConfig(SaveReason::SettingChanged);
   }
   return true;
@@ -70,7 +71,7 @@ void PersistenceCoordinator::EndColorschemePreview() {
 
 void PersistenceCoordinator::LoadThemes() {
   theme_service_.Load(render::UserThemeDirectory());
-  if (const std::string* chosen = settings_layer::Find(context_.user_settings, kColorschemeSetting)) {
+  if (const std::string* chosen = settings_store_.Resolve(kColorschemeSetting)) {
     theme_service_.SelectAtStartup(*chosen);
   }
   ReapplyColorscheme();
@@ -91,9 +92,18 @@ bool PersistenceCoordinator::ApplyUiScale(float scale,
 
   ui_scale_ = std::clamp(scale, kMinUiScale, kMaxUiScale);
   if (persist) {
+    settings_store_.SetUser(kUiScaleSetting, SerializeSettingValue(ui_scale_));
     SaveUserConfig(SaveReason::SettingChanged);
   }
   return true;
+}
+
+float PersistenceCoordinator::StoredUiScale() const {
+  if (settings_store_.FindInSessionLayer(kUiScaleSetting) == nullptr) {
+    return ui_scale_;
+  }
+  const std::string* stored = settings_store_.FindInUserLayer(kUiScaleSetting);
+  return stored != nullptr ? util::ParseFloat(*stored).value_or(1.0f) : 1.0f;
 }
 
 PersistenceCoordinator::UserConfigRead PersistenceCoordinator::RestoreUserConfig() {
@@ -122,22 +132,10 @@ PersistenceCoordinator::UserConfigRead PersistenceCoordinator::RestoreUserConfig
   }
 
   if (ApplyUiScale(state.ui_scale, false, false)) {
-    settings_layer::Upsert(context_.user_settings, "ui.scale", SerializeSettingValue(ui_scale_));
+    settings_layer::Upsert(context_.user_settings, kUiScaleSetting, SerializeSettingValue(ui_scale_));
   }
   settings_store_.Reindex();
   return beyond_doubt ? UserConfigRead::Whole : UserConfigRead::Doubtful;
-}
-
-void PersistenceCoordinator::StripTransientSettings(
-    std::vector<std::pair<std::string, std::string>>& settings) const {
-  if (context_.transient_setting_keys.empty()) {
-    return;
-  }
-  settings.erase(std::remove_if(settings.begin(), settings.end(),
-                                [&](const auto& entry) {
-                                  return context_.transient_setting_keys.count(entry.first) != 0;
-                                }),
-                 settings.end());
 }
 
 void PersistenceCoordinator::TellSettingNotSaved(SaveReason reason, const std::filesystem::path& config_path) const {
@@ -155,12 +153,11 @@ void PersistenceCoordinator::SaveUserConfig(SaveReason reason) const {
   }
 
   PersistedUserConfigState state{
-      .ui_scale = ui_scale_,
+      .ui_scale = StoredUiScale(),
       .settings = context_.user_settings,
       .disabled_keybinding_ids = context_.disabled_keybinding_ids,
       .disabled_plugin_ids = context_.disabled_plugin_ids,
   };
-  StripTransientSettings(state.settings);
   if (!operations_.persistence_service->SaveUserConfig(config_path, state)) {
     TellSettingNotSaved(reason, config_path);
   }
@@ -220,7 +217,6 @@ void PersistenceCoordinator::SaveConfigState(SaveReason reason) const {
   } else {
     persisted.commit_draft = state.sidebar.git.commit_workflow.loaded_persisted_draft;
   }
-  StripTransientSettings(persisted.settings);
   if (!operations_.persistence_service->SaveProjectConfig(config_path, persisted)) {
     TellSettingNotSaved(reason, config_path);
   }

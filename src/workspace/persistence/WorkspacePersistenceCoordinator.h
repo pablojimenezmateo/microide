@@ -121,8 +121,7 @@ class PersistenceCoordinator {
   const ProjectWorkspaceState& CurrentProjectState() const;
 
   void TellSettingNotSaved(SaveReason reason, const std::filesystem::path& config_path) const;
-  void StripTransientSettings(
-      std::vector<std::pair<std::string, std::string>>& settings) const;
+  float StoredUiScale() const;
 
   WorkspaceContext& context_;
   ThemeService& theme_service_;

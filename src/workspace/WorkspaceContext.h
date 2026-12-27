@@ -1,7 +1,6 @@
 #pragma once
 
 #include <filesystem>
-#include <set>
 #include <string>
 #include <string_view>
 
@@ -29,7 +28,6 @@ struct WorkspaceContext {
   std::vector<std::pair<std::string, std::string>> user_settings;
   std::vector<std::string> disabled_keybinding_ids;
   std::vector<std::string> disabled_plugin_ids;
-  std::set<std::string> transient_setting_keys;
   util::SmallVector<std::string_view, 8> hidden_rail_places;
   AgentStatusState agent_status;
   LiveDockState live_dock;

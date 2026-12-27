@@ -69,6 +69,30 @@ void TestResetRestoresUnderlyingLayer() {
   Expect(store.Resolve("debug.enabled") == nullptr, "resetting both layers unsets the key");
 }
 
+void TestASessionValueCoversTheStoredOnesUntilTheSettingIsChanged() {
+  SettingsStore store;
+  SettingsLayer user, project;
+  store.BindUserLayer(&user);
+  store.BindActiveProject(&project);
+  store.SetUser("a", "user");
+  store.SetProject("a", "project");
+  store.SetForSession("a", "session");
+  Expect(ResolveOr(store, "a", "?") == "session", "the session's value is in effect");
+  Expect(user.front().second == "user" && project.front().second == "project", "what is stored is untouched");
+  SettingsLayer other;
+  store.BindActiveProject(&other);
+  Expect(ResolveOr(store, "a", "?") == "session", "in another project too");
+  store.BindActiveProject(&project);
+  store.SetProject("a", "changed");
+  Expect(ResolveOr(store, "a", "?") == "changed", "a change ends it");
+  store.SetForSession("a", "session");
+  store.ResetProject("a");
+  Expect(ResolveOr(store, "a", "?") == "user", "and so does a reset");
+  store.SetForSession("only.session", "x");
+  store.ResetUser("only.session");
+  Expect(store.Resolve("only.session") == nullptr, "a reset of what is not stored ends it as well");
+}
+
 void TestRebindActiveProjectAfterMove() {
   SettingsLayer user;
   SettingsStore store;
@@ -159,6 +183,8 @@ void RegisterSettingsStoreTests(std::vector<TestCase>& tests) {
   AddTest(tests, "SettingsStore/UserLevelValueStillResolvesForAProjectScopedSetting",
           TestUserLevelValueStillResolvesForAProjectScopedSetting);
   AddTest(tests, "SettingsStore/ResetRestoresUnderlyingLayer", TestResetRestoresUnderlyingLayer);
+  AddTest(tests, "SettingsStore/ASessionValueCoversTheStoredOnesUntilTheSettingIsChanged",
+          TestASessionValueCoversTheStoredOnesUntilTheSettingIsChanged);
   AddTest(tests, "SettingsStore/RebindActiveProjectAfterMove", TestRebindActiveProjectAfterMove);
   AddTest(tests, "SettingsStore/ReindexAfterInPlaceReload", TestReindexAfterInPlaceReload);
 }
