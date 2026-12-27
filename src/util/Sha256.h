@@ -2,8 +2,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <filesystem>
-#include <optional>
 #include <span>
 #include <string>
 
@@ -29,7 +27,5 @@ class Sha256 {
 
 std::string Sha256Hex(std::span<const std::byte> data);
 std::string Sha256Hex(std::string_view data);
-
-std::optional<std::string> Sha256FileHex(const std::filesystem::path& path);
 
 }
