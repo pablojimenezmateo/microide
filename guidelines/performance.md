@@ -164,7 +164,7 @@ to a million more page faults per round while the files are open and worked on.
 What the pool leaves against the trim is in the main arena: the text buffers of
 the 2 to 16 MB files (`std::string`s under the risen mmap threshold: the document
 serialized for each rebuild, the file as read, its line endings made canonical),
-350 MB of them allocated per round; TD-2026-12-27-483. The `status` query's
+350 MB of them allocated per round; TD-2026-12-27-486. The `status` query's
 `heap.free` shows what the main arena holds.
 
 The perf harness counts `operator new` calls; a pooled buffer is not one, so a
