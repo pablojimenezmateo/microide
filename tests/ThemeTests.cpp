@@ -215,6 +215,9 @@ void ExpectTheGateNamesThePairTheVariantAndTheColumn() {
   const std::string sharp = first_failure(Replaced(dark, "dark Dark", "dark-contrast Sharp"));
   Expect(sharp == "no project open: text_muted on editor_background 6.36 < 7.00",
          "a high-contrast theme is held to the second column: " + sharp);
+  const std::string faint = first_failure(Replaced(dark, "text_muted               #8b98ab", "text_muted #8b98ab08"));
+  Expect(faint.starts_with("no project open: text_muted on editor_background 1."),
+         "a text colour is judged as it is seen, blended on what is below it: " + faint);
 }
 
 void ExpectAUserThemeFailingTheGateLoadsWithItsWarnings() {
