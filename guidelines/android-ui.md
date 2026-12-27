@@ -145,6 +145,7 @@ Unit tests in `android/app/src/test/kotlin/dev/pjimenez/microide/`, run by
 - `QuestionsAreAskedByOneControlTest`: no source outside `ui/theme` gives a Keep
   answer of its own; a question is `Question` or `AskFirst`.
 - `ControlsAreTouchTargetsTest`: whatever a `ui` source makes clicked, toggled or
-  selected declares the `TouchHeight` minimum.
+  selected, or takes presses for itself (`pointerInput`, as the key row does),
+  declares the `TouchHeight` minimum.
 - `MarksAreDrawnNotTypedTest`: none of the desktop's mark characters
   (`CheckMarksAreDrawnNotTyped`) stands in a source of the `ui` package.
