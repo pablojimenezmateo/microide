@@ -259,6 +259,21 @@ together with the budget and a socket registered with the cancel, and
 `android_res_cancel` drops the query. Its cost is a second, Android-only resolver
 path that the desktop tests cannot reach.
 
+Looked at again on 2026-12-27, and not fixed, because every cancellable lookup
+resolves fewer names than `getaddrinfo` does. `android_res_nquery` and the Java
+`DnsResolver.query` (API 29, with a `CancellationSignal`) are the same path in the
+platform: one raw query through `resolv_res_nsend`. In the DnsResolver module's
+sources that path sets no mDNS flag, walks no search domains and reads no hosts
+table; all three live in `getaddrinfo.cpp` only (`setMdnsFlag` and `res_searchN`
+in `dns_getaddrinfo`, `files_getaddrinfo`). So a host saved as `desk.local`, or by
+a short name that the network's search domain completes, would stop resolving.
+`android_getaddrinfofornetwork` keeps the semantics and blocks like `getaddrinfo`.
+What keeps every name is the blocking platform lookup on a thread that the attempt
+does not wait for (on the Kotlin side `InetAddress.getAllByName`, the addresses
+handed to the bridge), which is the parked thread that was rejected. The choice is
+the user's: fewer names with a real cancel, or every name with a pool thread held
+until the platform gives up (10 s measured).
+
 ### TD-2026-12-20-480 — two windows on one notes folder both ring its reminders.
 
 Each window runs a `NoteReminderService` over the same `<notes>/.reminders/`, so
