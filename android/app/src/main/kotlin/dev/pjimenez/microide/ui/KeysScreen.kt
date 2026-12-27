@@ -43,6 +43,7 @@ internal fun keysPage(loaded: Loaded<Map<KeyKind, KeyState>>): KeysPage =
 fun KeysScreen(keys: KeyRing, unlock: suspend () -> Boolean) {
     var generation by remember { mutableIntStateOf(0) }
     var problem by remember { mutableStateOf("") }
+    var isMaking by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val page = keysPage(loadedOffScreen(generation) { keys.states() } ?: return)
     val context = LocalContext.current
@@ -59,7 +60,8 @@ fun KeysScreen(keys: KeyRing, unlock: suspend () -> Boolean) {
             if (!locked) {
                 Line("Set a screen lock in the phone's settings first: the terminal key is usable only after you unlock.", Tone.Warning)
             }
-            PrimaryAction("Make keys", enabled = locked) {
+            PrimaryAction("Make keys", enabled = locked && !isMaking) {
+                isMaking = true
                 scope.launch {
                     problem = attempt({ it }) {
                         for (kind in offScreen { keys.missing() }) {
@@ -71,6 +73,7 @@ fun KeysScreen(keys: KeyRing, unlock: suspend () -> Boolean) {
                         }
                         ""
                     }
+                    isMaking = false
                     generation++
                 }
             }
