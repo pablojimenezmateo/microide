@@ -180,7 +180,7 @@ typed characters and five undos in each), resident set after each round's close
 | | resident after close | minor faults per round |
 | --- | --- | --- |
 | no release | 704 / 723 / 723 MB | 910k / 707k / 702k |
-| the pool, its release, every whole text pooled (two runs, 2026-12-28) | 198 / 199 / 218 MB and 181 / 181 / 181 MB | 849k / 807k / 811k |
+| the pool, its release, every whole text pooled (two runs, 2026-12-28) | 198 / 199 / 218 MB and 181 / 181 / 181 MB | 849k / 807k / 811k and 962k / 975k / 996k |
 | the same with only the rebuild's text pooled | 244 / 259 / 261 MB | 875k / 825k / 807k |
 | the pool with the rebuild's text a `std::string` | 273 / 309 / 311 MB | 871k / 801k / 793k |
 | `malloc_trim` after a close instead | 176 / 195 / 203 MB | 915k / 836k / 833k |
@@ -198,7 +198,9 @@ is the small allocations of a big view (the presentation rows' strings, the
 highlight states, the layout's width tables), freed into the arena they came
 from. It creeps: a third run of six rounds ended them at 178, 177, 178, 184, 192
 and 197 MB, `heap.free` going from 12 to 31 MB, and nothing here says where it
-levels off. Serializing the rebuild's text into a `std::string`
+levels off. The runs that keep less fault more: the second run and the first
+rounds of the third took about a million faults a round, against the trim's 833k
+to 915k. Serializing the rebuild's text into a `std::string`
 on the worker was measured too and rejected: its arena kept a 53 MB heap after
 one 50 MB diff (218 MB resident after the close instead of 169 MB). The `status` query's
 `heap.free` shows what the main arena holds.
