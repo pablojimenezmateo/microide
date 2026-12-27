@@ -167,6 +167,40 @@ void TestSnippetMultiLinePlaceholderKeepsItsEndColumnWhenAnEarlierStopGrows() {
          "the second stop selects its whole placeholder, got: '" + viewport.SelectedText() + "'");
 }
 
+void TestSnippetTypingOverAPlaceholderDropsTheStopsNestedInItAndKeepsTheirMirrorsOutside() {
+  TextViewport viewport;
+  SnippetSessionState session;
+  Expect(ExpandSnippetInAnEmptyDocument(viewport, session, "$3 ${1:a ${2:b ${3:c}}}$0"),
+         "fixture: the snippet expands");
+  Expect(SnippetBufferText(viewport) == "c a b c",
+         "fixture: the expansion is 'c a b c', got: " + SnippetBufferText(viewport));
+  Expect(SnippetTryInsertText(viewport, session, "x"), "fixture: typing over the first stop is taken");
+  Expect(SnippetBufferText(viewport) == "c x",
+         "fixture: the typed text replaces the placeholder, got: " + SnippetBufferText(viewport));
+  Expect(session.ranges_by_tab.count(2) == 0,
+         "tab 2 was inside the replaced placeholder and is gone, got: " +
+             DescribeSnippetTab(session, 2));
+  const auto outer = session.ranges_by_tab.find(3);
+  Expect(outer != session.ranges_by_tab.end() && outer->second.size() == 1,
+         "tab 3 keeps only its mirror outside the replaced placeholder, got: " +
+             DescribeSnippetTab(session, 3));
+}
+
+void TestSnippetTypingOverAPlaceholderDropsEveryLevelNestedInIt() {
+  TextViewport viewport;
+  SnippetSessionState session;
+  Expect(ExpandSnippetInAnEmptyDocument(viewport, session, "${1:a ${2:b ${3:c}}}$0"),
+         "fixture: the snippet expands");
+  Expect(SnippetBufferText(viewport) == "a b c",
+         "fixture: the expansion is 'a b c', got: " + SnippetBufferText(viewport));
+  Expect(SnippetTryInsertText(viewport, session, "x"), "fixture: typing over the first stop is taken");
+  Expect(SnippetBufferText(viewport) == "x",
+         "fixture: the typed text replaces the placeholder, got: " + SnippetBufferText(viewport));
+  Expect(session.ranges_by_tab.count(2) == 0 && session.ranges_by_tab.count(3) == 0,
+         "tabs 2 and 3 were inside the replaced placeholder and are gone, got tab 2: " +
+             DescribeSnippetTab(session, 2) + ", tab 3: " + DescribeSnippetTab(session, 3));
+}
+
 void TestSnippetLinesTakeTheIndentationOfTheTriggerLine() {
   constexpr std::string_view kBody = "if (${1:ready}) {\n\t$0\n}\n\ndone();";
   struct Case {
@@ -999,6 +1033,10 @@ void RegisterEditorSnippetTests(std::vector<TestCase>& tests) {
   AddTest(tests, "EditorSnippet/ABodyThatIsNoSnippetIsInsertedAsItIs", TestABodyThatIsNoSnippetIsInsertedAsItIs);
   AddTest(tests, "EditorSnippet/MultiLinePlaceholderKeepsItsEndColumnWhenAnEarlierStopGrows",
           TestSnippetMultiLinePlaceholderKeepsItsEndColumnWhenAnEarlierStopGrows);
+  AddTest(tests, "EditorSnippet/TypingOverAPlaceholderDropsTheStopsNestedInItAndKeepsTheirMirrorsOutside",
+          TestSnippetTypingOverAPlaceholderDropsTheStopsNestedInItAndKeepsTheirMirrorsOutside);
+  AddTest(tests, "EditorSnippet/TypingOverAPlaceholderDropsEveryLevelNestedInIt",
+          TestSnippetTypingOverAPlaceholderDropsEveryLevelNestedInIt);
   AddTest(tests, "EditorSnippet/ParseRejectsHugeTabId", TestSnippetParseRejectsHugeTabId);
   AddTest(tests, "EditorSnippet/ParseRejectsTooManyPlaceholders",
           TestSnippetParseRejectsTooManyPlaceholders);

@@ -672,58 +672,73 @@ static bool IsNestedInsideTab(const SnippetSessionState& session, int tab, std::
   return false;
 }
 
-static void DropPlaceholdersNestedInTab(SnippetSessionState& session, int edited_tab) {
-  std::vector<int> emptied_tabs;
-  for (auto& [tab, ranges] : session.ranges_by_tab) {
-    std::vector<std::size_t> new_index(ranges.size(), 0);
+constexpr std::size_t kDroppedRange = static_cast<std::size_t>(-1);
+
+using RangeRemap = std::unordered_map<int, std::vector<std::size_t>>;
+
+static RangeRemap RemapWithoutRangesNestedInTab(const SnippetSessionState& session, int edited_tab) {
+  RangeRemap remap;
+  for (const auto& [tab, ranges] : session.ranges_by_tab) {
+    std::vector<std::size_t> new_index(ranges.size());
     std::size_t kept = 0;
     for (std::size_t i = 0; i < ranges.size(); ++i) {
-      if (IsNestedInsideTab(session, tab, i, edited_tab)) {
-        new_index[i] = static_cast<std::size_t>(-1);
-        continue;
-      }
-      new_index[i] = kept;
-      ranges[kept++] = ranges[i];
+      new_index[i] = IsNestedInsideTab(session, tab, i, edited_tab) ? kDroppedRange : kept++;
     }
-    if (kept == ranges.size()) {
-      continue;
-    }
-    ranges.resize(kept);
-    std::vector<SnippetNestedLink> links;
-    links.reserve(session.nested_links.size());
-    for (SnippetNestedLink link : session.nested_links) {
-      if (link.tab == tab) {
-        if (new_index[link.index] == static_cast<std::size_t>(-1)) {
-          continue;
-        }
-        link.index = new_index[link.index];
-      }
-      if (link.parent_tab == tab) {
-        if (new_index[link.parent_index] == static_cast<std::size_t>(-1)) {
-          continue;
-        }
-        link.parent_index = new_index[link.parent_index];
-      }
-      links.push_back(link);
-    }
-    session.nested_links = std::move(links);
-    if (kept == 0) {
-      emptied_tabs.push_back(tab);
+    if (kept != ranges.size()) {
+      remap.emplace(tab, std::move(new_index));
     }
   }
-  for (const int tab : emptied_tabs) {
-    session.ranges_by_tab.erase(tab);
-    session.choices_by_tab.erase(tab);
-    session.choice_index_by_tab.erase(tab);
-    for (std::size_t i = 0; i < session.navigate_order.size();) {
-      if (session.navigate_order[i] != tab) {
-        ++i;
-        continue;
+  return remap;
+}
+
+static std::size_t RemappedIndex(const RangeRemap& remap, int tab, std::size_t index) {
+  const auto found = remap.find(tab);
+  return found == remap.end() ? index : found->second[index];
+}
+
+static void RelinkKeptRanges(SnippetSessionState& session, const RangeRemap& remap) {
+  std::vector<SnippetNestedLink> links;
+  links.reserve(session.nested_links.size());
+  for (SnippetNestedLink link : session.nested_links) {
+    link.index = RemappedIndex(remap, link.tab, link.index);
+    link.parent_index = RemappedIndex(remap, link.parent_tab, link.parent_index);
+    if (link.index != kDroppedRange && link.parent_index != kDroppedRange) {
+      links.push_back(link);
+    }
+  }
+  session.nested_links = std::move(links);
+}
+
+static void ForgetTab(SnippetSessionState& session, int tab) {
+  session.ranges_by_tab.erase(tab);
+  session.choices_by_tab.erase(tab);
+  session.choice_index_by_tab.erase(tab);
+  for (std::size_t i = 0; i < session.navigate_order.size();) {
+    if (session.navigate_order[i] != tab) {
+      ++i;
+      continue;
+    }
+    session.navigate_order.erase(session.navigate_order.begin() + static_cast<std::ptrdiff_t>(i));
+    if (i < session.navigate_index) {
+      --session.navigate_index;
+    }
+  }
+}
+
+static void DropPlaceholdersNestedInTab(SnippetSessionState& session, int edited_tab) {
+  const RangeRemap remap = RemapWithoutRangesNestedInTab(session, edited_tab);
+  RelinkKeptRanges(session, remap);
+  for (const auto& [tab, new_index] : remap) {
+    auto& ranges = session.ranges_by_tab[tab];
+    std::size_t kept = 0;
+    for (std::size_t i = 0; i < new_index.size(); ++i) {
+      if (new_index[i] != kDroppedRange) {
+        ranges[kept++] = ranges[i];
       }
-      session.navigate_order.erase(session.navigate_order.begin() + static_cast<std::ptrdiff_t>(i));
-      if (i < session.navigate_index) {
-        --session.navigate_index;
-      }
+    }
+    ranges.resize(kept);
+    if (kept == 0) {
+      ForgetTab(session, tab);
     }
   }
 }
