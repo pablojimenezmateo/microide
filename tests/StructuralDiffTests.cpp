@@ -557,6 +557,19 @@ void TestAHereStringIsNotAHereDocument() {
          "the lines after a here-string are not a here-document's body");
 }
 
+void TestAShiftInsideShellArithmeticIsNotAHereDocument() {
+  const std::string text = "m=$((1 << bit))\necho done";
+  const std::vector<std::string> tokens = Tokens(text, ShellSyntax());
+  Expect(tokens.size() >= 2 && tokens[tokens.size() - 2] == "echo" && tokens.back() == "done",
+         "the line after a shift by a variable is code, " + std::to_string(tokens.size()) + " tokens, the last: " +
+             (tokens.empty() ? std::string() : tokens.back()));
+  const std::vector<std::string_view> lines = Lines(text);
+  Expect(compare::ScanDiffLexState(lines, lines.size(), *ShellSyntax(), {}).code(),
+         "a shift inside $(( )) opens no here-document");
+  Expect(Tokens("if (( n << 1 > max )); then\ncat << EOF\nbody\nEOF", ShellSyntax()).back() == "body\nEOF",
+         "a here-document after a closed (( )) still opens");
+}
+
 void TestScanStateCarriesMultiLineTokens() {
   const auto state = [](const std::string& text, const std::shared_ptr<const DiffSyntax>& syntax) {
     const std::vector<std::string_view> lines = Lines(text);
@@ -926,6 +939,8 @@ void RegisterStructuralDiffTests(std::vector<TestCase>& tests) {
   AddTest(tests, "StructuralDiff/NovelCallSlidesOntoItsOwnLine", TestNovelCallSlidesOntoItsOwnLine);
   AddTest(tests, "StructuralDiff/RawStringsAreOneToken", TestRawStringsAreOneToken);
   AddTest(tests, "StructuralDiff/AHereStringIsNotAHereDocument", TestAHereStringIsNotAHereDocument);
+  AddTest(tests, "StructuralDiff/AShiftInsideShellArithmeticIsNotAHereDocument",
+          TestAShiftInsideShellArithmeticIsNotAHereDocument);
   AddTest(tests, "StructuralDiff/ScanStateCarriesMultiLineTokens", TestScanStateCarriesMultiLineTokens);
   AddTest(tests, "StructuralDiff/RegionLexedFromScannedStateAgreesWithAWholeLex",
           TestRegionLexedFromScannedStateAgreesWithAWholeLex);
