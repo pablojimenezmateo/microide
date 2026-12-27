@@ -125,7 +125,6 @@ class NotesService {
   NotesService& operator=(const NotesService&) = delete;
 
   [[nodiscard]] static const std::filesystem::path& Root();
-  [[nodiscard]] static std::optional<std::string> FolderOfPath(const std::filesystem::path& folder_path);
 
   [[nodiscard]] NotesFolderListings& Listings() { return listings_; }
   [[nodiscard]] const NotesFolderListings& Listings() const { return listings_; }

@@ -122,10 +122,6 @@ void NotesService::ShowCreatedNote(const std::filesystem::path& note, const std:
 
 const std::filesystem::path& NotesService::Root() { return notes::NotesRoot(); }
 
-std::optional<std::string> NotesService::FolderOfPath(const std::filesystem::path& folder_path) {
-  return notes::NotesFolderOf(folder_path);
-}
-
 bool NotesService::HasProject() const {
   return operations_.project_root && !operations_.project_root().empty();
 }
