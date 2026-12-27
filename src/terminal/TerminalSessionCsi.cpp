@@ -126,7 +126,7 @@ void TerminalSession::HandleEscapeSequenceLocked(std::string_view sequence) {
       cursor_row_ = CursorRowUpLocked(count_param());
       return;
     case 'B':
-      MoveCursorLocked(cursor_row_ + count_param(), cursor_column_);
+      MoveCursorLocked(CursorRowDownLocked(count_param()), cursor_column_);
       return;
     case 'C': {
       const std::size_t next_column = cursor_column_ + count_param();
@@ -139,7 +139,7 @@ void TerminalSession::HandleEscapeSequenceLocked(std::string_view sequence) {
       return;
     }
     case 'E':
-      MoveCursorLocked(cursor_row_ + count_param(), 0);
+      MoveCursorLocked(CursorRowDownLocked(count_param()), 0);
       return;
     case 'F':
       MoveCursorLocked(CursorRowUpLocked(count_param()), 0);
@@ -247,8 +247,14 @@ std::size_t TerminalSession::AddressingOriginRowLocked() const {
 }
 
 std::size_t TerminalSession::CursorRowUpLocked(std::size_t count) const {
-  const std::size_t floor_row = AddressingOriginRowLocked();
+  const std::size_t region_top = PrimaryScreenTopLocked() + ActiveScrollRegionTopLocked();
+  const std::size_t floor_row = cursor_row_ >= region_top ? region_top : PrimaryScreenTopLocked();
   return cursor_row_ >= floor_row + count ? cursor_row_ - count : floor_row;
+}
+
+std::size_t TerminalSession::CursorRowDownLocked(std::size_t count) const {
+  const std::size_t region_bottom = PrimaryScreenTopLocked() + ActiveScrollRegionBottomLocked();
+  return cursor_row_ <= region_bottom ? std::min(cursor_row_ + count, region_bottom) : cursor_row_ + count;
 }
 
 void TerminalSession::HandlePrivateCsiLocked(char final, char intermediate,

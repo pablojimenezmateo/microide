@@ -184,6 +184,7 @@ class TerminalSession {
   void HandleEscapeSequenceLocked(std::string_view sequence);
   std::size_t AddressingOriginRowLocked() const;
   std::size_t CursorRowUpLocked(std::size_t count) const;
+  std::size_t CursorRowDownLocked(std::size_t count) const;
   void HandlePrivateCsiLocked(char final, char intermediate, const std::vector<int>& params);
   void SoftResetLocked();
   void InsertLinesLocked(std::size_t count);
