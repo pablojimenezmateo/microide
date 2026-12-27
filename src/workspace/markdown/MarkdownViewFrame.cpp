@@ -86,6 +86,7 @@ std::uint64_t RowFingerprint(const PreparedFrameState::MarkdownViewPaint& view, 
   }
   return PaintFingerprint{}
       .Add(style)
+      .Add(view.id)
       .Add(generation)
       .Add(index)
       .Add(top)

@@ -648,6 +648,30 @@ struct PaintFixture {
   }
 };
 
+void TestAnotherViewOfEqualGenerationBroughtToThePaneIsPainted() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  PaintFixture p;
+  std::string other = RichDocument();
+  std::replace(other.begin(), other.end(), 'e', 'a');
+  WriteFile(p.f.plan, other);
+  p.f.State().focused_group_index = 0;
+  Expect(WorkspaceShellTestAccess::OpenFileInNewTab(p.f.shell, p.f.plan), "a second document opens");
+  Expect(p.f.Toggle(), "its view opens beside the first one's");
+  auto& group = p.f.State().editor_groups[1];
+  Expect(group.open_tabs.size() == 2, "fixture: both views share the group");
+  for (const std::size_t tab : {std::size_t{0}, std::size_t{1}}) {
+    group.active_tab_index = tab;
+    p.Settle();
+  }
+  Expect(p.Service().LayoutGeneration(group.open_tabs[0].stable_id) ==
+             p.Service().LayoutGeneration(group.open_tabs[1].stable_id),
+         "fixture: the two views were laid out equally often");
+  group.active_tab_index = 0;
+  p.ExpectFresh("the first document's view brought back to the pane");
+}
+
 void TestMarkdownViewRowDamageFollowsEveryStateTransition() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -1563,6 +1587,8 @@ void RegisterMarkdownViewTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MarkdownView/TheViewShowsUnsavedText", TestTheViewShowsUnsavedText);
   AddTest(tests, "MarkdownView/AViewOffScreenStartsNoJobAndCatchesUp", TestAViewOffScreenStartsNoJobAndCatchesUp);
   AddTest(tests, "MarkdownView/HeadingFacesLiveOnlyWhileAViewIsOpen", TestHeadingFacesLiveOnlyWhileAViewIsOpen);
+  AddTest(tests, "MarkdownView/AnotherViewOfEqualGenerationBroughtToThePaneIsPainted",
+          TestAnotherViewOfEqualGenerationBroughtToThePaneIsPainted);
   AddTest(tests, "MarkdownView/RowDamageFollowsEveryStateTransition", TestMarkdownViewRowDamageFollowsEveryStateTransition);
   AddTest(tests, "MarkdownView/ASettledViewDerivesNoDamage", TestASettledViewDerivesNoDamage);
   AddTest(tests, "MarkdownView/TheSourcesCaretBlinkingBesideASettledViewDamagesOnlyTheCaret",
