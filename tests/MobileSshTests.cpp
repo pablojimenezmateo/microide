@@ -1282,16 +1282,20 @@ Dial DialNow(mobile::HostLookup& lookup, const std::string& address, std::uint16
 struct HangingDial {
   HangingDial(mobile::HostLookup& lookup, std::chrono::steady_clock::time_point deadline)
       : dial(std::async(std::launch::async,
-                        [&lookup, deadline, given = cancel] { return DialNow(lookup, "desk", 1, deadline, given); })) {}
+                        [this, &lookup, deadline] {
+                          Dial ended = DialNow(lookup, "desk", 1, deadline, cancel);
+                          has_ended = true;
+                          return ended;
+                        })) {}
 
   Dial Cancelled() {
     cancel->Cancel();
-    Await([this] { return dial.wait_for(std::chrono::seconds(0)) == std::future_status::ready; },
-          "a cancel ends the attempt while its lookup hangs");
+    Await([this] { return has_ended.load(); }, "a cancel ends the attempt while its lookup hangs");
     return dial.get();
   }
 
   std::shared_ptr<project::remote::StreamCancel> cancel = std::make_shared<project::remote::StreamCancel>();
+  std::atomic<bool> has_ended = false;
   std::future<Dial> dial;
 };
 
