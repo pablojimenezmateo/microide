@@ -3609,6 +3609,36 @@ void TestTheDiagnosticSeverityFloorHoldsInAComparison() {
   Expect(TestAccess::DiffPaneDiagnosticCount(fixture.shell, 0) == 0, "a hint is under the floor in a comparison too");
 }
 
+void TestAComparisonsTitleIsFittedInTheFontItIsDrawnIn() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  const std::string title = "left" + std::string(120, 'm') + ".txt";
+  FlowFixture fixture(title, "one\n");
+  WriteFile(fixture.root / "right.txt", "two\n");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "set-setting editor.font_size 32"), "a big editor font");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "compare-files " + title + " right.txt"), "the comparison opens");
+  TestAccess::SettleCompareLoads(fixture.shell);
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the comparison");
+  std::vector<render::RecordedDraw> draws;
+  {
+    const render::DrawRecorder recorder(draws, true);
+    fixture.shell.Render(fixture.canvas.renderer(), fixture.width, fixture.height);
+  }
+  const workspace::CompareSurfaceLayout surface = TestAccess::ActiveCompareSurfaceLayout(fixture.shell);
+  int titles = 0;
+  for (const render::RecordedDraw& draw : draws) {
+    if (draw.extent.y != surface.header_y || !draw.what.starts_with("leftmmm")) {
+      continue;
+    }
+    ++titles;
+    Expect(draw.extent.x + draw.extent.w <= surface.right_x,
+           "the left title ends in its own pane, at " + std::to_string(draw.extent.x + draw.extent.w) + " of " +
+               std::to_string(surface.right_x));
+  }
+  Expect(titles == 1, "fixture: the left title is drawn once, not " + std::to_string(titles) + " times");
+}
+
 void TestADraggedTextsDropMarkStandsAtTheWrappedRowUnderThePointer() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -14404,6 +14434,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestGitSidebarRowDamageFollowsEveryStateTransition);
   AddTest(tests, "QaFlowRegression/SelectingAnotherConflictRepaintsTheOneWithAnEmptySide",
           TestSelectingAnotherConflictRepaintsTheOneWithAnEmptySide);
+  AddTest(tests, "QaFlowRegression/AComparisonsTitleIsFittedInTheFontItIsDrawnIn",
+          TestAComparisonsTitleIsFittedInTheFontItIsDrawnIn);
   AddTest(tests, "QaFlowRegression/TheDiagnosticSeverityFloorHoldsInAComparison",
           TestTheDiagnosticSeverityFloorHoldsInAComparison);
   AddTest(tests, "QaFlowRegression/ADraggedTextsDropMarkStandsAtTheWrappedRowUnderThePointer",

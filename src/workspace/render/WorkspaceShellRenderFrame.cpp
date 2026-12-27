@@ -369,8 +369,9 @@ void WorkspaceShell::DrawRect(SDL_Renderer* renderer,
   render::OutlineRect(renderer, rect, color);
 }
 
-std::string_view WorkspaceShell::TruncateLabelView(std::string_view text, float max_width) const {
-  return text_renderer_.TruncateToWidthEphemeralView(text, max_width);
+std::string_view WorkspaceShell::TruncateLabelView(const render::TextRenderer& font, std::string_view text,
+                                                   float max_width) {
+  return font.TruncateToWidthEphemeralView(text, max_width);
 }
 
 namespace {
@@ -1934,7 +1935,7 @@ void WorkspaceShell::PrepareTabStripUnits(FramePrepPass& pass) {
         chrome.groups[gi].breadcrumb, chrome.status_items,
         [](const PreparedFrameState::WindowChromePaint::StatusItem& item) { return item.left_aligned; });
     chrome.groups[gi].breadcrumb_text_x = text_x;
-    chrome.groups[gi].breadcrumb_label.assign(TruncateLabelView(Breadcrumb(gi).label, text_right - text_x));
+    chrome.groups[gi].breadcrumb_label.assign(TruncateLabelView(text_renderer_, Breadcrumb(gi).label, text_right - text_x));
   }
   for (std::size_t gi = 0; gi < kMaxEditorGroups; ++gi) {
     const bool present = gi < group_rects.groups.size() && gi < project_state.editor_groups.size();

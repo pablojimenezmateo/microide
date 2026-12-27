@@ -273,7 +273,7 @@ void WorkspaceShell::RenderMergeSurface(SDL_Renderer* renderer,
     }
     render::FillRect(renderer, action_rect, theme_.surface_raised);
     detail::DrawTextAction(
-        editor_text_renderer_, renderer, theme_, action_rect, TruncateLabelView(label, action_rect.w - 2.0f * ui::kGapL),
+        editor_text_renderer_, renderer, theme_, action_rect, TruncateLabelView(editor_text_renderer_, label, action_rect.w - 2.0f * ui::kGapL),
         detail::TextActionState{.hovered = chosen || (paint.pointer.has_value() &&
                                                       Contains(action_rect, paint.pointer->x, paint.pointer->y))});
   };
@@ -330,12 +330,12 @@ void WorkspaceShell::RenderMergeSurface(SDL_Renderer* renderer,
                    theme_.surface_raised);
     editor_text_renderer_.DrawString(renderer, surface.left_x + surface.gutter_width, base_y + 2.0f,
                               theme_.text_secondary,
-                              TruncateLabelView(merge_tab->base_label, content_width - 2.0f * kDiffPaneInset));
+                              TruncateLabelView(editor_text_renderer_, merge_tab->base_label, content_width - 2.0f * kDiffPaneInset));
     for (std::size_t row = 0; row < merge_tab->model.base_lines.size() && row < 4; ++row) {
       const float y = base_y + 2.0f + surface.line_height * static_cast<float>(row + 1);
       editor_text_renderer_.DrawString(renderer, surface.left_x + surface.gutter_width, y,
                                 theme_.text_secondary,
-                                TruncateLabelView(merge_tab->model.base_lines[row],
+                                TruncateLabelView(editor_text_renderer_, merge_tab->model.base_lines[row],
                                                   content_width - 2.0f * kDiffPaneInset));
     }
   }
@@ -346,7 +346,7 @@ void WorkspaceShell::RenderMergeSurface(SDL_Renderer* renderer,
   }
   const auto draw_title = [&](float column_x, float width, std::string_view label) {
     editor_text_renderer_.DrawString(renderer, column_x + surface.gutter_width, surface.header_y,
-                                     theme_.text_secondary, TruncateLabelView(label, width - kDiffPaneInset));
+                                     theme_.text_secondary, TruncateLabelView(editor_text_renderer_, label, width - kDiffPaneInset));
   };
   draw_title(surface.left_x, surface.left_width, merge_tab->incoming_label);
   draw_title(surface.center_x, surface.center_width, merge_tab->result_label);
