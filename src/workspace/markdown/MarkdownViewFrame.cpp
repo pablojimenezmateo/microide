@@ -54,6 +54,10 @@ SDL_Texture* TextureOf(const MarkdownLayout& layout, const MarkdownRow& row, ren
   return entry == nullptr ? nullptr : entry->texture;
 }
 
+float RowTop(const PreparedFrameState::MarkdownViewPaint& view, const MarkdownRow& row) {
+  return view.content.y + row.y - view.scroll;
+}
+
 std::optional<PreparedFrameState::MarkdownCodeActionsPaint> LayOutCodeActions(
     const PreparedFrameState::MarkdownViewPaint& view, const render::TextRenderer& ui, std::size_t index, float top) {
   const MarkdownRow& row = view.layout->rows[index];
@@ -97,6 +101,55 @@ std::uint64_t RowFingerprint(const PreparedFrameState::MarkdownViewPaint& view, 
       .Add(actions != nullptr ? actions->paste : SDL_FRect{})
       .Add(reinterpret_cast<std::uintptr_t>(texture))
       .value();
+}
+
+void LayOutVisibleRows(PreparedFrameState::MarkdownViewPaint& view, const MarkdownViewFrameInputs& inputs) {
+  if (view.layout == nullptr) {
+    return;
+  }
+  std::vector<std::uint64_t> missing;
+  const std::vector<MarkdownRow>& rows = view.layout->rows;
+  view.first_row = view.layout->FirstRowAtOrBelow(view.scroll);
+  view.end_row = view.first_row;
+  for (; view.end_row < rows.size() && rows[view.end_row].y - view.scroll < view.content.h; ++view.end_row) {
+    const MarkdownRow& row = rows[view.end_row];
+    if (row.kind == MarkdownRowKind::CodeActions) {
+      if (std::optional<PreparedFrameState::MarkdownCodeActionsPaint> laid_out =
+              LayOutCodeActions(view, *inputs.ui, view.end_row, RowTop(view, row))) {
+        view.code_actions.push_back(*laid_out);
+      }
+    }
+    view.textures.push_back(TextureOf(*view.layout, row, inputs.textures));
+    if (row.kind == MarkdownRowKind::Image && view.textures.back() == nullptr && inputs.textures != nullptr &&
+        !inputs.textures->Requested(view.layout->images[row.image_slot].key)) {
+      missing.push_back(view.layout->images[row.image_slot].key);
+    }
+  }
+  if (!missing.empty()) {
+    inputs.service->ReloadMissingImages(view.id, missing, inputs.textures->residency_generation());
+  }
+}
+
+void KeyVisibleRows(const PreparedFrameState::MarkdownViewPaint& view, std::uint64_t style, std::uint64_t generation,
+                    SDL_Renderer* renderer, std::vector<DerivedDamage::Unit>& units) {
+  const SDL_FRect& pane = view.rect;
+  units.push_back(DerivedDamage::Unit{.rect = render::SnapToDevicePixelsF(renderer, pane),
+                                      .fingerprint = PaintFingerprint{}.Add(style).Add(pane).value()});
+  auto actions = view.code_actions.begin();
+  for (std::size_t index = view.first_row; index < view.end_row; ++index) {
+    const MarkdownRow& row = view.layout->rows[index];
+    const float top = RowTop(view, row);
+    const bool has_actions = actions != view.code_actions.end() && actions->row == index;
+    const SDL_FRect band{pane.x, std::max(pane.y, top), pane.w,
+                         std::min(pane.y + pane.h, top + row.height) - std::max(pane.y, top)};
+    if (band.h > 0.0f) {
+      units.push_back(DerivedDamage::Unit{
+          .rect = render::SnapToDevicePixelsF(renderer, band),
+          .fingerprint = RowFingerprint(view, style, generation, index, top, view.textures[index - view.first_row],
+                                        has_actions ? &*actions : nullptr)});
+    }
+    actions += has_actions ? 1 : 0;
+  }
 }
 
 void ClearUnshown(PreparedFrameState& frame, std::size_t from) {
@@ -213,8 +266,6 @@ void PrepareMarkdownViewFrame(PreparedFrameState& frame, const MarkdownViewFrame
       view.layout.reset();
     }
     view.scroll = service->Scroll(tab.stable_id);
-    view.hovered_link = service->HoveredLink(tab.stable_id);
-    view.hovered_action = service->HoveredCodeAction(tab.stable_id);
     view.terminal_ready = terminal_ready;
     view.code_actions.clear();
     view.heading1 = service->HeadingFaces().level1.get();
@@ -222,43 +273,16 @@ void PrepareMarkdownViewFrame(PreparedFrameState& frame, const MarkdownViewFrame
     view.first_row = 0;
     view.end_row = 0;
     view.textures.clear();
-    units.push_back(DerivedDamage::Unit{.rect = render::SnapToDevicePixelsF(inputs.renderer, pane),
-                                        .fingerprint = PaintFingerprint{}.Add(style).Add(pane).value()});
-    if (view.layout == nullptr) {
-      continue;
-    }
-    const std::uint64_t generation = service->LayoutGeneration(tab.stable_id);
-    std::vector<std::uint64_t> missing;
-    const std::vector<MarkdownRow>& rows = view.layout->rows;
-    view.first_row = view.layout->FirstRowAtOrBelow(view.scroll);
-    view.end_row = view.first_row;
-    while (view.end_row < rows.size() && rows[view.end_row].y - view.scroll < content.h) {
-      const MarkdownRow& row = rows[view.end_row];
-      const float top = content.y + row.y - view.scroll;
-      SDL_Texture* texture = TextureOf(*view.layout, row, inputs.textures);
-      const PreparedFrameState::MarkdownCodeActionsPaint* actions = nullptr;
-      if (row.kind == MarkdownRowKind::CodeActions) {
-        if (std::optional<PreparedFrameState::MarkdownCodeActionsPaint> laid_out =
-                LayOutCodeActions(view, *inputs.ui, view.end_row, top)) {
-          view.code_actions.push_back(*laid_out);
-          actions = &view.code_actions.back();
-        }
-      }
-      view.textures.push_back(texture);
-      if (row.kind == MarkdownRowKind::Image && texture == nullptr && inputs.textures != nullptr &&
-          !inputs.textures->Requested(view.layout->images[row.image_slot].key)) {
-        missing.push_back(view.layout->images[row.image_slot].key);
-      }
-      const SDL_FRect band{pane.x, std::max(pane.y, top), pane.w,
-                           std::min(pane.y + pane.h, top + row.height) - std::max(pane.y, top)};
-      if (band.h > 0.0f) {
-        units.push_back(DerivedDamage::Unit{.rect = render::SnapToDevicePixelsF(inputs.renderer, band),
-                                            .fingerprint = RowFingerprint(view, style, generation, view.end_row, top, texture, actions)});
-      }
-      ++view.end_row;
-    }
-    if (!missing.empty()) {
-      service->ReloadMissingImages(tab.stable_id, missing, inputs.textures->residency_generation());
+    LayOutVisibleRows(view, inputs);
+  }
+  if (inputs.pointer.has_value()) {
+    (void)HoverMarkdownView(*service, HitMarkdownView(frame, inputs.pointer->x, inputs.pointer->y));
+  }
+  for (PreparedFrameState::MarkdownViewPaint& view : frame.markdown_views) {
+    if (view.shown) {
+      view.hovered_link = service->HoveredLink(view.id);
+      view.hovered_action = service->HoveredCodeAction(view.id);
+      KeyVisibleRows(view, style, service->LayoutGeneration(view.id), inputs.renderer, units);
     }
   }
   std::array<MarkdownViewService::ViewId, kMaxEditorGroups> shown{};
@@ -297,6 +321,12 @@ std::optional<MarkdownViewHit> HitMarkdownView(const PreparedFrameState& frame, 
         .link = in_content ? view.layout->LinkAt(x - view.content.x, y - view.content.y + view.scroll) : 0u};
   }
   return std::nullopt;
+}
+
+bool HoverMarkdownView(MarkdownViewService& service, const std::optional<MarkdownViewHit>& hit) {
+  const MarkdownViewHit hovered = hit.value_or(MarkdownViewHit{});
+  const bool link_changed = service.SetHoveredLink(hovered.id, hovered.link);
+  return service.SetHoveredCodeAction(hovered.id, hovered.action) || link_changed;
 }
 
 }

@@ -31,6 +31,7 @@ struct MarkdownViewFrameInputs {
   const ProjectWorkspaceState* state = nullptr;
   MarkdownViewService* service = nullptr;
   render::SurfaceTextureCache* textures = nullptr;
+  std::optional<SDL_FPoint> pointer;
   std::function<void(const SDL_FRect&)> damage;
 };
 
@@ -48,5 +49,6 @@ MarkdownLayoutMetrics MarkdownViewMetrics(const render::TextRenderer& ui, const 
 SDL_FRect MarkdownViewContentRect(const SDL_FRect& pane);
 void PrepareMarkdownViewFrame(PreparedFrameState& frame, const MarkdownViewFrameInputs& inputs);
 std::optional<MarkdownViewHit> HitMarkdownView(const PreparedFrameState& frame, float x, float y);
+bool HoverMarkdownView(MarkdownViewService& service, const std::optional<MarkdownViewHit>& hit);
 
 }

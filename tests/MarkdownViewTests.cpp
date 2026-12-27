@@ -1319,6 +1319,26 @@ struct LinkFixture {
   const TabEntry& SourceGroupTab() { return f.State().editor_groups[0].active_tab(); }
 };
 
+void TestTheHoveredLinkIsTheOneUnderAStillPointer() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  LinkFixture p;
+  p.f.shell.Render(p.canvas.renderer(), LinkFixture::kWidth, LinkFixture::kHeight);
+  const SDL_FPoint guide = p.PointOf("guide");
+  (void)DispatchEvents(p.f.shell, {MouseMotionEvent(guide.x, guide.y)});
+  Expect(p.Service().HoveredLink(p.View().id) != 0, "the pointer over a link hovers it");
+  Expect(p.Service().MaxScroll(p.View().id) >= p.View().layout->metrics.ui.line, "fixture: the view scrolls");
+  p.Service().ScrollLines(p.View().id, 1);
+  p.f.shell.Render(p.canvas.renderer(), LinkFixture::kWidth, LinkFixture::kHeight);
+  Expect(p.View().hovered_link == p.View().layout->LinkAt(guide.x - p.View().content.x,
+                                                          guide.y - p.View().content.y + p.View().scroll),
+         "the link is let go in the frame that scrolls it away from the pointer");
+  p.Service().ScrollLines(p.View().id, -1);
+  p.f.shell.Render(p.canvas.renderer(), LinkFixture::kWidth, LinkFixture::kHeight);
+  Expect(p.View().hovered_link != 0, "and hovered again in the one that brings it back");
+}
+
 void TestHoveringALinkShowsWhereItGoes() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -1607,6 +1627,8 @@ void RegisterMarkdownViewTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MarkdownView/AnImageShorterThanALineHasNoTextPlaceholder",
           TestAnImageShorterThanALineHasNoTextPlaceholder);
   AddTest(tests, "MarkdownView/AnEditedImageIsPickedUp", TestAnEditedImageIsPickedUp);
+  AddTest(tests, "MarkdownView/TheHoveredLinkIsTheOneUnderAStillPointer",
+          TestTheHoveredLinkIsTheOneUnderAStillPointer);
   AddTest(tests, "MarkdownView/HoveringALinkShowsWhereItGoes", TestHoveringALinkShowsWhereItGoes);
   AddTest(tests, "MarkdownView/ClickingALinkOpensWhatItPointsAt", TestClickingALinkOpensWhatItPointsAt);
   AddTest(tests, "MarkdownView/TheUiQueryReadsTheViewsRows", TestTheUiQueryReadsTheViewsRows);

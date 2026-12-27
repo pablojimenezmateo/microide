@@ -2447,6 +2447,10 @@ void WorkspaceShell::PrepareSidebarSurfaces(FramePrepPass& pass) {
   PrepareMenuBarSurface(pass);
   PrepareSettingsCardSurface(pass);
   PrepareShortcutsTabSurface(pass);
+  const bool pointer_reaches_panes =
+      last_mouse_position_valid_ && context_.interaction_state.drag_target == DragTarget::None &&
+      !pass.project_state->overlay.visible && !context_.prompts.dirty_visible &&
+      !MenuSurfaceCapturingMouse() && !OverFloatingSidebarPanel(pass.layout, last_mouse_x_, last_mouse_y_);
   PrepareMarkdownViewFrame(frame_state_,
                            MarkdownViewFrameInputs{
                                .renderer = pass.renderer,
@@ -2460,6 +2464,9 @@ void WorkspaceShell::PrepareSidebarSurfaces(FramePrepPass& pass) {
                                .service = AnyMarkdownViewTab(*pass.project_state) ? &MakeMarkdownViewService()
                                                                                   : glue_->markdown_view_service.get(),
                                .textures = &surface_texture_cache_,
+                               .pointer = pointer_reaches_panes
+                                              ? std::optional(SDL_FPoint{last_mouse_x_, last_mouse_y_})
+                                              : std::nullopt,
                                .damage = [this](const SDL_FRect& rect) { RequestRedrawRect(rect); },
                            });
 }

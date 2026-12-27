@@ -118,9 +118,6 @@ Its confirmed defects are fixed (2026-12-27) except these, each read in the code
   renderers and the cache drop what they hold, and a test that sends the event.
 - **A plugin's picture that the cache evicted** comes back only when the plugin publishes it again:
   the encoded bytes are not kept.
-- **The hovered link or code button of a Markdown view** is looked for when the pointer moves. After a
-  scroll with the wheel or an edit, the old one stays marked until the next motion. Needed: the
-  hit of a still pointer in `PrepareMarkdownViewFrame`, before the rows are keyed.
 - `MeasureWidth` of more than 8192 continuation bytes in a row, and an arc drawn with a colour that
   has an alpha (`GlyphPen.h`), whose segments overlap.
 - Long functions: `RenderMergeSurface` (305 lines), `RenderCompareSurface` (245),

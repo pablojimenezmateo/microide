@@ -499,17 +499,11 @@ bool WorkspaceShell::MotionHover(const SDL_Event& event, const WorkspaceLayout& 
   }
 
   if (glue_->markdown_view_service != nullptr) {
-    const std::optional<MarkdownViewHit> hit =
-        context_.current_project_state.overlay.visible ||
-                OverFloatingSidebarPanel(layout, event.motion.x, event.motion.y)
-            ? std::nullopt
-            : HitMarkdownView(frame_state_, static_cast<float>(event.motion.x), static_cast<float>(event.motion.y));
-    hover_visual_changed = glue_->markdown_view_service->SetHoveredLink(hit.has_value() ? hit->id : 0,
-                                                                         hit.has_value() ? hit->link : 0) ||
-                           hover_visual_changed;
+    const bool covered = context_.current_project_state.overlay.visible ||
+                         OverFloatingSidebarPanel(layout, event.motion.x, event.motion.y);
     hover_visual_changed =
-        glue_->markdown_view_service->SetHoveredCodeAction(hit.has_value() ? hit->id : 0,
-                                                           hit.has_value() ? hit->action : MarkdownCodeAction{}) ||
+        HoverMarkdownView(*glue_->markdown_view_service,
+                          covered ? std::nullopt : HitMarkdownView(frame_state_, event.motion.x, event.motion.y)) ||
         hover_visual_changed;
   }
 
