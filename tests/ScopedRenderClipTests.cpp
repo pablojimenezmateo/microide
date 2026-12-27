@@ -1,5 +1,6 @@
 #include "TestSupport.h"
 #include "TestSupportSdl.h"
+#include "render/ClipStableLine.h"
 #include "render/DevicePixelSnap.h"
 #include "render/PaintElement.h"
 #include "render/SurfacePrimitives.h"
@@ -404,6 +405,20 @@ void TestSnapToDevicePixelsIsWholeIdempotentAndKeepsEmptyEmpty() {
              std::to_string(thumb.y + thumb.h) + ", track " + std::to_string(track.y + track.h) + ")");
 }
 
+void TestSnapToDevicePixelsKeepsARectFarOutsideInRange() {
+  constexpr int kLimit = 1 << 24;
+  const SDL_Rect far_right = render::SnapToDevicePixels(SDL_FRect{1.0e30f, -1.0e30f, 10.0f, 10.0f}, SDL_FPoint{1.0f, 1.0f});
+  Expect(far_right.x > 0 && far_right.x <= kLimit && far_right.y < 0 && far_right.y >= -kLimit && far_right.w >= 1 &&
+             far_right.h >= 1,
+         "a rect far outside snaps to the edge of the snappable range, on its own side: " +
+             std::to_string(far_right.x) + "," + std::to_string(far_right.y) + " " + std::to_string(far_right.w) +
+             "x" + std::to_string(far_right.h));
+  const SDL_Rect huge = render::SnapToDevicePixels(SDL_FRect{-5.0f, -5.0f, 1.0e30f, 3.0e9f}, SDL_FPoint{1.25f, 1.25f});
+  Expect(huge.x <= -5 && huge.y <= -5 && huge.w > 0 && huge.w <= 2 * kLimit && huge.h > 0 && huge.h <= 2 * kLimit,
+         "a rect of a huge size keeps its near edge and ends inside the range: " + std::to_string(huge.w) + "x" +
+             std::to_string(huge.h));
+}
+
 void TestAPaintElementClipsAndReportsADrawPastItsRect() {
   EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(100, 60);
@@ -528,6 +543,8 @@ void TestAPassIsHeldToTheDevicePixelsItsExtentSnapsTo() {
 
 void RegisterScopedRenderClipTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ScopedRenderClip/NarrowsToTheOuterClip", TestNarrowsToTheOuterClip);
+  AddTest(tests, "ScopedRenderClip/SnapToDevicePixelsKeepsARectFarOutsideInRange",
+          TestSnapToDevicePixelsKeepsARectFarOutsideInRange);
   AddTest(tests, "ScopedRenderClip/NarrowsInDevicePixelsAtAFractionalScale",
           TestNarrowsInDevicePixelsAtAFractionalScale);
   AddTest(tests, "ScopedRenderClip/PartialAndFullFramesClipASurfaceAlikeAtWideGrids",
