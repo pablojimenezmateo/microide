@@ -33,6 +33,9 @@ SHARED_ROOT = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "
 HOST_NAME = "qa-local"
 # What a fault can be: the ssh link (its ControlMaster), the host's server, or nothing.
 FAULTS = ("link", "server")
+# A fault that lasts until it is taken back: the host's server stopped where it
+# stands (it answers nothing and closes nothing), and set going again.
+HELD_FAULTS = {"stall": signal.SIGSTOP, "resume": signal.SIGCONT}
 
 
 SCRATCH_PREFIX = "mqa-ssh-"
@@ -315,6 +318,8 @@ class LoopbackHost:
             raise RuntimeError(f"the loopback host did not start: {result.stderr.strip()[-400:]}")
 
     def stop(self) -> None:
+        # A server left stalled answers no stop request either.
+        self.fault("resume")
         subprocess.run(["bash", str(SCRIPT), "stop"], env=self._env(), capture_output=True, timeout=60)
         # `microide-server stop` returns once the server has the request, not once
         # it has exited: killed before it returns from its listener, a coverage
@@ -354,15 +359,21 @@ class LoopbackHost:
         return written
 
     def fault(self, kind: str) -> int:
-        """Cuts the link or kills the host's server; how many processes it killed."""
+        """Cuts the link, kills the host's server, or stops it answering (`stall`,
+        until `resume`: every process of it stopped where it stands, as a host
+        that hangs or a network that drops packets without a reset); how many
+        processes it signalled."""
         if kind == "link":
             # The editor's ssh processes for this host: an ssh whose command line
             # names this host's config file, which nothing else on the machine
             # does -- but the app's own does too (its remote.ssh_command setting),
             # so only a process that IS ssh.
             return self._kill_matching(str(self.ssh_config), program="ssh")
+        server = str(self.home / ".local" / "share" / "microide" / "server")
         if kind == "server":
-            return self._kill_matching(str(self.home / ".local" / "share" / "microide" / "server"))
+            return self._kill_matching(server)
+        if kind in HELD_FAULTS:
+            return self._signal_matching(server, HELD_FAULTS[kind])
         return 0
 
     @staticmethod
@@ -384,16 +395,24 @@ class LoopbackHost:
                 found.append(int(entry.name))
         return found
 
+    def server_pids(self) -> list[int]:
+        """The host's server processes of this run: one per attached session."""
+        return self._matching(str(self.home / ".local" / "share" / "microide" / "server"))
+
     @staticmethod
-    def _kill_matching(needle: str, program: str | None = None) -> int:
-        killed = 0
+    def _signal_matching(needle: str, signal_number: int, program: str | None = None) -> int:
+        signalled = 0
         for pid in LoopbackHost._matching(needle, program):
             try:
-                os.kill(pid, signal.SIGKILL)
-                killed += 1
+                os.kill(pid, signal_number)
+                signalled += 1
             except (ProcessLookupError, PermissionError):
                 pass
-        return killed
+        return signalled
+
+    @staticmethod
+    def _kill_matching(needle: str, program: str | None = None) -> int:
+        return LoopbackHost._signal_matching(needle, signal.SIGKILL, program)
 
     @staticmethod
     def _wait_gone(needle: str, timeout_s: float) -> bool:

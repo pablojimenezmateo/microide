@@ -1220,6 +1220,9 @@ INVARIANT_EVERY = 5
 # wait for the flush, the relaunch, the restore); three unless the profile is
 # about that.
 PROFILE_RELAUNCHES = {"crash": 12}
+# The remote faults with an oracle of their own, beside remote_host.FAULTS: the
+# host stops answering (mo.HostStall), the host refuses a save (mo.PushRefused).
+JUDGED_REMOTE_FAULTS = ("stall", "refuse")
 DEFAULT_RELAUNCHES = 3
 COMMAND_PROFILES = ("commands", "editor")
 ALL_PROFILES = tuple(PROFILES) + COMMAND_PROFILES
@@ -1302,6 +1305,7 @@ class Monkey:
         self.undo = mo.UndoAlgebra(app, random.Random(seed ^ 0x0DD))
         self._ime_buffer: dict[str, Any] | None = None
         self.state_faults = mo.StateLoadFault(app)
+        self.self_account = mo.SelfAccount(app)
         self.resources = mo.ResourceOracle(app)
         self.liveness = mo.Liveness(app)
         self.frames = mo.FrameLatency(app)
@@ -1312,6 +1316,9 @@ class Monkey:
         self.dap_settle = mo.dap_settle(app)
         self.converge = mo.RemoteConvergence(app, project, host.root, host.open_line()) \
             if host is not None and project is not None else None
+        remote = host is not None and project is not None
+        self.host_stall = mo.HostStall(app, host, project) if remote else None
+        self.push_refused = mo.PushRefused(app, project, host.root) if remote else None
         self.new_states = 0
         self.new_transitions = 0
         # The state after each step, stamped on the run's actions: what a replay
@@ -2280,10 +2287,16 @@ class Monkey:
         if self.host is None:
             return self.command_action()
         if self.rng.random() < 0.3:
-            kind = self.rng.choice(rh.FAULTS)
+            kind = self.rng.choice(rh.FAULTS + JUDGED_REMOTE_FAULTS)
             self.counter += 1
-            self.app.record_external({"external": "remote-fault", "target": kind, "counter": self.counter})
-            self.host.fault(kind)
+            target = kind
+            if kind == "refuse":
+                name = self.push_refused.candidate(self.files)
+                if name is None:
+                    return "remote:fault-refuse-nothing"
+                target = f"refuse:{name}"
+            self.app.record_external({"external": "remote-fault", "target": target, "counter": self.counter})
+            self._remote_fault(target, self.counter)
             return f"remote:fault-{kind}"
         roll = self.rng.random()
         if roll < 0.08:
@@ -2353,6 +2366,23 @@ class Monkey:
         if found and self.host_journal is not None:
             evidence = {**evidence, "host-steps.txt": self.host_journal.text().encode()}
         self._report_with_evidence(label, found, evidence)
+
+    def _remote_fault(self, target: str, counter: int) -> None:
+        """One fault of the connection, as a run makes it and a replay makes it
+        again. A cut link and a killed server are only made (the convergence
+        oracle judges what followed); a host that stops answering and a save
+        it refuses are judged here (mo.HostStall, mo.PushRefused), and the
+        trees compared once the fault is over."""
+        kind, _, name = target.partition(":")
+        if kind == "stall":
+            self._report(f"the host stopped answering at step {self.step_index}", self.host_stall.run())
+            self._report_converged(f"after the host answered again at step {self.step_index}")
+        elif kind == "refuse":
+            if name:
+                self._report(f"the host refused a save at step {self.step_index}",
+                             self.push_refused.run(name, f"// refused by the host {counter}"))
+        else:
+            self.host.fault(kind)
 
     def _check_converged(self, label: str) -> None:
         if self.converge is None:
@@ -2575,7 +2605,7 @@ class Monkey:
             self._hold_next_read(row.get("target", ""))
         elif row.get("external") == "remote-fault":
             if self.host is not None:
-                self.host.fault(row.get("target", ""))
+                self._remote_fault(row.get("target", ""), int(row.get("counter", 0)))
         elif row.get("external") == "remote-roam":
             if self.host is not None:
                 self.host.leave_session(self.files, int(row.get("counter", 0)))
@@ -2744,6 +2774,7 @@ class Monkey:
         label = "end of run"
         self._report_with_evidence(label, self.invariants.check(deep=True), self.invariants.evidence)
         self._report_data(label, self.data.check_clean())
+        self._report(label, self.self_account.check())
         if self.converge is not None:
             self._report_converged(label)
         self._report_with_evidence(label, self.resources.check(), self.resources.evidence)
@@ -2856,4 +2887,6 @@ class Monkey:
                 # slow answers put down to a starved machine instead of filed.
                 "kill_points": dict(self.data.point_outcomes), "invariant_checks": self.invariants.checks,
                 "starved": self.liveness.starved, "state_faults": dict(self.state_faults.outcomes),
-                **({"converge": dict(self.converge.outcomes)} if self.converge is not None else {})}
+                "self_account": dict(self.self_account.outcomes),
+                **({"converge": dict(self.converge.outcomes), "host_stall": dict(self.host_stall.outcomes),
+                    "push_refused": dict(self.push_refused.outcomes)} if self.converge is not None else {})}

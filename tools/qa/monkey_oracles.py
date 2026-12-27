@@ -2402,6 +2402,306 @@ class StateLoadFault:
         return []
 
 
+class SelfAccount:
+    """The app's two accounts of itself, asked at the end of every run and held
+    against what the run can see.
+
+    The `surface` query is the inventory the monkey's coverage is measured
+    against, read from the app's registries "so it cannot drift": what the app
+    shows right now -- its focus, sidebar view, panel content, overlay mode,
+    every tab's kind, every command a menu row names -- must be in it. The
+    `memory` query is what the leak oracle subtracts from the process's memory
+    before it calls the rest a leak: its totals must be the sum of its rows,
+    with the text and history of a buffer counted once however many views show
+    it, or the budget moves by bytes nobody holds."""
+
+    BYTE_FIELDS = ("textBytes", "undoHistory", "layoutCache", "highlightTokens", "highlightStates",
+                   "caretCaches", "diff")
+    ONCE_PER_DOCUMENT = ("textBytes", "undoHistory")
+
+    def __init__(self, app: q.App):
+        self.app = app
+        self.outcomes: collections.Counter[str] = collections.Counter()
+
+    def check(self) -> list[tuple[str, str]]:
+        try:
+            surface = self.app.query("surface")
+            shown = self.shown(self.app.ui(), self.app.query("tabs"))
+            memory = self.app.query("memory")
+        except q.QaFailure:
+            self.outcomes["no answer"] += 1
+            return []
+        found = self.surface_findings(surface, shown) + self.memory_findings(memory)
+        self.outcomes["disagreed" if found else "agreed"] += 1
+        return [("state", detail) for detail in found]
+
+    @staticmethod
+    def shown(ui: dict[str, Any], tabs: list[dict[str, Any]]) -> dict[str, set[str]]:
+        """What the app shows now, by the inventory list that must name it."""
+        def visible(part: str, field: str) -> set[str]:
+            state = ui.get(part) or {}
+            return {state[field]} if state.get("visible") and state.get(field) else set()
+        return {
+            "focusTargets": {ui["focus"]} if ui.get("focus") else set(),
+            "sidebarViews": visible("sidebar", "view"),
+            "panelContents": visible("panel", "content"),
+            "overlayModes": visible("overlay", "mode"),
+            "tabKinds": {tab["kind"] for tab in tabs if tab.get("kind")},
+        }
+
+    @staticmethod
+    def surface_findings(surface: dict[str, Any], shown: dict[str, set[str]]) -> list[str]:
+        """
+        >>> inventory = {"commands": ["save"], "focusTargets": ["editor"], "tabKinds": ["editor"],
+        ...              "menus": {"File": [{"label": "Save", "command": "save"}, {"label": "More", "submenu": "Go"}]},
+        ...              "contextMenus": {"file": [{"label": "Open"}, {"label": "Cut", "command": "cut"}]}}
+        >>> for line in SelfAccount.surface_findings(inventory, {"focusTargets": {"editor"}, "tabKinds": {"notes"}}):
+        ...     print(line)
+        the app shows a notes the surface inventory's tabKinds does not list
+        the surface inventory's menu File opens a submenu Go it does not list
+        the surface inventory's context menu file runs cut, which is not one of its commands
+        """
+        found = []
+        for inventory, names in sorted(shown.items()):
+            for name in sorted(names - set(surface.get(inventory) or [])):
+                found.append(f"the app shows a {name} the surface inventory's {inventory} does not list")
+        commands = set(surface.get("commands") or [])
+        menus = surface.get("menus") or {}
+        for kind, table in (("menu", menus), ("context menu", surface.get("contextMenus") or {})):
+            for title, rows in sorted(table.items()):
+                for row in rows:
+                    if "command" in row and row["command"] not in commands:
+                        found.append(f"the surface inventory's {kind} {title} runs {row['command']}, "
+                                     "which is not one of its commands")
+                    if "submenu" in row and row["submenu"] not in menus:
+                        found.append(f"the surface inventory's {kind} {title} opens a submenu "
+                                     f"{row['submenu']} it does not list")
+        return found
+
+    @classmethod
+    def memory_findings(cls, memory: dict[str, Any]) -> list[str]:
+        """
+        >>> row = {"document": 0, "textBytes": 10, "undoHistory": 4, "layoutCache": 7, "path": "/p/a"}
+        >>> second = {**row, "textBytes": 10, "undoHistory": 0}
+        >>> for line in SelfAccount.memory_findings({"views": [row, second], "totals": {
+        ...         "documents": 2, "textBytes": 10, "undoHistory": 4, "layoutCache": 14}}):
+        ...     print(line)
+        the memory account counts textBytes of /p/a again for a second view of the same buffer (10 bytes)
+        the memory account's total textBytes is 10 and its rows add up to 20
+        the memory account's totals say 2 documents and its rows show 1
+        """
+        views = memory.get("views") or []
+        totals = memory.get("totals") or {}
+        found = []
+        seen: set[Any] = set()
+        for view in views:
+            if view.get("document") in seen:
+                for field in cls.ONCE_PER_DOCUMENT:
+                    if view.get(field):
+                        found.append(f"the memory account counts {field} of {view.get('path')} again for a second "
+                                     f"view of the same buffer ({view[field]} bytes)")
+            seen.add(view.get("document"))
+        for field in cls.BYTE_FIELDS:
+            added = sum(int(view.get(field) or 0) for view in views)
+            if int(totals.get(field) or 0) != added:
+                found.append(f"the memory account's total {field} is {totals.get(field)} and its rows add up to {added}")
+        if int(totals.get("documents") or 0) != len(seen):
+            found.append(f"the memory account's totals say {totals.get('documents')} documents and its rows "
+                         f"show {len(seen)}")
+        return found
+
+
+def _remote_of(app: Any, mirror: Path) -> dict[str, Any]:
+    """The status query's `remote` when the project at `mirror` is in front,
+    else {} (another project is, or the app did not answer)."""
+    try:
+        status = app.query("status")
+    except q.QaFailure:
+        return {}
+    root = status.get("projectRoot")
+    if not root or Path(root) != Path(mirror):
+        return {}
+    return status.get("remote") or {}
+
+
+class HostStall:
+    """The host stops answering: its server is stopped where it stands, so it
+    reads nothing, answers nothing and closes nothing -- a host that hangs, or
+    a network that drops packets without a reset. No kill tells the app; only
+    its own heartbeat can (LinkHeartbeat: a ping every 2 s, dead after three
+    unanswered).
+
+    What the app owes: it notices -- the project stops saying it is connected,
+    or a new session is up -- within the heartbeat's limit and some room, and
+    once the host answers again the session it gave up on is gone from the
+    host. That nothing was lost while it lasted is the convergence oracle's,
+    which the run asks next."""
+
+    NOTICE_SECONDS = 30.0
+    GONE_SECONDS = 20.0
+
+    def __init__(self, app: q.App, host: Any, mirror: Path):
+        self.app = app
+        self.host = host
+        self.mirror = mirror
+        self.outcomes: collections.Counter[str] = collections.Counter()
+
+    def run(self) -> list[tuple[str, str]]:
+        if _remote_of(self.app, self.mirror).get("state") != "ready":
+            self.outcomes["not connected"] += 1
+            return []
+        stalled = set(self.host.server_pids())
+        if not stalled:
+            self.outcomes["no server"] += 1
+            return []
+        self.host.fault("stall")
+        try:
+            noticed = self._noticed(stalled)
+        finally:
+            self.host.fault("resume")
+        if not self.app.alive():
+            self.outcomes["app died"] += 1
+            return []
+        if not noticed:
+            self.outcomes["unnoticed"] += 1
+            seconds = self.NOTICE_SECONDS * q.SLOW_FACTOR
+            return [("remote", f"the host answered nothing for {seconds:.0f} s and the project went on "
+                               "saying it is connected")]
+        left = self._left_behind(stalled)
+        if left:
+            self.outcomes["left behind"] += 1
+            return [("remote", f"the host still runs the session the app gave up on, "
+                               f"{self.GONE_SECONDS * q.SLOW_FACTOR:.0f} s after it answered again: "
+                               f"{len(left)} server process(es)")]
+        self.outcomes["noticed"] += 1
+        return []
+
+    def _noticed(self, stalled: set[int]) -> bool:
+        end = time.monotonic() + self.NOTICE_SECONDS * q.SLOW_FACTOR
+        while self.app.alive():
+            if _remote_of(self.app, self.mirror).get("state") != "ready":
+                return True
+            if set(self.host.server_pids()) - stalled:
+                return True
+            if _past(end):
+                return False
+            time.sleep(0.2)
+        return True
+
+    def _left_behind(self, stalled: set[int]) -> set[int]:
+        end = time.monotonic() + self.GONE_SECONDS * q.SLOW_FACTOR
+        while True:
+            left = stalled & set(self.host.server_pids())
+            if not left or _past(end):
+                return left
+            time.sleep(0.2)
+
+
+class PushRefused:
+    """The host refuses a save: the file there is read-only in a directory that
+    takes no new file, as after a chmod or on a full or read-only disk. The
+    text is typed and saved in the editor all the same.
+
+    What the app owes: the user is told which file the host did not take (a
+    notice, and the project counts it blocked); the text is in the mirror --
+    what was typed is not lost; the host's file is what it was; and once the
+    host takes writes again the save arrives, by itself or at the latest by
+    the row's Retry."""
+
+    TOLD_SECONDS = 30.0
+    ARRIVE_SECONDS = 30.0
+
+    def __init__(self, app: q.App, mirror: Path, host_root: Path):
+        self.app = app
+        self.mirror = mirror
+        self.host_root = host_root
+        self.outcomes: collections.Counter[str] = collections.Counter()
+
+    def _remote(self) -> dict[str, Any]:
+        return _remote_of(self.app, self.mirror)
+
+    def candidate(self, files: list[str]) -> str | None:
+        """The first of `files` both sides hold alike as a regular file of text."""
+        for name in files:
+            host, mirror = self.host_root / name, self.mirror / name
+            try:
+                if host.is_symlink() or not host.is_file() or not mirror.is_file():
+                    continue
+                data = host.read_bytes()
+                if data != mirror.read_bytes():
+                    continue
+                data.decode("utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            return name
+        return None
+
+    def run(self, name: str, marker: str) -> list[tuple[str, str]]:
+        """Types `marker` as the first line of `name` and saves it while the
+        host refuses the write."""
+        remote = self._remote()
+        if not RemoteConvergence.settled(remote) or remote.get("blocked") or remote.get("conflicts"):
+            self.outcomes["not settled"] += 1
+            return []
+        host_file = self.host_root / name
+        before = host_file.read_bytes()
+        modes = (host_file.stat().st_mode & 0o7777, host_file.parent.stat().st_mode & 0o7777)
+        host_file.chmod(0o444)
+        host_file.parent.chmod(0o555)
+        try:
+            self.app.send_line(f"open {q.quote_arg(str(self.mirror / name))}", record=False)
+            self.app.send_line("goto 1:1", record=False)
+            self.app.send_line("type " + q.quote_arg(marker + "\n"), record=False)
+            self.app.send_line("save", record=False)
+            found = self._refused(name, marker, host_file, before)
+        except q.QaFailure as error:
+            self.outcomes["not typed"] += 1
+            found = [] if not self.app.alive() else [("remote", f"a save the host refuses could not be made: {error}")]
+        finally:
+            host_file.parent.chmod(modes[1])
+            host_file.chmod(modes[0])
+        if found or not self.app.alive():
+            return found
+        if not self._arrived(host_file, marker):
+            self.outcomes["not sent after"] += 1
+            return [("remote", f"a save the host refused was not sent once the host took it: {name} "
+                               f"({self._remote().get('blocked')} blocked)")]
+        self.outcomes["refused and sent"] += 1
+        return []
+
+    def _refused(self, name: str, marker: str, host_file: Path, before: bytes) -> list[tuple[str, str]]:
+        end = time.monotonic() + self.TOLD_SECONDS * q.SLOW_FACTOR
+        while True:
+            notices = [row.get("message") or "" for row in self.app.query("notifications")]
+            told = any(message.startswith(f"Cannot save {name} on ") for message in notices)
+            if told and self._remote().get("blocked"):
+                break
+            if _past(end):
+                self.outcomes["not told"] += 1
+                return [("remote", f"a save the host refused was not reported: {name} "
+                                   f"({self._remote().get('blocked')} blocked; the notifications: {notices})")]
+            time.sleep(0.2)
+        if marker.encode() not in (self.mirror / name).read_bytes():
+            self.outcomes["text lost"] += 1
+            return [("data", f"the text of a save the host refused is not in the mirror: {name}")]
+        if host_file.read_bytes() != before:
+            self.outcomes["host changed"] += 1
+            return [("remote", f"the host's file changed under a save it refused: {name}")]
+        return []
+
+    def _arrived(self, host_file: Path, marker: str) -> bool:
+        seconds = self.ARRIVE_SECONDS * q.SLOW_FACTOR
+        for retry in (False, True):
+            if retry:
+                self.app.send_line(f"remote-blocked {q.quote_arg(str(self.mirror))} retry", record=False)
+            end = time.monotonic() + seconds
+            while not _past(end):
+                if marker.encode() in host_file.read_bytes() and not self._remote().get("blocked"):
+                    return True
+                time.sleep(0.2)
+        return False
+
+
 class RemoteConvergence:
     """A remote project's mirror and the host's directory hold the same files once
     the connection has nothing left to do: the `remote` profile's oracle, after

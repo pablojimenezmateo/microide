@@ -462,6 +462,31 @@ up again. The app installs the `microide-server` beside its binary
 (`$MICROIDE_SERVER_BINARY` overrides). A host whose driver died is stopped by
 the next one to start.
 
+Two of its faults have a verdict of their own, beside what the convergence
+oracle says after them. **The host stops answering** (`HostStall`, the fault
+`stall`): the host's end of the session is stopped where it stands (SIGSTOP),
+so nothing is closed and only the app's heartbeat can tell; the project must
+stop saying it is connected, or have a new session up, within the heartbeat's
+limit and some room, and once the host answers again the session the app gave
+up on must be gone from the host. **The host refuses a save** (`PushRefused`,
+`refuse:<file>`): the file is made read-only in a directory that takes no new
+file, a line is typed and saved in the editor; the user must be told which file
+the host did not take (the notice and the project's `blocked` count), the typed
+text must be in the mirror, the host's file must be what it was, and once the
+host takes writes again the save must arrive (by itself, or at the latest by
+the row's Retry) and no longer count as blocked. Both are real faults of the
+host, not fault points in the app, and both are recorded
+(`{"external": "remote-fault", "target": "stall" | "refuse:<file>"}`).
+
+**What the app says of itself** (`SelfAccount`, at the end of every run). The
+`surface` query is the inventory coverage is measured against, and the `memory`
+query what the leak oracle subtracts before it calls the rest a leak; neither
+was asked by an ordinary run. The focus, sidebar view, panel content, overlay
+mode and tab kinds the app shows must be in the inventory, and every command or
+submenu one of its menu rows names; the memory account's totals must be the sum
+of its rows, a buffer's text and history counted once however many views show
+it.
+
 **What the run never chooses.** Quit, the native dialogs, the window's own
 buttons -- and a row of the worktree pick that is another
 working tree (`WORKTREE_PREFIX`): choosing it opens that tree as the project

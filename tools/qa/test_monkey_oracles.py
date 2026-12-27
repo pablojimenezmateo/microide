@@ -5720,5 +5720,548 @@ class IdleWindowTests(IdleOracleCheckTests):
         self.assertEqual(painted(90), [("idle", "the app painted 45 frames a second while it was idle (budget 20)")])
 
 
+ORIGINAL = bytes(range(64)) * 4
+
+
+class _StateRecordApp:
+    """An app that does what PersistenceService does, or one thing wrong."""
+
+    def __init__(self, work: Path, wrong: str = "") -> None:
+        self.work = work
+        self.project = Path("/somewhere/taskflow")
+        self.wrong = wrong
+        self.rows: list[dict] = []
+        self.starts = 0
+        self.running = True
+        project = work / "state" / "microide" / "projects" / "taskflow-1"
+        other = work / "state" / "microide" / "projects" / "another-0"
+        project.mkdir(parents=True)
+        other.mkdir()
+        for record in (work / "state" / "microide" / "recents", project / "session", project / "config"):
+            record.write_bytes(ORIGINAL)
+        (other / "session").write_bytes(b"another project's, which this launch never reads")
+
+    def alive(self) -> bool:
+        return self.running
+
+    def query(self, what, args=None):
+        assert what == "notifications"
+        return list(self.rows)
+
+    def restart(self, between=None) -> None:
+        self.running = False
+        if self.wrong == "writes over" and self.starts == 1:
+            for record in (self.work / "state" / "microide").rglob("*"):
+                if record.is_file() and not os.access(record, os.R_OK):
+                    record.chmod(0o600)
+                    record.write_bytes(b"a newer session")
+                    record.chmod(0)
+        if between is not None:
+            between()
+        self.starts += 1
+        self.rows = []
+        if self.wrong == "does not start":
+            return
+        self.running = True
+        for role, (pattern, name) in monkey_oracles.STATE_FAULT_RECORDS.items():
+            for record in sorted((self.work / "state" / "microide").glob(pattern.format(project="taskflow"))):
+                self._load(record, name)
+
+    def _load(self, record: Path, name: str) -> None:
+        if self.wrong == "says nothing":
+            return
+        if not os.access(record, os.R_OK):
+            self.rows.append({"message": f"Could not read {name}. Nothing is saved over what is stored until it "
+                                         f"can be read. {record}: permission denied."})
+            return
+        data = record.read_bytes()
+        if data == ORIGINAL:
+            if self.wrong == "still reported" and self.starts == 2:
+                self.rows.append({"message": f"Could not read {name}. {record}: permission denied."})
+            return
+        if self.wrong == "format unknown":
+            self.rows.append({"message": f"Could not read {name}. {record}: written in a format this version "
+                                         "does not know."})
+            return
+        aside = Path(str(record) + ".damaged-20261227-010203")
+        if self.wrong != "names no file":
+            record.rename(aside)
+            if self.wrong == "keeps other bytes":
+                aside.write_bytes(b"tidied")
+        self.rows.append({"message": f"Found damage in {name}; starting without what it held. "
+                                     f"The damaged file is kept as {aside}."})
+
+
+class StateLoadFaultTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        for name in ("NOTICE_SECONDS",):
+            patch = mock.patch.object(monkey_oracles.StateLoadFault, name, 0.0)
+            patch.start()
+            self.addCleanup(patch.stop)
+        sleep = mock.patch.object(monkey_oracles.time, "sleep", lambda seconds: None)
+        sleep.start()
+        self.addCleanup(sleep.stop)
+
+    def judge(self, kind: str, role: str, wrong: str = ""):
+        work = Path(self.tmp.name) / f"{kind}-{role}-{wrong.replace(' ', '-')}"
+        app = _StateRecordApp(work, wrong)
+        oracle = monkey_oracles.StateLoadFault(app)
+        return oracle.run(kind, role), oracle, app
+
+    def test_an_app_that_keeps_its_word_is_clean_for_every_fault_of_every_record(self) -> None:
+        for kind in monkey_oracles.STATE_FAULT_KINDS:
+            for role in monkey_oracles.STATE_FAULT_RECORDS:
+                found, oracle, app = self.judge(kind, role)
+                self.assertEqual(found, [], f"{kind} {role}")
+                self.assertEqual(dict(oracle.outcomes), {kind: 1})
+                self.assertEqual(app.starts, 2 if kind == "unreadable" else 1)
+                record = oracle.record(role)
+                if kind == "unreadable":
+                    self.assertEqual(record.read_bytes(), ORIGINAL, "and the record is readable again after")
+
+    def test_damage_read_as_an_unknown_format_is_clean_when_the_record_is_left_alone(self) -> None:
+        self.assertEqual(self.judge("corrupt", "recents", "format unknown")[0], [])
+
+    def test_a_start_that_says_nothing_is_reported(self) -> None:
+        for kind in monkey_oracles.STATE_FAULT_KINDS:
+            found, _, _ = self.judge(kind, "project-session", "says nothing")
+            self.assertEqual([k for k, _ in found], ["data"], kind)
+            self.assertIn("said nothing of it: the project session", found[0][1])
+
+    def test_an_app_that_does_not_start_is_reported(self) -> None:
+        found, _, _ = self.judge("short", "recents", "does not start")
+        self.assertIn("did not start with a damaged state record", found[0][1])
+
+    def test_a_notice_that_names_no_kept_file_is_reported(self) -> None:
+        found, _, _ = self.judge("corrupt", "project-settings", "names no file")
+        self.assertIn("names no file that exists", found[0][1])
+
+    def test_a_kept_file_without_the_damaged_bytes_is_reported(self) -> None:
+        found, _, _ = self.judge("short", "recents", "keeps other bytes")
+        self.assertIn("does not hold the damaged bytes", found[0][1])
+
+    def test_an_unreadable_record_written_over_is_reported(self) -> None:
+        found, _, app = self.judge("unreadable", "project-session", "writes over")
+        self.assertIn("was written over", found[0][1])
+
+    def test_a_record_still_reported_once_readable_is_reported(self) -> None:
+        found, _, _ = self.judge("unreadable", "recents", "still reported")
+        self.assertIn("can be read again is still reported", found[0][1])
+
+    def test_a_run_with_no_such_record_judges_nothing_and_says_so(self) -> None:
+        work = Path(self.tmp.name) / "none"
+        app = _StateRecordApp(work)
+        (work / "state" / "microide" / "recents").unlink()
+        oracle = monkey_oracles.StateLoadFault(app)
+        self.assertEqual(oracle.run("corrupt", "recents"), [])
+        self.assertEqual(dict(oracle.outcomes), {"no record": 1})
+
+    def test_only_the_launched_projects_record_is_damaged(self) -> None:
+        _, oracle, app = self.judge("corrupt", "project-session")
+        other = app.work / "state" / "microide" / "projects" / "another-0" / "session"
+        self.assertEqual(other.read_bytes(), b"another project's, which this launch never reads")
+        twin = app.work / "state" / "microide" / "projects" / "taskflow-2"
+        twin.mkdir()
+        (twin / "config").write_bytes(ORIGINAL)
+        self.assertIsNone(oracle.record("project-settings"), "two projects of one folder name: neither is picked")
+        self.assertEqual(oracle.run("short", "project-settings"), [])
+        self.assertEqual(oracle.outcomes["no record"], 1)
+
+    def test_an_unreadable_record_is_readable_again_whatever_the_verdict(self) -> None:
+        for wrong in ("says nothing", "does not start", "writes over"):
+            _, _, app = self.judge("unreadable", "recents", wrong)
+            records = [path for path in (app.work / "state").rglob("*") if path.is_file()]
+            self.assertEqual([path.name for path in records if not os.access(path, os.R_OK)], [], wrong)
+            self.assertEqual(len(records), 4, wrong)
+
+
+class _FaultClock:
+    """time.monotonic and time.sleep of the oracles' module: a sleep moves the
+    clock, and tells the fake world that time passed."""
+
+    def __init__(self, world) -> None:
+        self.now = 0.0
+        self.world = world
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+        self.world.tick(self.now)
+
+
+class _StallWorld:
+    def __init__(self, mirror: Path, wrong: str = "", state: str = "ready") -> None:
+        self.mirror = mirror
+        self.wrong = wrong
+        self.state = state
+        self.pids = [11]
+        self.faults: list[str] = []
+        self.stalled_at: float | None = None
+        self.resumed_at: float | None = None
+        self.now = 0.0
+        self.running = True
+        self.project_root = str(mirror)
+
+    def alive(self) -> bool:
+        return self.running
+
+    def query(self, what, args=None):
+        assert what == "status"
+        return {"projectRoot": self.project_root, "remote": {"state": self.state}}
+
+    def server_pids(self):
+        return list(self.pids)
+
+    def fault(self, kind: str) -> int:
+        self.faults.append(kind)
+        if kind == "stall":
+            self.stalled_at = self.now
+        if kind == "resume":
+            self.resumed_at = self.now
+        return 1
+
+    def tick(self, now: float) -> None:
+        self.now = now
+        if self.stalled_at is None or self.wrong == "never notices":
+            return
+        if self.wrong == "app dies" and now - self.stalled_at >= 1.0:
+            self.running = False
+        if now - self.stalled_at >= 6.0 and 12 not in self.pids:
+            if self.wrong == "new session only":
+                self.pids.append(12)
+            else:
+                self.state = "reconnecting"
+        if now - self.stalled_at >= 7.0 and self.state == "reconnecting":
+            self.pids.append(12)
+            self.state = "ready"
+        if self.resumed_at is not None and now - self.resumed_at >= 1.0 and self.wrong != "keeps the old session":
+            self.pids = [pid for pid in self.pids if pid != 11]
+
+
+class HostStallTest(unittest.TestCase):
+    def judge(self, wrong: str = "", state: str = "ready", elsewhere: bool = False, pids=None):
+        mirror = Path("/mirror/taskflow")
+        world = _StallWorld(mirror, wrong, state)
+        if elsewhere:
+            world.project_root = "/another"
+        if pids is not None:
+            world.pids = pids
+        clock = _FaultClock(world)
+        with mock.patch.object(monkey_oracles.time, "monotonic", clock.monotonic), \
+                mock.patch.object(monkey_oracles.time, "sleep", clock.sleep), mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 1.0):
+            oracle = monkey_oracles.HostStall(world, world, mirror)
+            found = oracle.run()
+        return found, dict(oracle.outcomes), world, clock
+
+    def test_an_app_that_reconnects_is_clean_and_the_host_is_set_going_again(self) -> None:
+        found, outcomes, world, clock = self.judge()
+        self.assertEqual((found, outcomes), ([], {"noticed": 1}))
+        self.assertEqual(world.faults, ["stall", "resume"])
+        self.assertLess(world.resumed_at, 7.0, "it resumes as soon as the app has noticed")
+        self.assertEqual(world.pids, [12], "and waited for the given-up session to go")
+
+    def test_a_new_session_counts_as_noticing_when_no_look_caught_the_state(self) -> None:
+        found, outcomes, _, _ = self.judge("new session only")
+        self.assertEqual((found, outcomes), ([], {"noticed": 1}))
+
+    def test_a_project_that_goes_on_saying_connected_is_reported_and_the_host_resumed(self) -> None:
+        found, outcomes, world, clock = self.judge("never notices")
+        self.assertEqual(outcomes, {"unnoticed": 1})
+        self.assertEqual(found, [("remote", "the host answered nothing for 30 s and the project went on "
+                                            "saying it is connected")])
+        self.assertEqual(world.faults, ["stall", "resume"])
+        self.assertGreaterEqual(world.resumed_at, 30.0)
+
+    def test_a_session_left_on_the_host_is_reported(self) -> None:
+        found, outcomes, _, _ = self.judge("keeps the old session")
+        self.assertEqual(outcomes, {"left behind": 1})
+        self.assertIn("still runs the session the app gave up on, 20 s after", found[0][1])
+        self.assertIn("1 server process(es)", found[0][1])
+
+    def test_it_stalls_nothing_when_the_project_is_not_connected_or_not_in_front(self) -> None:
+        for kwargs, outcome in (({"state": "reconnecting"}, "not connected"), ({"elsewhere": True}, "not connected"),
+                                ({"pids": []}, "no server")):
+            found, outcomes, world, _ = self.judge(**kwargs)
+            self.assertEqual((found, outcomes, world.faults), ([], {outcome: 1}, []), kwargs)
+
+    def test_an_app_that_died_is_another_oracles_and_the_host_is_resumed(self) -> None:
+        found, outcomes, world, _ = self.judge("app dies")
+        self.assertEqual((found, outcomes, world.faults), ([], {"app died": 1}, ["stall", "resume"]))
+
+
+class _RefuseWorld:
+    """The app and its mirror engine: a save writes the mirror and tries the
+    host; a refused one is blocked and told, and tried again when the host's
+    directory changes."""
+
+    def __init__(self, root: Path, wrong: str = "") -> None:
+        self.wrong = wrong
+        self.mirror = root / "mirror"
+        self.host = root / "host"
+        for side in (self.mirror, self.host):
+            (side / "src").mkdir(parents=True)
+            (side / "src" / "main.cpp").write_text("int main() {}\n")
+        (self.host / "src" / "main.cpp").chmod(0o640)
+        (self.host / "src").chmod(0o750)
+        self.lines: list[str] = []
+        self.rows: list[dict] = []
+        self.blocked = 0
+        self.unsent = 0
+        self.conflicts = 0
+        self.state = "ready"
+        self.typed = ""
+        self.opened: Path | None = None
+        self.pending: Path | None = None
+        self.running = True
+
+    def alive(self) -> bool:
+        return self.running
+
+    def query(self, what, args=None):
+        if what == "notifications":
+            return list(self.rows)
+        return {"projectRoot": str(self.mirror), "remote": {
+            "state": self.state, "blocked": self.blocked, "unsentPushes": self.unsent, "filesPending": 0,
+            "conflicts": self.conflicts}}
+
+    def send_line(self, line: str, record: bool = True, **_):
+        assert record is False, "the fault's own lines are not recorded: a replay makes them again"
+        self.lines.append(line)
+        verb, _, rest = line.partition(" ")
+        if verb == "open":
+            self.opened = Path(rest.strip("'\""))
+        elif verb == "type":
+            if self.wrong == "cannot type":
+                raise monkey_oracles.q.QaFailure("no answer")
+            self.typed = rest
+        elif verb == "save":
+            self._save()
+        elif verb == "remote-blocked" and self.wrong != "retry does nothing":
+            self._push()
+        return {"ok": True}
+
+    def _marker(self) -> str:
+        return self.typed.strip("'\"").replace("\\n", "")
+
+    def _save(self) -> None:
+        name = self.opened.relative_to(self.mirror)
+        if self.wrong != "loses the text":
+            target = self.mirror / name
+            target.write_text(self._marker() + "\n" + target.read_text())
+        self.pending = name
+        self._push()
+
+    def _push(self) -> None:
+        if self.pending is None:
+            return
+        target = self.host / self.pending
+        if not os.access(target.parent, os.W_OK):
+            if self.wrong == "writes the host anyway":
+                target.parent.chmod(0o750)
+                target.chmod(0o640)
+                target.write_text("forced\n")
+                target.chmod(0o444)
+                target.parent.chmod(0o555)
+            if self.wrong != "counts nothing":
+                self.blocked = 1
+            if self.wrong != "says nothing":
+                self.rows = [{"message": f"Cannot save {self.pending} on qa-local: cannot create a temporary "
+                                         f"file for {self.pending}: Permission denied in taskflow"}]
+            return
+        target.write_text((self.mirror / self.pending).read_text())
+        if self.wrong != "stays blocked":
+            self.blocked = 0
+        self.pending = None
+
+    def tick(self, now: float) -> None:
+        if self.wrong not in ("retry does nothing", "sent only by retry"):
+            self._push()
+
+
+class PushRefusedTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def judge(self, wrong: str = ""):
+        world = _RefuseWorld(Path(self.tmp.name) / (wrong.replace(" ", "-") or "right"), wrong)
+        clock = _FaultClock(world)
+        with mock.patch.object(monkey_oracles.time, "monotonic", clock.monotonic), \
+                mock.patch.object(monkey_oracles.time, "sleep", clock.sleep), mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 1.0):
+            oracle = monkey_oracles.PushRefused(world, world.mirror, world.host)
+            found = oracle.run("src/main.cpp", "// refused by the host 4")
+        host_file = world.host / "src" / "main.cpp"
+        self.assertEqual((oct(host_file.stat().st_mode & 0o777), oct(host_file.parent.stat().st_mode & 0o777)),
+                         ("0o640", "0o750"),
+                         "the host is given back as it was, whatever the verdict")
+        return found, dict(oracle.outcomes), world
+
+    def test_an_app_that_tells_keeps_and_sends_later_is_clean(self) -> None:
+        found, outcomes, world = self.judge()
+        self.assertEqual((found, outcomes), ([], {"refused and sent": 1}))
+        arrived = (world.host / "src" / "main.cpp").read_text()
+        self.assertTrue(arrived.startswith("// refused by the host 4\n") and arrived.endswith("int main() {}\n"))
+        self.assertEqual(world.lines[:1], [f"open {monkey_oracles.q.quote_arg(str(world.mirror / 'src/main.cpp'))}"])
+        self.assertEqual([line.split(" ")[0] for line in world.lines], ["open", "goto", "type", "save"])
+
+    def test_a_save_sent_only_by_retry_is_clean(self) -> None:
+        found, outcomes, world = self.judge("sent only by retry")
+        self.assertEqual((found, outcomes), ([], {"refused and sent": 1}))
+        self.assertEqual(world.lines[-1], f"remote-blocked {monkey_oracles.q.quote_arg(str(world.mirror))} retry")
+
+    def test_a_refusal_nobody_is_told_of_is_reported(self) -> None:
+        for wrong in ("says nothing", "counts nothing"):
+            found, outcomes, _ = self.judge(wrong)
+            self.assertEqual(outcomes, {"not told": 1}, wrong)
+            self.assertIn("a save the host refused was not reported: src/main.cpp", found[0][1])
+
+    def test_text_that_is_not_in_the_mirror_is_reported_as_lost(self) -> None:
+        found, outcomes, _ = self.judge("loses the text")
+        self.assertEqual(outcomes, {"text lost": 1})
+        self.assertEqual(found[0][0], "data")
+
+    def test_a_host_file_changed_under_the_refusal_is_reported(self) -> None:
+        found, outcomes, _ = self.judge("writes the host anyway")
+        self.assertEqual(outcomes, {"host changed": 1})
+        self.assertIn("the host's file changed under a save it refused", found[0][1])
+
+    def test_a_save_never_sent_once_the_host_takes_it_is_reported(self) -> None:
+        found, outcomes, world = self.judge("retry does nothing")
+        self.assertEqual(outcomes, {"not sent after": 1})
+        self.assertIn("was not sent once the host took it: src/main.cpp (1 blocked)", found[0][1])
+
+    def test_a_save_that_arrived_and_is_still_counted_blocked_is_reported(self) -> None:
+        found, outcomes, _ = self.judge("stays blocked")
+        self.assertEqual(outcomes, {"not sent after": 1})
+        self.assertIn("(1 blocked)", found[0][1])
+
+    def test_it_refuses_nothing_over_a_project_with_work_or_questions_open(self) -> None:
+        for field in ("unsent", "blocked", "conflicts"):
+            world = _RefuseWorld(Path(self.tmp.name) / field)
+            setattr(world, field, 1)
+            oracle = monkey_oracles.PushRefused(world, world.mirror, world.host)
+            self.assertEqual((oracle.run("src/main.cpp", "m"), dict(oracle.outcomes), world.lines),
+                             ([], {"not settled": 1}, []), field)
+
+    def test_a_line_the_app_does_not_answer_is_reported_and_the_host_given_back(self) -> None:
+        found, outcomes, _ = self.judge("cannot type")
+        self.assertEqual(outcomes, {"not typed": 1})
+        self.assertIn("could not be made", found[0][1])
+
+    def test_the_candidate_is_a_text_file_both_sides_hold_alike(self) -> None:
+        world = _RefuseWorld(Path(self.tmp.name) / "candidate")
+        oracle = monkey_oracles.PushRefused(world, world.mirror, world.host)
+        (world.host / "only-host.txt").write_text("x")
+        for side in (world.host, world.mirror):
+            (side / "binary.bin").write_bytes(b"\xff\xfe\x00")
+            (side / "differs.txt").write_text(side.name)
+            (side / "same.txt").write_text("same")
+            (side / "link.txt").symlink_to("same.txt")
+        self.assertEqual(oracle.candidate(["missing", "only-host.txt", "binary.bin", "differs.txt", "src",
+                                           "link.txt", "same.txt", "src/main.cpp"]), "same.txt")
+        self.assertIsNone(oracle.candidate(["missing", "binary.bin"]))
+
+
+class _SelfAccountApp:
+    def __init__(self) -> None:
+        self.surface = {
+            "commands": ["save", "split-right"], "focusTargets": ["editor", "overlay"],
+            "sidebarViews": ["tree"], "panelContents": ["terminal"], "overlayModes": ["file-finder"],
+            "tabKinds": ["editor", "settings"],
+            "menus": {"File": [{"label": "Save", "command": "save"}, {"label": "Go", "submenu": "Go"}], "Go": []},
+            "contextMenus": {"file": [{"label": "Open"}, {"label": "Split Right", "command": "split-right"}]}}
+        self.state = {"focus": "overlay", "sidebar": {"view": "tree", "visible": True},
+                      "panel": {"content": "terminal", "visible": True},
+                      "overlay": {"mode": "file-finder", "visible": True}}
+        self.tabs = [{"kind": "editor"}, {"kind": "settings"}]
+        first = {"document": 0, "path": "/p/a", "textBytes": 10, "undoHistory": 4, "layoutCache": 7,
+                 "highlightTokens": 1, "highlightStates": 2, "caretCaches": 3, "diff": 0}
+        again = {**first, "textBytes": 0, "undoHistory": 0}
+        other = {**first, "document": 1, "path": "/p/b", "diff": 50}
+        self.memory = {"views": [first, again, other], "totals": {
+            "documents": 2, "textBytes": 20, "undoHistory": 8, "layoutCache": 21, "highlightTokens": 3,
+            "highlightStates": 6, "caretCaches": 9, "diff": 50}}
+        self.fails = False
+
+    def ui(self):
+        return self.state
+
+    def query(self, what, args=None):
+        if self.fails:
+            raise monkey_oracles.q.QaFailure("no answer")
+        return {"surface": self.surface, "tabs": self.tabs, "memory": self.memory}[what]
+
+
+class SelfAccountTest(unittest.TestCase):
+    def judge(self, change=None):
+        app = _SelfAccountApp()
+        if change:
+            change(app)
+        oracle = monkey_oracles.SelfAccount(app)
+        return [detail for kind, detail in oracle.check() if kind == "state"], dict(oracle.outcomes)
+
+    def test_an_app_whose_accounts_agree_is_clean(self) -> None:
+        self.assertEqual(self.judge(), ([], {"agreed": 1}))
+
+    def test_what_is_hidden_need_not_be_listed(self) -> None:
+        def hide(app):
+            for part, field in (("sidebar", "view"), ("panel", "content"), ("overlay", "mode")):
+                app.state[part] = {field: "something-else", "visible": False}
+            app.state["focus"] = None
+            app.tabs = [{"kind": ""}]
+        self.assertEqual(self.judge(hide), ([], {"agreed": 1}))
+
+    def test_each_thing_shown_and_not_listed_is_reported(self) -> None:
+        for inventory, name in (("focusTargets", "overlay"), ("sidebarViews", "tree"), ("panelContents", "terminal"),
+                                ("overlayModes", "file-finder"), ("tabKinds", "settings")):
+            found, outcomes = self.judge(lambda app: app.surface[inventory].remove(name))
+            self.assertEqual(found, [f"the app shows a {name} the surface inventory's {inventory} does not list"])
+            self.assertEqual(outcomes, {"disagreed": 1})
+        found, _ = self.judge(lambda app: app.surface.pop("tabKinds"))
+        self.assertEqual(len(found), 2, "an inventory without the list names nothing")
+
+    def test_a_menu_row_for_a_command_or_submenu_the_inventory_lacks_is_reported(self) -> None:
+        found, _ = self.judge(lambda app: app.surface["commands"].remove("save"))
+        self.assertEqual(found, ["the surface inventory's menu File runs save, which is not one of its commands"])
+        found, _ = self.judge(lambda app: app.surface["commands"].remove("split-right"))
+        self.assertEqual(found, ["the surface inventory's context menu file runs split-right, "
+                                 "which is not one of its commands"])
+        found, _ = self.judge(lambda app: app.surface["menus"].pop("Go"))
+        self.assertEqual(found, ["the surface inventory's menu File opens a submenu Go it does not list"])
+
+    def test_every_total_is_held_against_its_rows(self) -> None:
+        for field in monkey_oracles.SelfAccount.BYTE_FIELDS:
+            def off(app, field=field):
+                app.memory["totals"][field] += 1
+            found, _ = self.judge(off)
+            self.assertEqual(len(found), 1, field)
+            self.assertIn(f"total {field} is", found[0])
+        found, _ = self.judge(lambda app: app.memory["totals"].pop("diff"))
+        self.assertEqual(found, ["the memory account's total diff is None and its rows add up to 50"])
+
+    def test_a_buffer_counted_for_each_of_its_views_is_reported(self) -> None:
+        for field in ("textBytes", "undoHistory"):
+            def twice(app, field=field):
+                app.memory["views"][1][field] = 5
+                app.memory["totals"][field] += 5
+            found, _ = self.judge(twice)
+            self.assertEqual(found, [f"the memory account counts {field} of /p/a again for a second view of the "
+                                     "same buffer (5 bytes)"])
+
+    def test_the_document_count_is_the_number_of_distinct_buffers(self) -> None:
+        def three(app):
+            app.memory["totals"]["documents"] = 3
+        self.assertEqual(self.judge(three)[0], ["the memory account's totals say 3 documents and its rows show 2"])
+
+    def test_an_app_that_does_not_answer_is_another_oracles(self) -> None:
+        def silent(app):
+            app.fails = True
+        self.assertEqual(self.judge(silent), ([], {"no answer": 1}))
+
+
 if __name__ == "__main__":
     unittest.main()
