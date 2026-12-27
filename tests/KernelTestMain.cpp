@@ -90,6 +90,7 @@ void RegisterTreeFilesTests(std::vector<TestCase>& tests);
 void RegisterFileVersionHistoryTests(std::vector<TestCase>& tests);
 void RegisterMirrorStoreTests(std::vector<TestCase>& tests);
 void RegisterHostRemovalsTests(std::vector<TestCase>& tests);
+void RegisterServerResourceLimitTests(std::vector<TestCase>& tests);
 void RegisterMirrorPullScheduleTests(std::vector<TestCase>& tests);
 void RegisterMirrorReconcileTests(std::vector<TestCase>& tests);
 void RegisterNoteChangesTests(std::vector<TestCase>& tests);
@@ -134,6 +135,7 @@ void RegisterKernelTests(std::vector<TestCase>& tests) {
   RegisterFileVersionHistoryTests(tests);
   RegisterMirrorStoreTests(tests);
   RegisterHostRemovalsTests(tests);
+  RegisterServerResourceLimitTests(tests);
   RegisterMirrorPullScheduleTests(tests);
   RegisterMirrorReconcileTests(tests);
   RegisterNoteChangesTests(tests);

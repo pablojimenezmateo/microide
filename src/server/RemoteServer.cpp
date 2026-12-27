@@ -1,3 +1,4 @@
+#include "server/ListenerGate.h"
 #include "server/RemoteServer.h"
 
 #include <algorithm>
@@ -1111,32 +1112,33 @@ bool RemoteServer::Idle() {
 int RemoteServer::RunListener(int listen_fd) {
   util::Log("listening on " + config_.socket_path.string() + " (epoch " + epoch_ +
             (config_.on_demand ? ", on demand)" : ", started by hand)"));
+  ListenerGate gate(listen_fd);
   while (!shutdown_.load(std::memory_order_acquire)) {
     const bool connected = ReapClosed();
     if (Idle()) {
       util::Log("idle with no clients and no workspaces: exiting");
       break;
     }
-    pollfd fds[2] = {{listen_fd, POLLIN, 0}, {wake_.read_fd(), POLLIN, 0}};
+    pollfd fds[2] = {gate.Watched(), {wake_.read_fd(), POLLIN, 0}};
     const int timeout_ms = config_.on_demand && !connected
                                ? static_cast<int>(std::min<std::int64_t>(
                                      config_.idle_timeout.count() + 1, 1000))
                                : -1;
-    if (::poll(fds, 2, timeout_ms) < 0 && errno != EINTR) {
+    if (::poll(fds, 2, gate.TimeoutMs(timeout_ms)) < 0 && errno != EINTR) {
       util::Log("poll failed");
       break;
     }
     if ((fds[1].revents & POLLIN) != 0) {
       wake_.Drain();
     }
-    if ((fds[0].revents & POLLIN) != 0) {
-      for (;;) {
-        const int client = ::accept4(listen_fd, nullptr, nullptr, SOCK_CLOEXEC);
-        if (client < 0) {
-          break;
-        }
+    if ((fds[0].revents & POLLIN) != 0 || gate.out_of_resources()) {
+      const bool was_out = gate.out_of_resources();
+      gate.AcceptWaiting([this](int client) {
         Connection& connection = Accept(client, client);
         util::Log("connection " + std::to_string(connection.id) + " accepted");
+      });
+      if (gate.out_of_resources() && !was_out) {
+        util::Log("no file descriptor or memory left for a waiting client");
       }
     }
   }

@@ -1753,6 +1753,7 @@ add_executable(microide_kernel_tests
   tests/FileVersionHistoryTests.cpp
   tests/MirrorStoreTests.cpp
   tests/HostRemovalsTests.cpp
+  tests/ServerResourceLimitTests.cpp
   tests/MirrorPullScheduleTests.cpp
   tests/MirrorReconcileTests.cpp
   tests/RecentlyDeletedTests.cpp
