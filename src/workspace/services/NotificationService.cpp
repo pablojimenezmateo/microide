@@ -102,6 +102,7 @@ bool NotificationService::Show(Request request, std::uint64_t now_ms) {
           existing.message == request.message) {
         existing.expiry_ms = expiry_ms;
         existing.truncated = truncated;
+        Remember(existing);
         return false;
       }
     }

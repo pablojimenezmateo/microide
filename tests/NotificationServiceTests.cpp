@@ -79,6 +79,17 @@ void TestNotificationServiceRemembersRecentPostings() {
          "the memory is bounded and keeps the newest");
 }
 
+void TestARepeatedToastIsRememberedAsPostedAgain() {
+  NotificationService service;
+  using Tone = NotificationService::Tone;
+  service.Show(Tone::Info, "Loaded 2 plugins", 0);
+  service.Show(Tone::Info, "Loaded 2 plugins", 100);
+  Expect(service.Active().size() == 1, "the same words are one toast");
+  Expect(service.Recent().size() == 2 && service.Recent().back().seq == 2 &&
+             service.Recent().back().row.message == "Loaded 2 plugins",
+         "and both postings are remembered");
+}
+
 void TestNotificationServiceShowReportsPaintedChanges() {
   using Request = NotificationService::Request;
   NotificationService service;
@@ -666,6 +677,7 @@ void RegisterNotificationServiceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotificationService/ByteCapsOversizedMessage",
           TestNotificationServiceByteCapsOversizedMessage);
   AddTest(tests, "NotificationService/RemembersRecentPostings", TestNotificationServiceRemembersRecentPostings);
+  AddTest(tests, "NotificationService/ARepeatedToastIsRememberedAsPostedAgain", TestARepeatedToastIsRememberedAsPostedAgain);
   AddTest(tests, "NotificationService/ShowReportsPaintedChanges",
           TestNotificationServiceShowReportsPaintedChanges);
   AddTest(tests, "NotificationService/InfoWithoutActionsExpiresAfterFourSeconds",
