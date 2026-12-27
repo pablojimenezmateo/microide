@@ -128,6 +128,7 @@ bool PreparePump(ChannelPump& pump, ssh_session session, ssh_channel channel, in
   pump.session = session;
   pump.channel = channel;
   pump.local_fd = local_fd;
+  pump.session_fd = ssh_get_fd(session);
   pump.wake = util::UniqueFd(::eventfd(0, EFD_CLOEXEC));
   if (!pump.wake.IsValid()) {
     return false;
@@ -161,6 +162,9 @@ void StopPump(ChannelPump& pump) {
   }
   if (pump.local_fd >= 0) {
     ::shutdown(pump.local_fd, SHUT_RDWR);
+  }
+  if (pump.session_fd >= 0) {
+    ::shutdown(pump.session_fd, SHUT_RDWR);
   }
   if (pump.thread.joinable()) {
     pump.thread.join();

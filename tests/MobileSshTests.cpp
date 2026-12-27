@@ -1091,6 +1091,42 @@ void TestDestroyingAStreamNobodyReadsReturns() {
   }
 }
 
+void TestDestroyingAStreamWhoseHostDoesNotReadReturns() {
+  for (const bool through_jump : {false, true}) {
+    Fixture fixture;
+    const std::string id = fixture.AddHost(through_jump);
+    std::unique_ptr<mobile::SshStream> stream = OpenPinnedStream(fixture, id, through_jump, "sleep 30");
+    if (stream == nullptr) {
+      return;
+    }
+    std::optional<util::UniqueFd> writer(std::in_place, stream->TakeFd());
+    ::fcntl(writer->Get(), F_SETFL, ::fcntl(writer->Get(), F_GETFL) | O_NONBLOCK);
+    const std::string block(32768, 'x');
+    std::size_t taken = 0;
+    std::size_t before = 1;
+    Expect(WaitUntil(
+               [&] {
+                 const bool stalled = taken == before;
+                 before = taken;
+                 for (ssize_t n = 0; (n = ::send(writer->Get(), block.data(), block.size(), MSG_NOSIGNAL)) > 0;) {
+                   taken += static_cast<std::size_t>(n);
+                 }
+                 return stalled && taken == before;
+               },
+               std::chrono::seconds(10), std::chrono::milliseconds(200)),
+           [&] { return Route(through_jump) + "the host that does not read stops taking: " + std::to_string(taken); });
+    std::promise<void> destroyed;
+    std::future<void> done = destroyed.get_future();
+    std::thread destroyer([&] {
+      stream.reset();
+      destroyed.set_value();
+    });
+    const bool returned = done.wait_for(std::chrono::seconds(2)) == std::future_status::ready;
+    destroyer.join();
+    Expect(returned, Route(through_jump) + "destroying a stream whose host does not read returns within 2 s");
+  }
+}
+
 class BlackHole {
  public:
   enum class Kind : std::uint8_t { DropsConnects, NeverSpeaks };
@@ -1197,6 +1233,8 @@ void RegisterMobileSshTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MobileSsh/AStreamEndsWhenItsJumpHostDies", TestAStreamEndsWhenItsJumpHostDies);
   AddTest(tests, "MobileSsh/AStreamWhoseReaderLeavesEndsWithoutASignal", TestAStreamWhoseReaderLeavesEndsWithoutASignal);
   AddTest(tests, "MobileSsh/DestroyingAStreamNobodyReadsReturns", TestDestroyingAStreamNobodyReadsReturns);
+  AddTest(tests, "MobileSsh/DestroyingAStreamWhoseHostDoesNotReadReturns",
+          TestDestroyingAStreamWhoseHostDoesNotReadReturns);
   AddTest(tests, "MobileSsh/TheBackgroundKeyRunsOnlyTheForcedCommand", TestTheBackgroundKeyRunsOnlyTheForcedCommand);
   AddTest(tests, "MobileSsh/AKeyCheckReportsTheScopeTheHostEnforces", TestAKeyCheckReportsTheScopeTheHostEnforces);
   AddTest(tests, "MobileSsh/ANewUnlockWindowRewrapsTheSameKey", TestANewUnlockWindowRewrapsTheSameKey);

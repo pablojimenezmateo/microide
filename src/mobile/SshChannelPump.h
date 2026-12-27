@@ -17,6 +17,7 @@ struct ChannelPump {
   ssh_session session = nullptr;
   ssh_channel channel = nullptr;
   int local_fd = -1;
+  int session_fd = -1;
   util::UniqueFd wake;
   std::atomic<bool> stop{false};
   bool local_open = true;
