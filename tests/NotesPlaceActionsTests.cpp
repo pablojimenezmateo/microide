@@ -239,7 +239,6 @@ void TestEachRefusalIsShownInThePrompt() {
       {"", notes::NameRefusal::Empty},
       {".hidden", notes::NameRefusal::LeadingDot},
       {"a/b", notes::NameRefusal::Slash},
-      {"a\\b", notes::NameRefusal::Backslash},
       {std::string("a\tb"), notes::NameRefusal::ControlCharacter},
       {"alpha", notes::NameRefusal::DuplicateNote},
   };

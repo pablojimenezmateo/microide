@@ -475,7 +475,6 @@ void TestTheDesktopsNameRulesHold() {
   fs::create_directories(files.root / "Work" / "Deep");
   ExpectRefused(Call(mi_notes_create(files.notes, "", "plan")), "A note named “plan” already exists here.");
   ExpectRefused(Call(mi_notes_create(files.notes, "", "a/b")), "A note's name cannot contain a slash.");
-  ExpectRefused(Call(mi_notes_create(files.notes, "", "a\\b")), "A note's name cannot contain a backslash.");
   ExpectRefused(Call(mi_notes_create(files.notes, "", "")), "Type a name for the note.");
   const std::string with_nul("cut\0here", 8);
   Expect(!Call(mi_notes_create(files.notes, "", with_nul))["ok"].AsBool() && !fs::exists(files.root / "cut.md"),

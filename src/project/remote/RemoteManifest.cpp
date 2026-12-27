@@ -42,7 +42,7 @@ bool IsSafeRelativePath(std::string_view path) {
     const std::string_view component = path.substr(start, end - start);
     if (component.empty() || component == "." || component == ".." ||
         component.size() > kMaxComponentBytes ||
-        component.find_first_of(std::string_view("\0\\", 2)) != std::string_view::npos) {
+        component.find('\0') != std::string_view::npos) {
       return false;
     }
     start = end + 1;

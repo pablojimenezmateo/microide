@@ -28,8 +28,6 @@ std::string DescribeNoteNameRefusal(NameRefusal refusal, std::string_view name, 
       return "A " + std::string(noun) + "'s name cannot start with a dot.";
     case NameRefusal::Slash:
       return "A " + std::string(noun) + "'s name cannot contain a slash.";
-    case NameRefusal::Backslash:
-      return "A " + std::string(noun) + "'s name cannot contain a backslash.";
     case NameRefusal::ControlCharacter:
       return "A " + std::string(noun) + "'s name cannot contain a control character.";
     case NameRefusal::Reserved:

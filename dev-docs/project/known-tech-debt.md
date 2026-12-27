@@ -37,19 +37,6 @@ history of a host terminal and a pull cut inside a file are now faults of the `r
   (`TestATreeBatchIsAllOrNothing` and the one with links and exchanges refused); no fault of the
   soak does.
 
-### TD-2026-12-27-492 — a file whose name holds a backslash is left out of a sync without a word.
-
-`IsSafeRelativePath` refuses a backslash, so both sides leave such a file out: the host's
-listing passes it over (`WorkspaceTree`), and the client's scan of its own folder does
-(`TakeUntrackedLocalFiles`, `FindUnrecordedFiles`). What microide itself would create under
-such a name is refused with the reason: a file of a remote project by `MirrorWriteGate`, and a
-note or folder since 2026-12-27 by the name prompt (`NameRefusal::Backslash`; before that, a
-note named so stayed on one machine under "Synced with ..."). A file that ANOTHER program names
-so is still left out in silence. A backslash is an ordinary byte of a name on every system
-microide runs on, so the whole fix is to stop refusing it on both sides at once (client and
-server ship together), after which the gate's message and the name refusal go too. Not done with
-the soak's fix because it loosens the check every path from a host passes.
-
 ### TD-2026-12-27-489 — two waits of the remote transport poll every millisecond.
 
 `RemoteFrameTransport::Flush` (the end of a link) and `RemoteServer::AwaitSendRoom` (a stream to a

@@ -1086,19 +1086,35 @@ void TestMirrorANameTheHostCannotTakeIsRefused() {
   remote::MirrorWriteGate gate(*session.store, *session.engine);
   using TreeOp = project::FileWriteGate::TreeOp;
   const std::vector<TreeOp> rename = {TreeOp{.kind = TreeOp::Kind::Rename, .path = session.Tree("docs"),
-                                             .new_path = session.Tree("printf '\\033[?1049l'")}};
+                                             .new_path = session.Tree(std::string(256, 'x'))}};
   const auto renamed = gate.ApplyTreeOps(rename);
   Expect(!renamed.ok && renamed.error_message.find("cannot be synced") != std::string::npos,
          "the rename is refused, saying why: " + renamed.error_message);
-  const std::vector<TreeOp> create = {TreeOp{.kind = TreeOp::Kind::CreateFile, .path = session.Tree("a\\b.txt")}};
+  const std::vector<TreeOp> create = {TreeOp{.kind = TreeOp::Kind::CreateFile, .path = session.Tree(std::string(256, 'a'))}};
   Expect(!gate.ApplyTreeOps(create).ok, "a new file with such a name is refused");
-  Expect(!gate.WriteText(session.Tree("c\\d.txt"), "x\n", project::WriteExpectation::Anything()).ok, "and so is a save to one");
+  Expect(!gate.WriteText(session.Tree(std::string(256, 'c')), "x\n", project::WriteExpectation::Anything()).ok, "and so is a save to one");
   session.engine->Flush();
   session.Sync();
   Expect(ReadFile(session.host / "docs/a.txt") == "a\n" && ReadFile(session.Tree("docs/a.txt")) == "a\n",
          "the folder is still there on both sides");
-  Expect(!std::filesystem::exists(session.Tree("a\\b.txt")) && !std::filesystem::exists(session.Tree("c\\d.txt")),
-         "nothing was made in the mirror");
+}
+
+void TestMirrorCarriesNamesWithABackslash() {
+  MirrorSession session;
+  WriteFile(session.host / "from\\host/a\\b.txt", "made there\n");
+  session.Connect();
+  session.Sync();
+  Expect(ReadFile(session.Tree("from\\host/a\\b.txt")) == "made there\n", "a file the host names so is pulled");
+
+  WriteFile(session.Tree("..\\made here.txt"), "by another program\n");
+  session.engine->NotifyLocalWrite("..\\made here.txt");
+  remote::MirrorWriteGate gate(*session.store, *session.engine);
+  Expect(gate.WriteText(session.Tree("from\\host/a\\b.txt"), "edited here\n", project::WriteExpectation::Anything()).ok,
+         "a save to one is taken");
+  session.engine->Flush();
+  session.Sync();
+  Expect(ReadFile(session.host / "..\\made here.txt") == "by another program\n", "a file made here reaches the host");
+  Expect(ReadFile(session.host / "from\\host/a\\b.txt") == "edited here\n", "and so does the save");
 }
 
 void TestMirrorASaveThroughAFolderLinkPushesItsRealPath() {
@@ -3653,6 +3669,7 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MirrorSyncEngine/PulledFilesAreTrustedAtOnce", TestMirrorPulledFilesAreTrustedAtOnce);
   AddTest(tests, "MirrorSyncEngine/ResolvesConflictsTheUsersWay", TestMirrorResolvesConflictsTheUsersWay);
   AddTest(tests, "MirrorSyncEngine/ANameTheHostCannotTakeIsRefused", TestMirrorANameTheHostCannotTakeIsRefused);
+  AddTest(tests, "MirrorSyncEngine/CarriesNamesWithABackslash", TestMirrorCarriesNamesWithABackslash);
   AddTest(tests, "MirrorSyncEngine/ASaveThroughAFolderLinkPushesItsRealPath",
           TestMirrorASaveThroughAFolderLinkPushesItsRealPath);
   AddTest(tests, "MirrorSyncEngine/MirrorRoutingSendsAMirrorPathToItsMirrorsGate",

@@ -69,13 +69,12 @@ void TestRemoteManifestRoundTrip() {
 }
 
 void TestRemoteManifestRejectsUnsafePaths() {
-  for (const char* path : {"", "/etc/passwd", "../x", "a/../b", "a//b", "a/./b", "a/", "./a",
-                           "a\\b"}) {
+  for (const char* path : {"", "/etc/passwd", "../x", "a/../b", "a//b", "a/./b", "a/", "./a"}) {
     Expect(!IsSafeRelativePath(path), std::string("unsafe: '") + path + "'");
   }
   Expect(!IsSafeRelativePath(std::string("a\0b", 3)), "an embedded NUL is unsafe");
   Expect(!IsSafeRelativePath(std::string(256, 'x')), "a component over 255 bytes is unsafe");
-  for (const char* path : {"a", "a/b", ".hidden/x", "a..b", "..a/b"}) {
+  for (const char* path : {"a", "a/b", ".hidden/x", "a..b", "..a/b", "a\\b", "..\\a"}) {
     Expect(IsSafeRelativePath(path), std::string("safe: '") + path + "'");
   }
 

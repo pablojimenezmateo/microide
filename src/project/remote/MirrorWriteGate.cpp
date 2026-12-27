@@ -4,6 +4,7 @@
 #include "util/TextFileIO.h"
 
 #include <mutex>
+#include <string>
 #include <vector>
 
 #include "project/remote/MirrorStore.h"
@@ -65,8 +66,8 @@ std::optional<std::string> MirrorWriteGate::UnsyncableTarget(const std::filesyst
       IsSafeRelativePath(relative)) {
     return std::nullopt;
   }
-  return "\"" + path.filename().string() + "\" cannot be synced to the host (a remote project's names " +
-         "cannot hold a backslash, and each part of a name is at most 255 bytes)";
+  return "\"" + path.filename().string() + "\" cannot be synced to the host (each part of a path is at most " +
+         "255 bytes, and the whole path at most " + std::to_string(kMaxManifestPathBytes) + ")";
 }
 
 FileWriteGate::Result MirrorWriteGate::WriteText(const std::filesystem::path& path,
