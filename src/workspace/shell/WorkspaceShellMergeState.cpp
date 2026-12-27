@@ -451,10 +451,11 @@ std::optional<WorkspaceShell::TabEntry> WorkspaceShell::BuildMergeTabFromBuffers
       merge_tab.conflicts =
           BuildMergeTrackedConflictsForResult(merge_tab.model, merge_tab.result_viewport.lines().Snapshot());
     }
-    ResyncMergeTabViewState(merge_tab);
   } else {
     RefreshMergeTabDerivedState(merge_tab);
   }
+  ApplyEditorPreferences(merge_tab.result_viewport);
+  ResyncMergeTabViewState(merge_tab);
   return TabEntry{
       .kind = TabEntry::Kind::Merge,
       .path = merge_tab.output_path,

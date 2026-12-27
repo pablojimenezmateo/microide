@@ -2797,6 +2797,24 @@ void TestScrollingTheMergeMovesTheHoverToWhatIsUnderThePointer() {
          "after the scroll nothing of the conflict is under the pointer, so nothing of it is hovered");
 }
 
+void TestAMergeOpensWithTheSettingsOfTheEditor() {
+  FlowFixture fixture("notes.txt", "notes\n");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "set-setting editor.wrap word") &&
+             TestAccess::ExecuteCommandLine(fixture.shell, "set-setting editor.tab_size 7"),
+         "the editor wraps, with tabs of seven columns");
+  for (const char* side : {"base.txt", "incoming.txt", "current.txt", "result.txt"}) {
+    WriteFile(fixture.root / side, "\tone\n");
+  }
+  for (const char* result : {"result.txt", "new_result.txt"}) {
+    Expect(TestAccess::OpenMergeEditor(fixture.shell, fixture.root / "base.txt", fixture.root / "incoming.txt",
+                                       fixture.root / "current.txt", fixture.root / result),
+           "the merge editor opens");
+    const editor::TextViewport& viewport = TestAccess::ActiveMerge(fixture.shell).result_viewport;
+    Expect(viewport.soft_wrap() && viewport.tab_size() == 7,
+           std::string(result) + " wraps and has tabs of seven columns, not " + std::to_string(viewport.tab_size()));
+  }
+}
+
 void TestAnAcceptButtonIsPressedWhereItIsPaintedUnderWordWrap() {
   FlowFixture fixture("notes.txt", "notes\n");
   const std::string filler = std::string(600, 'w') + "\n";
@@ -13825,6 +13843,7 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestMarkResolvedAsksAgainAfterTheResultIsEdited);
   AddTest(tests, "QaFlowRegression/ScrollingTheMergeMovesTheHoverToWhatIsUnderThePointer",
           TestScrollingTheMergeMovesTheHoverToWhatIsUnderThePointer);
+  AddTest(tests, "QaFlowRegression/AMergeOpensWithTheSettingsOfTheEditor", TestAMergeOpensWithTheSettingsOfTheEditor);
   AddTest(tests, "QaFlowRegression/AnAcceptButtonIsPressedWhereItIsPaintedUnderWordWrap",
           TestAnAcceptButtonIsPressedWhereItIsPaintedUnderWordWrap);
   AddTest(tests, "QaFlowRegression/TheNextConflictIsRevealedUnderWordWrap", TestTheNextConflictIsRevealedUnderWordWrap);
