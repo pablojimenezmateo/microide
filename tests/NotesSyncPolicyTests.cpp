@@ -344,6 +344,21 @@ void TestHistoryFollowsANoteOrFolderMove() {
          "a target outside the notes is refused and nothing moves");
 }
 
+void TestTheHistoryGateKeepsVersionsUnderTheRootItWasBuiltWith() {
+  TemporaryDirectory temp;
+  const std::filesystem::path root = temp.path() / "notes";
+  const std::filesystem::path plan = root / "plan.md";
+  WriteFile(plan, "before\n");
+  project::NoteHistoryGate gate(project::LocalFileWriteGate(), root, std::chrono::minutes{10});
+  ScopedEnvVar elsewhere("XDG_DATA_HOME", (temp.path() / "another-session").string());
+  Expect(gate.WriteText(plan, "after\n", project::WriteExpectation::Seen({util::StatFileSignature(plan)})).ok,
+         "the save is written");
+  const std::vector<notes::NoteVersion> kept = notes::ListVersions(root, "plan.md");
+  Expect(kept.size() == 1 && ReadFile(kept.front().file) == "before\n",
+         "a write asks the environment for nothing: the version is kept under the root the gate was built with");
+  Expect(!std::filesystem::exists(temp.path() / "another-session"), "and nothing is made where the environment points now");
+}
+
 void TestARefusedSaveKeepsNoVersion() {
   TemporaryDirectory temp;
   ScopedEnvVar data_home("XDG_DATA_HOME", (temp.path() / "data").string());
@@ -351,7 +366,7 @@ void TestARefusedSaveKeepsNoVersion() {
   WriteFile(plan, "as it was opened\n");
   const util::FileSignature opened = util::StatFileSignature(plan);
   WriteFile(plan, "changed by another machine since\n");
-  project::NoteHistoryGate gate(project::LocalFileWriteGate(), std::chrono::minutes{10});
+  project::NoteHistoryGate gate(project::LocalFileWriteGate(), notes::NotesRoot(), std::chrono::minutes{10});
   Expect(!gate.WriteText(plan, "mine\n", project::WriteExpectation::Seen({opened})).ok, "the save is refused");
   Expect(notes::ListVersions(notes::NotesRoot(), "plan.md").empty(), "a save that replaced nothing keeps no version");
   Expect(gate.WriteText(plan, "mine\n", project::WriteExpectation::Seen({util::StatFileSignature(plan)})).ok,
@@ -407,6 +422,8 @@ void RegisterNotesSyncPolicyTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSyncPolicy/ASaveKeepsTheOldTextAtMostOncePerInterval",
           TestASaveKeepsTheOldTextAtMostOncePerInterval);
   AddTest(tests, "NotesSyncPolicy/HistoryFollowsANoteOrFolderMove", TestHistoryFollowsANoteOrFolderMove);
+  AddTest(tests, "NotesSyncPolicy/TheHistoryGateKeepsVersionsUnderTheRootItWasBuiltWith",
+          TestTheHistoryGateKeepsVersionsUnderTheRootItWasBuiltWith);
   AddTest(tests, "NotesSyncPolicy/ARefusedSaveKeepsNoVersion", TestARefusedSaveKeepsNoVersion);
   AddTest(tests, "NotesSyncPolicy/AHistoryMoveOntoAnotherHistoryLosesNoVersion",
           TestAHistoryMoveOntoAnotherHistoryLosesNoVersion);
