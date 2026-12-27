@@ -338,6 +338,20 @@ class Kill9OracleTests(unittest.TestCase):
                          ["the unsaved merge result for scheduler.cpp did not come back after a kill -9 "
                           "(another merge of the file holds another unsaved result)"])
 
+    def test_two_merges_of_one_file_that_both_come_back_as_merges_are_two_buffers(self) -> None:
+        # Soak b611fde5c7a5: what was read before the lap over the projects was
+        # kept by path and surface, so the second merge stood in for the first.
+        app = _RelaunchingApp()
+        app.docs[1] = [{"path": "/p/b/out.txt", "dirty": True, "sha256": sha, "bytes": 656, "project": "/p/b",
+                        "title": "merge: out.txt", "surface": "merge", "group": group}
+                       for group, sha in enumerate(("left", "right"))]
+        oracle = monkey_oracles.DataOracle(app)
+        with mock.patch.object(monkey_oracles, "CRASH_SAFETY_QUIET_S", 0.0), \
+                mock.patch.object(monkey_oracles.time, "sleep", lambda _s: None):
+            self.assertEqual(oracle.kill9_and_check(random.Random(1), waited=True), [])
+        self.assertEqual([d["sha256"] for d in oracle.last_kill["after"]
+                          if d["path"] == "/p/b/out.txt"], ["left", "right"])
+
     def test_a_lone_merge_result_that_comes_back_changed_is_the_files_changed_buffer(self) -> None:
         app = _RelaunchingApp()
         path = "/p/b/scheduler.cpp"
