@@ -19,6 +19,7 @@ import ast
 
 import collections
 import contextlib
+import glob
 import hashlib
 import json
 import os
@@ -2224,6 +2225,181 @@ class IdleOracle:
             out.append(f"  {count:3d}  {text}  under: {', '.join(under[:12]) or '-'}")
         return out
 
+
+
+# What a state record can be found as at the next start: its first bytes
+# overwritten, cut in half, or not readable by this user.
+STATE_FAULT_KINDS = ("corrupt", "short", "unreadable")
+# The records a launch that names its project reads, as the files of the state
+# tree (under <state>/microide; `{project}` is the launched project's folder
+# name, which its records' directory starts with) and as the app's notice names
+# them (PersistenceService.cpp's RecordText). The list of open projects is read
+# only by a launch with no project, which the monkey's is not, and another
+# project's records only once it is switched to.
+STATE_FAULT_RECORDS = {
+    "recents": ("recents", "the recent projects and files"),
+    "project-session": ("projects/{project}-*/session", "the project session"),
+    "project-settings": ("projects/{project}-*/config", "the project settings"),
+}
+
+
+def damage_state_record(path: Path, kind: str) -> bytes:
+    """Leaves the record at `path` as a fault of `kind` would; the bytes it then
+    holds (an unreadable record keeps its own).
+
+    >>> import tempfile
+    >>> record = Path(tempfile.mkdtemp()) / "recents"
+    >>> _ = record.write_bytes(bytes(range(40)))
+    >>> damage_state_record(record, "short") == bytes(range(20)) == record.read_bytes()
+    True
+    >>> damaged = damage_state_record(record, "corrupt")
+    >>> len(damaged), damaged[16:] == bytes(range(16, 20)), damaged[:16] != bytes(range(16))
+    (20, True, True)
+    >>> damage_state_record(record, "unreadable") == damaged, oct(record.stat().st_mode & 0o777)
+    (True, '0o0')
+    """
+    data = path.read_bytes()
+    if kind == "short":
+        data = data[:len(data) // 2]
+        path.write_bytes(data)
+    elif kind == "corrupt":
+        data = bytes(byte ^ 0x5A for byte in data[:16]) + data[16:]
+        path.write_bytes(data)
+    elif kind == "unreadable":
+        path.chmod(0)
+    else:
+        raise ValueError(f"unknown state fault {kind!r}")
+    return data
+
+
+class StateLoadFault:
+    """A state record damaged while the app is closed, and what the next start
+    owes the user (PersistenceService::LoadStructuredRecord): it starts, and it
+    says which record -- by the name a person knows it by. Damage it could tell
+    is set aside, the damaged bytes kept in the file the notice names; a record
+    it could not read is left exactly as it was, whatever the session then
+    does, and once it can be read again a start has nothing to say.
+
+    Run only with no unsaved buffer: the quit then asks nothing, and the
+    project session holds no text only it has."""
+
+    NOTICE_SECONDS = 10.0
+
+    def __init__(self, app: q.App):
+        self.app = app
+        # How each fault ended, for the run's summary: one that found no record
+        # to damage judged nothing.
+        self.outcomes: collections.Counter[str] = collections.Counter()
+
+    def _state(self) -> Path:
+        return Path(self.app.work) / "state" / "microide"
+
+    def record(self, role: str) -> Path | None:
+        """The record of `role` the next start reads, if this run has written it
+        and it is the only one it can be: two projects of one folder name keep
+        their records side by side, and which is the launched one's is not in
+        the name."""
+        project = Path(self.app.project).name if self.app.project else ""
+        pattern = STATE_FAULT_RECORDS[role][0].format(project=glob.escape(project))
+        found = [path for path in self._state().glob(pattern) if path.is_file()]
+        return found[0] if len(found) == 1 else None
+
+    def _notices(self) -> list[str]:
+        return [row.get("message") or "" for row in self.app.query("notifications")]
+
+    def _notice(self, *openings: str) -> str | None:
+        """The first notification that starts with one of `openings`, waited for."""
+        end = time.monotonic() + self.NOTICE_SECONDS * q.SLOW_FACTOR
+        while True:
+            for message in self._notices():
+                if message.startswith(openings):
+                    return message
+            if time.monotonic() >= end:
+                return None
+            time.sleep(0.1)
+
+    def run(self, kind: str, role: str) -> list[tuple[str, str]]:
+        app = self.app
+        name = STATE_FAULT_RECORDS[role][1]
+        damaged: dict[str, Any] = {}
+
+        def damage() -> None:
+            record = self.record(role)
+            if record is None:
+                return
+            damaged["record"] = record
+            damaged["bytes"] = damage_state_record(record, kind)
+        try:
+            app.restart(between=damage)
+            if "record" not in damaged:
+                self.outcomes["no record"] += 1
+                return []
+            self.outcomes[kind] += 1
+            what = f"{name} ({kind}: {damaged['record'].name})"
+            if not app.alive():
+                return [("data", f"the app did not start with a damaged state record: {what}")]
+            if kind == "unreadable":
+                return self._judge_unreadable(what, name, damaged["record"], damaged["bytes"])
+            return self._judge_damaged(what, name, damaged["record"], damaged["bytes"])
+        finally:
+            record = damaged.get("record")
+            if record is not None and record.exists() and not os.access(record, os.R_OK):
+                record.chmod(0o600)
+
+    def _judge_damaged(self, what: str, name: str, record: Path, damaged: bytes) -> list[tuple[str, str]]:
+        told = self._notice(f"Found damage in {name}", f"Could not read {name}")
+        if told is None:
+            return [("data", f"a start over a damaged state record said nothing of it: {what}; "
+                             f"the notifications: {self._notices()}")]
+        if told.startswith("Could not read"):
+            # Damage in the bytes that say which format it is: not set aside,
+            # because a later version may be what wrote it.
+            return self._left_alone(what, record, damaged)
+        kept = re.search(r"The damaged file is kept as (\S+?)\.(?= |$)", told)
+        aside = Path(kept.group(1)) if kept else None
+        if aside is None or not aside.is_file():
+            return [("data", f"the notice of a damaged state record names no file that exists: {what}; {told!r}")]
+        if aside.read_bytes() != damaged:
+            return [("data", f"the file kept of a damaged state record does not hold the damaged bytes: {what}; "
+                             f"{aside.name} has {len(aside.read_bytes())} bytes, the record had {len(damaged)}")]
+        return []
+
+    def _left_alone(self, what: str, record: Path, before: bytes) -> list[tuple[str, str]]:
+        try:
+            mode = record.stat().st_mode & 0o777
+            record.chmod(0o600)
+            now = record.read_bytes()
+            record.chmod(mode)
+        except OSError as error:
+            return [("data", f"a state record the app could not read is gone: {what}; {error}")]
+        if now != before:
+            return [("data", f"a state record the app could not read was written over: {what}; "
+                             f"{len(before)} bytes before, {len(now)} after")]
+        return []
+
+    def _judge_unreadable(self, what: str, name: str, record: Path, before: bytes) -> list[tuple[str, str]]:
+        app = self.app
+        if self._notice(f"Could not read {name}") is None:
+            return [("data", f"a start over a state record it could not read said nothing of it: {what}; "
+                             f"the notifications: {self._notices()}")]
+        found: list[tuple[str, str]] = []
+
+        def readable_again() -> None:
+            # The quit wrote every record the session changed: not this one.
+            found.extend(self._left_alone(what, record, before))
+            if record.exists():
+                record.chmod(0o600)
+        app.restart(between=readable_again)
+        if found:
+            return found
+        if not app.alive():
+            return [("data", f"the app did not start once its state record could be read again: {what}")]
+        time.sleep(1.0 * q.SLOW_FACTOR)
+        still = [message for message in self._notices()
+                 if message.startswith((f"Could not read {name}", f"Found damage in {name}"))]
+        if still:
+            return [("data", f"a state record that can be read again is still reported: {what}; {still[0]!r}")]
+        return []
 
 
 class RemoteConvergence:

@@ -495,6 +495,20 @@ a payload for each tab's kind, one Untitled number per buffer, carets inside
 their buffers, and every twentieth step the focused editor's layout tables
 against a fresh build).
 
+**A state record damaged at the next start** (`StateLoadFault`, the `statefault`
+source of the `crash` profile). With nothing unsaved, the app is quit as a
+person quits it and, while it is down, one of the records its next start reads
+(the recents, the launched project's session or its settings) is left with its
+first bytes overwritten, cut in half, or unreadable. The start owes the user
+what `PersistenceService` promises: it starts and names the record; damage it
+could tell is set aside and the file the notice names holds the damaged bytes;
+a record it could not read is byte for byte what it was after the session's
+quit, and once it can be read again the next start has nothing to say. The
+fault is real (the file, not a compiled-in fault point) and recorded
+(`{"external": "state-fault", "target": "<kind>:<record>"}`), so a replay
+damages the same record the same way; the summary's `state_faults` counts
+each kind, and `no record` when the run had not written one to damage.
+
 **Scaling** (`scaling.py`, the `scaling` profile: `run.py monkey --profile scaling
 --steps 8`): each step times one operation -- typing and Backspace at a caret per
 line, an edit in a long file, a sort, a search with a match per line, an open

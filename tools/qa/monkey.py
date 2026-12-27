@@ -1156,7 +1156,7 @@ PROFILES: dict[str, dict[str, float]] = {
     # profiles kill three times in 1500 steps; the restore that loses a buffer
     # was the soak's largest severe family on a budget of a few kills a day.
     "crash": {"type": 22, "text": 8, "chord": 12, "file": 8, "command": 5, "element": 8, "burst": 4,
-              "external": 3, "setting": 2, "kill9": 8, "diskfull": 3},
+              "external": 3, "setting": 2, "kill9": 8, "diskfull": 3, "statefault": 2},
     # The Lua plugin host: the bundled data-only plugins loaded, their commands
     # run, their surfaces (a panel tab, inline insets, lenses, highlights) under
     # the pointer and the keys, and the host reloaded under all of it.
@@ -1292,6 +1292,7 @@ class Monkey:
             "tooling": self.tooling_action, "remote": self.remote_action, "plugin": self.plugin_action,
             "scale": self.scale_action, "diskfull": self.diskfull_action, "ime": self.ime_action,
             "project": self.project_action, "content": self.content_action, "snippet": self.snippet_action,
+            "statefault": self.statefault_action,
         }
         self._plugin_commands: list[str] | None = None
         self._content_ready = False
@@ -1300,6 +1301,7 @@ class Monkey:
         self.data = mo.DataOracle(app)
         self.undo = mo.UndoAlgebra(app, random.Random(seed ^ 0x0DD))
         self._ime_buffer: dict[str, Any] | None = None
+        self.state_faults = mo.StateLoadFault(app)
         self.resources = mo.ResourceOracle(app)
         self.liveness = mo.Liveness(app)
         self.frames = mo.FrameLatency(app)
@@ -2422,6 +2424,30 @@ class Monkey:
         self._report(f"disk full at step {self.step_index}", self._fail_save(rule))
         return "diskfull"
 
+    def statefault_action(self) -> str:
+        """A state record found damaged, cut short or unreadable at the next
+        start (mo.StateLoadFault): the app is quit as a person quits it, the
+        record changed while it is down, and the start judged. Only with nothing
+        unsaved -- a quit then asks nothing, and no text lives in the session
+        alone. Recorded as an external row, so a replay damages the same record
+        the same way at the same point."""
+        if self.relaunches >= self.max_relaunches:
+            return self.type_action()
+
+        def unsaved() -> bool:
+            return any(doc.get("dirty") for doc in self.data.documents(all_projects=True))
+        if unsaved():
+            self.app.send_line("save-all")
+            if unsaved():
+                return "statefault:unsaved"
+        self.relaunches += 1
+        kind = self.rng.choice(mo.STATE_FAULT_KINDS)
+        role = self.rng.choice(sorted(mo.STATE_FAULT_RECORDS))
+        self.app.record_external({"external": "state-fault", "target": f"{kind}:{role}"})
+        self._report(f"state record {kind} at step {self.step_index}", self.state_faults.run(kind, role))
+        self.state = "relaunched"
+        return f"statefault:{kind}-{role}"
+
     def _state_write_notice(self) -> str | None:
         for row in self.app.query("notifications"):
             message = row.get("message") or ""
@@ -2541,6 +2567,10 @@ class Monkey:
             target = row.get("target", "")
             replayed = self._fail_session_flush(target) if "@session " in target else self._fail_save(target)
             self._report("disk full (replayed)", replayed)
+        elif row.get("external") == "state-fault":
+            kind, _, role = row.get("target", "").partition(":")
+            if kind in mo.STATE_FAULT_KINDS and role in mo.STATE_FAULT_RECORDS:
+                self._report("state record fault (replayed)", self.state_faults.run(kind, role))
         elif row.get("external") == "slowread":
             self._hold_next_read(row.get("target", ""))
         elif row.get("external") == "remote-fault":
@@ -2825,5 +2855,5 @@ class Monkey:
                 # boundaries by how they ended, invariant checks answered, and
                 # slow answers put down to a starved machine instead of filed.
                 "kill_points": dict(self.data.point_outcomes), "invariant_checks": self.invariants.checks,
-                "starved": self.liveness.starved,
+                "starved": self.liveness.starved, "state_faults": dict(self.state_faults.outcomes),
                 **({"converge": dict(self.converge.outcomes)} if self.converge is not None else {})}
