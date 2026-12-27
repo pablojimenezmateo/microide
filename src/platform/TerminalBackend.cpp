@@ -223,20 +223,13 @@ class PosixTerminalBackend final : public TerminalBackend {
       reader_thread_.join();
     }
 
-    if (master_fd >= 0) {
-      close(master_fd);
-    }
-    if (wake_read_fd >= 0) {
-      close(wake_read_fd);
-    }
-    if (wake_write_fd >= 0) {
-      close(wake_write_fd);
-    }
-    wake_read_fd_ = -1;
-    wake_write_fd_.store(-1, std::memory_order_release);
-
     {
       std::lock_guard<std::mutex> lock(write_mutex_);
+      util::CloseIfValid(master_fd);
+      util::CloseIfValid(wake_read_fd);
+      util::CloseIfValid(wake_write_fd);
+      wake_read_fd_ = -1;
+      wake_write_fd_.store(-1, std::memory_order_release);
       pending_write_.clear();
       pending_write_offset_ = 0;
     }
@@ -246,6 +239,7 @@ class PosixTerminalBackend final : public TerminalBackend {
   }
 
   void Resize(std::size_t rows, std::size_t columns) override {
+    std::lock_guard<std::mutex> lock(write_mutex_);
     const int master_fd = master_fd_.load(std::memory_order_acquire);
     if (master_fd < 0) {
       return;
@@ -283,6 +277,7 @@ class PosixTerminalBackend final : public TerminalBackend {
     if (delivering_.load(std::memory_order_acquire)) {
       return true;
     }
+    std::lock_guard<std::mutex> lock(write_mutex_);
     const int master_fd = master_fd_.load(std::memory_order_acquire);
     int unread = 0;
     return master_fd >= 0 && ioctl(master_fd, FIONREAD, &unread) == 0 && unread > 0;
@@ -375,6 +370,7 @@ class PosixTerminalBackend final : public TerminalBackend {
   }
 
   void WakeReader() {
+    std::lock_guard<std::mutex> lock(write_mutex_);
     const int fd = wake_write_fd_.load(std::memory_order_acquire);
     if (fd < 0) {
       return;
@@ -428,7 +424,7 @@ class PosixTerminalBackend final : public TerminalBackend {
   std::atomic<bool> running_{false};
   std::atomic<bool> stop_requested_{false};
   std::atomic<bool> delivering_{false};
-  std::mutex write_mutex_;
+  mutable std::mutex write_mutex_;
   std::string pending_write_;
   std::size_t pending_write_offset_ = 0;
 };
