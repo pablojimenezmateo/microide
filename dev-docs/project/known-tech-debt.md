@@ -220,7 +220,7 @@ together with the budget and a socket registered with the cancel, and
 `android_res_cancel` drops the query. Its cost is a second, Android-only resolver
 path that the desktop tests cannot reach.
 
-### TD-2026-12-20-481 — `MirrorSyncEngine.cpp` is 2279 code lines and does three jobs.
+### TD-2026-12-20-481 — `MirrorSyncEngine.cpp` is 2217 code lines and does three jobs.
 
 Notes sync grew the engine from 2131 to 2773 lines. It decides what to do with each
 listed row, executes the pulls, pushes, deletes and tree ops on the host, and owns

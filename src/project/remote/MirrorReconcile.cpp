@@ -171,4 +171,54 @@ Reconciled ReconcileUnlisted(const ReconcileInputs& inputs, const std::string& p
   return Put(std::move(entry), std::move(host_change));
 }
 
+RemovedByBase RemovedFromHost(const MirrorStore& store, const std::vector<ManifestRow>& rows,
+                              const std::vector<std::string>* deleted) {
+  RemovedByBase gone;
+  const auto consider = [&](const std::string& path) {
+    const MirrorStore::Entry* entry = store.Find(path);
+    if (entry != nullptr && entry->base.has_value() &&
+        ((entry->has_remote && entry->remote.kind == ManifestEntryKind::File) || entry->local_only)) {
+      gone[*entry->base].push_back(path);
+    }
+  };
+  if (deleted != nullptr) {
+    for (const std::string& path : *deleted) {
+      consider(path);
+    }
+    return gone;
+  }
+  auto listed = rows.cbegin();
+  for (const auto& [path, entry] : store.entries()) {
+    (void)entry;
+    while (listed != rows.cend() && listed->path < path) {
+      ++listed;
+    }
+    if (listed == rows.cend() || listed->path != path) {
+      consider(path);
+    }
+  }
+  return gone;
+}
+
+std::vector<HostRename> HostRenamesAmong(const MirrorStore& store, const std::vector<ManifestRow>& rows,
+                                         const RemovedByBase& gone) {
+  std::vector<HostRename> renames;
+  if (gone.empty()) {
+    return renames;
+  }
+  RemovedByBase added;
+  for (const ManifestRow& row : rows) {
+    if (row.kind == ManifestEntryKind::File && gone.contains(row.hash) && store.Find(row.path) == nullptr) {
+      added[row.hash].push_back(row.path);
+    }
+  }
+  for (const auto& [hash, from] : gone) {
+    const auto to = added.find(hash);
+    if (to != added.end() && from.size() == 1 && to->second.size() == 1) {
+      renames.push_back(HostRename{.from = from.front(), .to = to->second.front()});
+    }
+  }
+  return renames;
+}
+
 }

@@ -34,8 +34,6 @@ constexpr std::uint64_t kMaxPushBytes = 256u * 1024 * 1024;
 constexpr int kMaxSettleAttempts = 3;
 constexpr int kMaxConflictCopyNames = 100;
 
-constexpr auto kSameCheckout = std::chrono::seconds(10);
-
 std::optional<std::vector<RemoteWorkspace::FetchedObject>> SingleFetchedBatch(
     RemoteWorkspace::FetchedObject object, const std::string& error) {
   std::optional<std::vector<RemoteWorkspace::FetchedObject>> objects;
@@ -845,8 +843,7 @@ void MirrorSyncEngine::ResolveNow(const std::string& path, Resolution resolution
 
 void MirrorSyncEngine::KeepHeldDeletes() {
   queue_.Post([this]() {
-    std::vector<std::string> kept(held_deletes_.begin(), held_deletes_.end());
-    held_deletes_.clear();
+    std::vector<std::string> kept = held_deletes_.TakeAll();
     PublishHeldDeletes();
     for (const std::string& path : kept) {
       const MirrorStore::Entry* held = store_.Find(path);
@@ -868,8 +865,7 @@ void MirrorSyncEngine::KeepHeldDeletes() {
 
 void MirrorSyncEngine::ApproveHeldDeletes() {
   PostHostChange([this]() {
-    const std::vector<std::string> deletes(held_deletes_.begin(), held_deletes_.end());
-    held_deletes_.clear();
+    const std::vector<std::string> deletes = held_deletes_.TakeAll();
     PublishHeldDeletes();
     DeleteNow(deletes, false);
     ListPending();
@@ -1145,19 +1141,10 @@ void MirrorSyncEngine::WriteReconciled(const std::string& path, Reconciled recon
 }
 
 void MirrorSyncEngine::HoldMassDelete(Plan& plan, std::size_t previously_remote) {
-  recently_deleted_.ExpireBefore(std::chrono::steady_clock::now() - kSameCheckout);
-  if (!InBranchEvent()) {
-    const std::size_t window = recently_deleted_.size();
-    const std::size_t removing = plan.deletes.size() + window;
-    const double share = options_.mass_delete_fraction * static_cast<double>(previously_remote + window);
-    if (!plan.deletes.empty() && removing >= options_.mass_delete_min_rows &&
-        static_cast<double>(removing) > share) {
-      held_deletes_.insert(plan.deletes.begin(), plan.deletes.end());
-      held_at_ = std::chrono::steady_clock::now();
-      plan.deletes.clear();
-      plan.restores = recently_deleted_.TakeAll();
-    }
-  }
+  held_deletes_.HoldAMassDelete(
+      plan, previously_remote, recently_deleted_,
+      {.min_rows = options_.mass_delete_min_rows, .fraction = options_.mass_delete_fraction},
+      std::chrono::steady_clock::now());
   PublishHeldDeletes();
 }
 
@@ -1167,19 +1154,11 @@ void MirrorSyncEngine::PublishHeldDeletes() {
 }
 
 void MirrorSyncEngine::OnRepositoryMoved(Plan& plan) {
-  const auto now = std::chrono::steady_clock::now();
-  repository_moved_at_ = now;
-  if (!held_deletes_.empty() && now - held_at_ <= kSameCheckout) {
-    plan.deletes.insert(plan.deletes.end(), held_deletes_.begin(), held_deletes_.end());
-    held_deletes_.clear();
-  }
+  held_deletes_.RepositoryMoved(plan, std::chrono::steady_clock::now());
   PublishHeldDeletes();
 }
 
-bool MirrorSyncEngine::InBranchEvent() const {
-  return repository_moved_at_.has_value() &&
-         std::chrono::steady_clock::now() - *repository_moved_at_ <= kSameCheckout;
-}
+bool MirrorSyncEngine::InBranchEvent() const { return held_deletes_.InBranchEvent(std::chrono::steady_clock::now()); }
 
 void MirrorSyncEngine::SetSyncing(bool syncing) {
   std::lock_guard lock(mutex_);
@@ -1218,11 +1197,11 @@ void MirrorSyncEngine::SyncNow(std::optional<UntrackedFiles> swept) {
   }
   DropRefusedHostPaths(manifest->rows, nullptr);
   if (options_.policy.follow_host_renames) {
-    FollowHostRenames(manifest->rows, RemovedFromHost(manifest->rows, nullptr));
+    FollowHostRenames(manifest->rows, RemovedFromHost(store_, manifest->rows, nullptr));
   }
   Plan plan;
   const std::size_t previously_remote = store_.tally().remote;
-  held_deletes_.clear();
+  held_deletes_.Clear();
   {
     std::lock_guard lock(mutex_);
     status_.unreadable = 0;
@@ -1418,13 +1397,11 @@ void MirrorSyncEngine::ApplyWatchDelta(RemoteWorkspace::WatchDelta delta) {
     }
     DropRefusedHostPaths(delta.rows, &delta.deleted);
     if (options_.policy.follow_host_renames) {
-      FollowHostRenames(delta.rows, RemovedFromHost(delta.rows, &delta.deleted));
+      FollowHostRenames(delta.rows, RemovedFromHost(store_, delta.rows, &delta.deleted));
     }
     const std::size_t previously_remote = store_.tally().remote;
     for (ManifestRow& row : delta.rows) {
-      if (!held_deletes_.empty()) {
-        held_deletes_.erase(row.path);
-      }
+      held_deletes_.Release(row.path);
       ReconcileRow(std::move(row), plan, delta.manifest_id);
     }
     for (const std::string& path : delta.deleted) {
@@ -2058,7 +2035,7 @@ void MirrorSyncEngine::RestoreNow(std::vector<RecentlyDeleted::Item> restores) {
         platform::ForgetTrashInfo(item.aside);
       }
       PutEntry(item.path, std::move(item.entry));
-      held_deletes_.insert(item.path);
+      held_deletes_.Hold(item.path);
       restored.push_back(item.path);
       continue;
     }
@@ -2291,50 +2268,9 @@ std::optional<std::string> MirrorSyncEngine::KeepLocalCopy(const std::string& pa
 }
 
 
-MirrorSyncEngine::RemovedByBase MirrorSyncEngine::RemovedFromHost(const std::vector<ManifestRow>& rows,
-                                                                 const std::vector<std::string>* deleted) const {
-  RemovedByBase gone;
-  const auto consider = [&](const std::string& path) {
-    const MirrorStore::Entry* entry = store_.Find(path);
-    if (entry != nullptr && entry->base.has_value() &&
-        ((entry->has_remote && entry->remote.kind == ManifestEntryKind::File) || entry->local_only)) {
-      gone[*entry->base].push_back(path);
-    }
-  };
-  if (deleted != nullptr) {
-    for (const std::string& path : *deleted) {
-      consider(path);
-    }
-    return gone;
-  }
-  auto listed = rows.cbegin();
-  for (const auto& [path, entry] : store_.entries()) {
-    (void)entry;
-    while (listed != rows.cend() && listed->path < path) {
-      ++listed;
-    }
-    if (listed == rows.cend() || listed->path != path) {
-      consider(path);
-    }
-  }
-  return gone;
-}
-
 void MirrorSyncEngine::FollowHostRenames(const std::vector<ManifestRow>& rows, const RemovedByBase& gone) {
-  if (gone.empty()) {
-    return;
-  }
-  RemovedByBase added;
-  for (const ManifestRow& row : rows) {
-    if (row.kind == ManifestEntryKind::File && gone.contains(row.hash) && store_.Find(row.path) == nullptr) {
-      added[row.hash].push_back(row.path);
-    }
-  }
-  for (const auto& [hash, from] : gone) {
-    const auto to = added.find(hash);
-    if (to != added.end() && from.size() == 1 && to->second.size() == 1) {
-      CarryToHostRename(from.front(), to->second.front());
-    }
+  for (const HostRename& rename : HostRenamesAmong(store_, rows, gone)) {
+    CarryToHostRename(rename.from, rename.to);
   }
 }
 

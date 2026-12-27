@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <utility>
@@ -48,6 +49,18 @@ struct Reconciled {
 };
 
 enum class HostHeld { AsListed, ThePushToo };
+
+using RemovedByBase = std::map<util::ContentHash, std::vector<std::string>>;
+[[nodiscard]] RemovedByBase RemovedFromHost(const MirrorStore& store, const std::vector<ManifestRow>& rows,
+                                            const std::vector<std::string>* deleted);
+struct HostRename {
+  std::string from;
+  std::string to;
+
+  bool operator==(const HostRename&) const = default;
+};
+[[nodiscard]] std::vector<HostRename> HostRenamesAmong(const MirrorStore& store, const std::vector<ManifestRow>& rows,
+                                                       const RemovedByBase& gone);
 
 [[nodiscard]] Reconciled ReconcileListedRow(const ReconcileInputs& inputs, ManifestRow row,
                                             const MirrorStore::Entry* held, bool readable_again,

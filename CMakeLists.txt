@@ -517,6 +517,7 @@ set(MICROIDE_KERNEL_SOURCES
   src/project/remote/HostRemovals.cpp
   src/project/remote/LocalChangesUnderway.cpp
   src/project/remote/MirrorPullSchedule.cpp
+  src/project/remote/HeldDeletes.cpp
   src/project/remote/MirrorPush.cpp
   src/project/remote/MirrorReconcile.cpp
   src/project/remote/MirrorTrace.cpp
