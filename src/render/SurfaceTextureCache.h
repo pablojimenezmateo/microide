@@ -105,6 +105,7 @@ class SurfaceTextureCache {
     util::WakeChannel wake_channel = 0;
   };
 
+  SDL_Texture* CreateFilledTexture(SDL_Renderer* renderer, const Decoded& decoded) const;
   void EvictToBudget();
   void RetainBoundedFailureMarker(std::uint64_t hash);
 
