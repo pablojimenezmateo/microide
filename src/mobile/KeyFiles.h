@@ -29,6 +29,7 @@ struct PublicKeys {
   std::string background;
 };
 
+[[nodiscard]] bool RemoveKeyFiles(std::string_view keys_dir, std::string_view kind, std::error_code* error);
 std::optional<PublicKeys> ReadPublicKeys(std::string_view keys_dir);
 
 }

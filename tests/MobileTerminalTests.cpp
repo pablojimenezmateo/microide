@@ -149,6 +149,26 @@ void TestARecordingRendersWithItsColoursWideGlyphsAndCursor() {
   Expect(model.header[frame::kBackground] == static_cast<std::int32_t>(kBackground), "the base is the palette's background");
 }
 
+void TestAHiddenCursorStillSaysWhereTextIsTyped() {
+  TemporaryDirectory dir;
+  const Terminal terminal = OpenRecording(dir, "\x1b[?25lfirst\r\n> ");
+  if (terminal == nullptr) {
+    Expect(false, "the recording opens");
+    return;
+  }
+  Model model;
+  Expect(PumpUntil(terminal.get(), model, [](const Model& m) { return m.RowText(1).starts_with(">"); }),
+         [&] { return "the prompt arrives, row 1 is [" + model.RowText(1) + "]"; });
+  Expect(model.header[frame::kCursorShown] == 0, "the program hid its cursor");
+  Expect(model.header[frame::kCursorRow] == 1 && model.header[frame::kCursorColumn] == 2 &&
+             model.header[frame::kCursorColor] == static_cast<std::int32_t>(kCursor),
+         [&] {
+           return "text that is being composed is drawn at the prompt, not at row " +
+                  std::to_string(model.header[frame::kCursorRow]) + " column " +
+                  std::to_string(model.header[frame::kCursorColumn]);
+         });
+}
+
 void TestAnIdleTerminalNeitherWakesNorRedraws() {
   TemporaryDirectory dir;
   const Terminal terminal = OpenRecording(dir, "ready\r\n");
@@ -380,6 +400,26 @@ void TestScrollbackPagesOlderLinesFromTheHost() {
   Expect(model.header[frame::kScrollBack] == 0, "typing returns to the tail");
 }
 
+void TestTextBeingComposedBringsTheScreenBackToTheOutput() {
+  TemporaryDirectory dir;
+  const Terminal terminal = OpenRecording(dir, NumberedLines(100));
+  if (terminal == nullptr) {
+    Expect(false, "the recording opens");
+    return;
+  }
+  Model model;
+  Expect(PumpUntil(terminal.get(), model, [](const Model& m) { return m.AnyRowContains("line 100"); }),
+         "the last line arrives");
+  mi_terminal_scroll(terminal.get(), 20);
+  FrameInto(terminal.get(), model);
+  Expect(model.header[frame::kScrollBack] == 20 && model.header[frame::kCursorShown] == 0,
+         "older lines are read and the cursor is out of sight");
+  mi_terminal_follow_output(terminal.get());
+  FrameInto(terminal.get(), model);
+  Expect(model.header[frame::kScrollBack] == 0 && model.header[frame::kCursorShown] == 1,
+         "the screen is back where the composed text will be typed");
+}
+
 std::string NumberedLines(int first, int last) {
   std::string text;
   for (int line = first; line <= last; ++line) {
@@ -570,6 +610,9 @@ void RegisterMobileTerminalTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MobileTerminal/ARecordingRendersWithItsColoursWideGlyphsAndCursor",
           TestARecordingRendersWithItsColoursWideGlyphsAndCursor);
   AddTest(tests, "MobileTerminal/AnIdleTerminalNeitherWakesNorRedraws", TestAnIdleTerminalNeitherWakesNorRedraws);
+  AddTest(tests, "MobileTerminal/AHiddenCursorStillSaysWhereTextIsTyped", TestAHiddenCursorStillSaysWhereTextIsTyped);
+  AddTest(tests, "MobileTerminal/TextBeingComposedBringsTheScreenBackToTheOutput",
+          TestTextBeingComposedBringsTheScreenBackToTheOutput);
   AddTest(tests, "MobileTerminal/TypingDamagesOnlyTheRowItChanges", TestTypingDamagesOnlyTheRowItChanges);
   AddTest(tests, "MobileTerminal/ABellBurstIsOneBellUntilItGoesQuiet", TestABellBurstIsOneBellUntilItGoesQuiet);
   AddTest(tests, "MobileTerminal/ABellMarksOneFrameAndOnlyThatOne", TestABellMarksOneFrameAndOnlyThatOne);

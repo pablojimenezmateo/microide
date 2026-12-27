@@ -174,7 +174,8 @@ std::optional<SshFailure> Dial(ssh_session session, const HostEndpoint& endpoint
                                project::remote::StreamCancel::Registration& on_cancel) {
   SetEndpoint(session, endpoint);
   std::string error;
-  std::optional<DialedSocket> connected = DialHost(endpoint.address, endpoint.port, attempt.cancel(), attempt.deadline(), &error);
+  std::optional<DialedSocket> connected = DialHost(HostLookup::OfThePlatform(), endpoint.address, endpoint.port,
+                                                   attempt.cancel(), attempt.deadline(), &error);
   if (!connected.has_value()) {
     return Failure(SshStage::Connect, std::move(error));
   }

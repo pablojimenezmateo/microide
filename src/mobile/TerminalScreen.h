@@ -63,6 +63,7 @@ class TerminalScreen {
   void Resize(std::size_t rows, std::size_t columns);
   void Repaint() { every_row_ = true; }
   void Scroll(std::ptrdiff_t rows_toward_older);
+  void FollowTail();
 
   bool Frame(std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
   std::span<std::int32_t> ops() { return ops_; }
@@ -83,7 +84,6 @@ class TerminalScreen {
   terminal::TerminalSession& session() { return session_; }
 
  private:
-  void FollowTail();
   void FollowRowSpace();
   std::size_t TailRow(std::size_t line_count) const;
   void DrainWake();

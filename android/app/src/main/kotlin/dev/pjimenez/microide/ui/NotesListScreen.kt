@@ -76,7 +76,7 @@ fun NotesListScreen(notes: NotesPlace, folder: String, onSync: () -> Unit, onFol
     }
     val (syncText, syncTone) = notes.syncLine()
     NotesList(
-        NotesListing(notes.problem?.let { Loaded.Failed(it) } ?: shown, query, syncText to syncTone),
+        NotesListing(shown, query, syncText to syncTone),
         filter,
         onSync,
         onFolder,

@@ -74,14 +74,14 @@ fun editTarget(id: String, hosts: Loaded<List<Host>>): EditTarget =
     }
 
 @Composable
-fun EditHostScreen(bridge: Bridge, id: String?, onDone: (moved: Boolean) -> Unit, onRemoved: () -> Unit) {
+fun EditHostScreen(bridge: Bridge, changes: HostChanges, id: String?, onDone: () -> Unit, onRemoved: () -> Unit) {
     var generation by rememberSaveable { mutableIntStateOf(0) }
     val target = if (id == null) EditTarget.New else editTarget(id, loadedOffScreen(id, generation) { bridge.hosts() } ?: return)
     when (target) {
         is EditTarget.Failed -> Page { Line(target.message, Tone.Error) }
         EditTarget.Gone -> Page { Line("This host is gone.", Tone.Muted) }
-        EditTarget.New -> HostEditor(bridge, null, onChanged = { generation++ }, onDone, onRemoved)
-        is EditTarget.Existing -> HostEditor(bridge, target.host, onChanged = { generation++ }, onDone, onRemoved)
+        EditTarget.New -> HostEditor(bridge, changes, null, onChanged = { generation++ }, onDone, onRemoved)
+        is EditTarget.Existing -> HostEditor(bridge, changes, target.host, onChanged = { generation++ }, onDone, onRemoved)
     }
 }
 
@@ -151,7 +151,14 @@ private fun PinnedKeys(host: Host, forget: (Hop, String) -> Unit) {
 }
 
 @Composable
-private fun HostEditor(bridge: Bridge, host: Host?, onChanged: () -> Unit, onDone: (moved: Boolean) -> Unit, onRemoved: () -> Unit) {
+private fun HostEditor(
+    bridge: Bridge,
+    changes: HostChanges,
+    host: Host?,
+    onChanged: () -> Unit,
+    onDone: () -> Unit,
+    onRemoved: () -> Unit,
+) {
     val fields = rememberHostFields(host)
     var problem by rememberSaveable { mutableStateOf("") }
     var notice by rememberSaveable { mutableStateOf("") }
@@ -177,12 +184,11 @@ private fun HostEditor(bridge: Bridge, host: Host?, onChanged: () -> Unit, onDon
         if (problem.isNotEmpty()) {
             Line(problem, Tone.Error)
         }
-        PrimaryAction("Save") {
+        PrimaryAction("Save", enabled = !changes.isRunning) {
             val edited = fields.host(host?.id.orEmpty())
             scope.launch {
                 attempt({ problem = it }) {
-                    offScreen { bridge.putHost(edited) }
-                    onDone(host != null && !host.isReachedLike(edited))
+                    changes.make(host?.id, endsLink = host?.isReachedLike(edited) == false, onDone) { bridge.putHost(edited) }
                 }
             }
         }
@@ -190,8 +196,7 @@ private fun HostEditor(bridge: Bridge, host: Host?, onChanged: () -> Unit, onDon
             AskFirst("Remove", "Remove ${host.title()} and the keys trusted for it?", "Remove") {
                 scope.launch {
                     attempt({ problem = it }) {
-                        offScreen { bridge.removeHost(host.id) }
-                        onRemoved()
+                        changes.make(host.id, endsLink = true, onRemoved) { bridge.removeHost(host.id) }
                     }
                 }
             }

@@ -128,6 +128,11 @@ decided:
 - A note's Delete acts without a question: the Undo that follows covers it.
 - The key row's armed and locked modifiers are told apart by two fills of its own,
   not by `TextToggle`'s one neutral fill.
+- The key row's Shift, together with the soft keyboard, makes capitals of `a` to
+  `z` and changes nothing else. The keyboard hands over finished text and Android
+  does not say on which layout it was typed, so what Shift would make of `1` or
+  `ö` cannot be known, and the app does not guess. The keyboard's own Shift gives
+  those characters, and so does a hardware keyboard, whose layout is known.
 - The key row's keys are narrower than a touch target (a one-letter key is about
   24 dp wide): widening each to `TouchHeight` would leave about seven keys on a
   phone's width, the rest behind the row's scroll. A link inside a note's text has
@@ -161,9 +166,12 @@ Unit tests in `android/app/src/test/kotlin/dev/pjimenez/microide/`, run by
   declares the `TouchHeight` minimum for its height and its width; the key row's
   keys declare the height alone and are the one narrow target it lists, and a link
   inside text stands only in a note.
-- `ScreensAskTheBridgeOffTheMainThreadTest`: a screen reads or writes the phone's
-  files (a `bridge` or `keys` call) only inside `offScreen { }` or
-  `loadedOffScreen { }`, never while it composes or handles a tap.
+- `ScreensAskTheBridgeOffTheMainThreadTest`: a screen, the activity and the
+  background sync read or write the phone's files (a `bridge` or `keys` call) only
+  inside `offScreen { }`, `loadedOffScreen { }` or another block that runs off the
+  main thread, never while they compose, handle a tap or answer a callback of
+  Android. A `bridge` or `keys` handed to a function counts as such a call unless
+  the function suspends.
 - `ControlsSayWhatTheyAreTest`: a text field, whatever takes presses through
   `pointerInput`, and a `View` of the app's own set a `contentDescription`.
 - `MarksAreDrawnNotTypedTest`: none of the desktop's mark characters

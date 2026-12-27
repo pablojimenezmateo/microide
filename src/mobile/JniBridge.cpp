@@ -221,6 +221,11 @@ JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_keysRew
                                     Utf8(env, new_keystore_name), Wrap, &wrap_context));
 }
 
+JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_keysForget(JNIEnv* env, jclass,
+                                                                                     jstring keys_dir, jstring kind) {
+  return Answer(env, mi_keys_forget(Utf8(env, keys_dir), Utf8(env, kind)));
+}
+
 JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_keysList(JNIEnv* env, jclass,
                                                                                    jstring keys_dir) {
   return Answer(env, mi_keys_list(Utf8(env, keys_dir)));
@@ -411,6 +416,13 @@ JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesSa
   const std::string edited_text = Utf8(env, text);
   return Answer(env, mi_notes_save(NotesHandle(handle), Utf8(env, path), base_text,
                                    edited_text));
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesWasSaved(
+    JNIEnv* env, jclass, jlong handle, jstring path, jstring base, jstring text) {
+  const std::string base_text = Utf8(env, base);
+  const std::string kept_text = Utf8(env, text);
+  return mi_notes_was_saved(NotesHandle(handle), Utf8(env, path), base_text, kept_text) != 0 ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesDeleted(JNIEnv* env, jclass, jlong handle) {
