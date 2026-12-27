@@ -74,13 +74,31 @@ std::shared_ptr<RemoteServerClient> RemoteServerClient::Create() {
   });
 }
 
-RemoteServerClient::~RemoteServerClient() {
-  (void)peer_.FlushForTeardown();
+template <typename DropLink>
+void RemoteServerClient::SendQueuedThen(std::optional<std::chrono::steady_clock::time_point> give_up_at,
+                                        const DropLink& drop_link) {
+  std::lock_guard ending(end_mutex_);
+  const auto started = std::chrono::steady_clock::now();
+  const auto gives_up = started + peer_.TeardownLimitBefore(give_up_at, started);
+  const bool command_holds_what_was_sent = !peer_.closed() && peer_.FlushForTeardown(gives_up);
+  drop_link();
   peer_.Stop();
   if (command_.IsRunning()) {
-    command_.Finish(static_cast<int>(teardown_.command_grace.count()),
-                    static_cast<int>(teardown_.command_kill.count()));
+    command_.FinishBy(command_holds_what_was_sent ? gives_up : started,
+                      static_cast<int>(teardown_.command_kill.count()));
   }
+}
+
+void RemoteServerClient::EndBy(std::optional<std::chrono::steady_clock::time_point> give_up_at) {
+  SendQueuedThen(give_up_at, [] {});
+}
+
+void RemoteServerClient::Disconnect(std::string_view reason) {
+  SendQueuedThen(std::nullopt, [&] { peer_.Fail(reason); });
+}
+
+RemoteServerClient::~RemoteServerClient() {
+  EndBy(std::nullopt);
   if (command_stderr_fd_ >= 0) {
     ::close(command_stderr_fd_);
   }

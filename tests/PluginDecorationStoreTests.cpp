@@ -1,6 +1,7 @@
 #include "TestSupport.h"
 
 #include "editor/GutterIconRegistry.h"
+#include "editor/GutterMetrics.h"
 #include "editor/PluginDecorationStore.h"
 #include "support/SoftwareCanvas.h"
 
@@ -198,7 +199,7 @@ void TestBookmarkGutterIconIsAPennant() {
   constexpr float kLineHeight = 22.0f;
   editor::GutterIconRegistry::Draw(canvas.renderer(), GutterIconShape::Bookmark,
                                    SDL_Color{255, 255, 255, 255}, 4.0f, 4.0f, 40.0f, kLineHeight);
-  const SDL_FRect b = editor::GutterIconRegistry::MarkerRect(4.0f, 4.0f, 40.0f, kLineHeight);
+  const SDL_FRect b = editor::GutterMarkerRect(4.0f, 4.0f, kLineHeight);
   const auto lit = [&](int x, int y) { return canvas.PixelAt(x, y).r > 127; };
   const int center = static_cast<int>(b.x + b.w * 0.5f);
   const int top = static_cast<int>(b.y);

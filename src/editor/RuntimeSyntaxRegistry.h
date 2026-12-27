@@ -47,7 +47,7 @@ RuntimeSyntaxReloadResult ReloadDefinitions(
 void EnsureInitialized();
 void WarmInBackground();
 std::size_t RegistryRevision();
-SyntaxState DetectState(const std::filesystem::path& path, LineSpan lines);
+SyntaxState DetectState(const std::filesystem::path& path, LineSpan lines, bool* content_consulted = nullptr);
 SyntaxState DetectState(const std::filesystem::path& path, std::string_view text);
 inline constexpr std::size_t kFiletypeDetectHeadLines = 64;
 

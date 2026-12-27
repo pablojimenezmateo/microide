@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "editor/RuntimeSyntaxRegistry.h"
+#include "editor/TextViewport.h"
 
 namespace microide::editor {
 
@@ -32,6 +33,16 @@ void HighlightPrefetchService::PostLatestAndCollect(const char* key_prefix, Requ
       wake_();
     }
   });
+}
+
+HighlightPrefetchService::WindowKey HighlightPrefetchService::WindowOf(const TextViewport& viewport,
+                                                                      std::size_t start_line, std::size_t count) {
+  return WindowKey{.viewport = &viewport,
+                   .content_revision = viewport.content_revision(),
+                   .syntax_revision = viewport.syntax_revision(),
+                   .highlight_generation = viewport.highlight_generation(),
+                   .start_line = start_line,
+                   .count = count};
 }
 
 void HighlightPrefetchService::Request(HighlightPrefetchRequest request) {

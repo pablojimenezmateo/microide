@@ -363,6 +363,17 @@ std::string AfterEnter(std::string_view content, std::size_t line, std::size_t c
   return JoinLines(viewport);
 }
 
+void TestEnterOnALoneMarkerUnderAParagraphErasesNothing() {
+  Expect(AfterEnter("Title\n-\n", 1, 1) == "Title\n-\n\n",
+         "a dash under a paragraph underlines a heading, it is no empty item: " + AfterEnter("Title\n-\n", 1, 1));
+  Expect(AfterEnter("text\nmore\n1.\n", 2, 2) == "text\nmore\n1.\n\n", "nor is a number that ends a paragraph");
+  Expect(AfterEnter("- one\n-\n", 1, 1) == "- one\n\n", "under an item it is an empty item, and Enter ends the list");
+  Expect(AfterEnter("- one\nrest of one\n-\n", 2, 1) == "- one\nrest of one\n\n",
+         "and under a line that continues an item too");
+  Expect(AfterEnter("text\n\n-\n", 2, 1) == "text\n\n\n", "after a blank line it starts a list, and Enter ends it");
+  Expect(AfterEnter("-\n", 0, 1) == "\n", "as on the first line");
+}
+
 void TestEnterContinuesAMarkdownList() {
   Expect(AfterEnter("- one\n", 0, 5) == "- one\n- \n", "a bullet continues: " + AfterEnter("- one\n", 0, 5));
   Expect(AfterEnter("  * one\n", 0, 7) == "  * one\n  * \n", "with its indent and marker");
@@ -1745,6 +1756,37 @@ void TestToggleLineCommentOffKeepsACaretLeftOfTheMarkerInPlace() {
              std::to_string(viewport.cursor_column()));
 }
 
+void TestToggleLineCommentOffPutsACaretInsideTheMarkerWhereTheMarkerWas() {
+  TextViewport viewport;
+  viewport.SetViewportSize(20, 200);
+  viewport.LoadContent("  // x = 1\n", "/tmp/ec-uncomment-caret-in-marker.cpp");
+  viewport.MoveCursorTo(0, 3);
+  Expect(microide::editor::ToggleLineComment(viewport, "//"), "fixture: the toggle uncomments the line");
+  Expect(viewport.lines()[0] == "  x = 1", "fixture: the marker is removed, got: '" + viewport.lines()[0] + "'");
+  Expect(viewport.cursor_line() == 0 && viewport.cursor_column() == 2,
+         "a caret inside the removed marker is where the marker was, got column " +
+             std::to_string(viewport.cursor_column()));
+}
+
+void TestTabKeyOnAMixedCaretSetKeepsASelectionEndAtTheLineStartThere() {
+  TextViewport viewport;
+  viewport.SetViewportSize(20, 200);
+  viewport.SetSoftTabs(true);
+  viewport.SetIndentWidth(4);
+  viewport.LoadContent("aaa\nbbb\nccc\nddd", "/tmp/ec-tab-mixed-line-start.cpp");
+  viewport.MoveCursorTo(0, 1);
+  viewport.MoveCursorTo(2, 0, true);
+  viewport.AddSecondaryCaret(3, 1);
+  Expect(microide::editor::ClassifyTabKey(viewport, false) == microide::editor::TabKeyIntent::kMixed,
+         "fixture: a selection of two lines beside a bare caret is a mixed set");
+  Expect(microide::editor::ApplyMixedTabKey(viewport), "fixture: the mixed apply changes the buffer");
+  Expect(JoinLines(viewport) == "    aaa\n    bbb\nccc\nd   dd",
+         "fixture: the selected lines are indented and the caret inserts its tab, got: " + JoinLines(viewport));
+  Expect(viewport.cursor_line() == 2 && viewport.cursor_column() == 0,
+         "the selection still ends at the start of the line after it, as an indent leaves it, got (" +
+             std::to_string(viewport.cursor_line()) + "," + std::to_string(viewport.cursor_column()) + ")");
+}
+
 void TestTabKeyOnAMixedCaretSetWithHardTabs() {
   TextViewport viewport;
   viewport.SetViewportSize(20, 200);
@@ -1780,6 +1822,10 @@ void RegisterEditorEdgeCaseTests(std::vector<TestCase>& tests) {
           TestToggleLineCommentKeepsACaretLeftOfTheMarkerInPlace);
   AddTest(tests, "EditorEdgeCase/ToggleLineCommentOffKeepsACaretLeftOfTheMarkerInPlace",
           TestToggleLineCommentOffKeepsACaretLeftOfTheMarkerInPlace);
+  AddTest(tests, "EditorEdgeCase/ToggleLineCommentOffPutsACaretInsideTheMarkerWhereTheMarkerWas",
+          TestToggleLineCommentOffPutsACaretInsideTheMarkerWhereTheMarkerWas);
+  AddTest(tests, "EditorEdgeCase/TabKeyOnAMixedCaretSetKeepsASelectionEndAtTheLineStartThere",
+          TestTabKeyOnAMixedCaretSetKeepsASelectionEndAtTheLineStartThere);
   AddTest(tests, "EditorEdgeCase/TabKeyOnAMixedCaretSetWithHardTabs",
           TestTabKeyOnAMixedCaretSetWithHardTabs);
   AddTest(tests, "EditorEdgeCase/CollapsedFoldRemovesEveryWrappedRowOfItsBody",
@@ -1819,6 +1865,8 @@ void RegisterEditorEdgeCaseTests(std::vector<TestCase>& tests) {
           TestBoxSelectionOverShortLineClampsToThatLine);
   AddTest(tests, "EditorEdgeCase/MultiCaretDeleteSelectionsUndoRestoresText",
           TestMultiCaretDeleteSelectionsUndoRestoresText);
+  AddTest(tests, "EditorEdgeCase/EnterOnALoneMarkerUnderAParagraphErasesNothing",
+          TestEnterOnALoneMarkerUnderAParagraphErasesNothing);
   AddTest(tests, "EditorEdgeCase/EnterContinuesAMarkdownList", TestEnterContinuesAMarkdownList);
   AddTest(tests, "EditorEdgeCase/ToggleTaskFlipsEveryCaretsTaskInOneUndoStep",
           TestToggleTaskFlipsEveryCaretsTaskInOneUndoStep);

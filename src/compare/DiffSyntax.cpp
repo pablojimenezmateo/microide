@@ -106,6 +106,28 @@ class Lexer {
     return next > end && next - end <= 2;
   }
 
+  static bool InsideShellArithmetic(std::string_view text, std::size_t column) {
+    int depth = 0;
+    for (std::size_t at = 0; at + 1 < column; ++at) {
+      if (StartsWithAt(text, at, "((")) {
+        ++depth;
+        ++at;
+      } else if (depth > 0 && StartsWithAt(text, at, "))")) {
+        --depth;
+        ++at;
+      }
+    }
+    return depth > 0;
+  }
+
+  bool StartsHeredocOperator(std::string_view text, std::size_t column) const {
+    if ((syntax_.raw_strings & kDiffHeredoc) == 0 || !StartsWithAt(text, column, "<<") ||
+        StartsWithAt(text, column, "<<<") || (column > 0 && text[column - 1] == '<')) {
+      return false;
+    }
+    return (syntax_.raw_strings & kDiffHeredocSpaced) == 0 || !InsideShellArithmetic(text, column);
+  }
+
   bool FindClose(Position from, std::string_view close, bool escapes, Position& end) const {
     std::uint32_t line = from.line;
     std::size_t column = from.column;
@@ -307,8 +329,7 @@ class Lexer {
         }
       }
     }
-    if ((syntax_.raw_strings & kDiffHeredoc) != 0 && StartsWithAt(text, column, "<<") &&
-        !StartsWithAt(text, column, "<<<")) {
+    if (StartsHeredocOperator(text, column)) {
       std::size_t word = column + 2;
       std::uint8_t form = 0;
       if (word < text.size() && (text[word] == '-' || text[word] == '~')) {
@@ -426,7 +447,7 @@ class Lexer {
         syntax_.string_quotes.find(text[column]) != std::string::npos) {
       return true;
     }
-    if ((syntax_.raw_strings & kDiffHeredoc) != 0 && StartsWithAt(text, column, "<<")) {
+    if (StartsHeredocOperator(text, column)) {
       return true;
     }
     for (const DiffDelimiterPair& pair : syntax_.delimiters) {

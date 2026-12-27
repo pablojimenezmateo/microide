@@ -648,7 +648,10 @@ void TextViewportUndoHistory::AppendPartLineMove(std::vector<AppliedLineMove>& m
                      .new_last_line = start + inserted.size(),
                      .pushes_first_line_down = true});
   } else if (inserted.empty()) {
-    moves.push_back({.first_line = start, .last_line = start + removed.size(), .new_last_line = start});
+    moves.push_back({.first_line = start,
+                     .last_line = start + removed.size(),
+                     .new_last_line = start,
+                     .empties_first_line = true});
   } else {
     moves.push_back(LineMoveOf(AppliedEditForLines(start, removed, inserted)));
   }

@@ -120,19 +120,10 @@ bool MergeContentIsLineEndingHeavy(std::string_view base,
   const std::string normalized_base = NormalizeLineEndings(base);
   const std::string normalized_incoming = NormalizeLineEndings(incoming);
   const std::string normalized_current = NormalizeLineEndings(current);
-  if (normalized_base == normalized_incoming && normalized_base == normalized_current) {
-    return incoming != normalized_incoming || current != normalized_current ||
-           base != normalized_base;
+  if (normalized_incoming != normalized_current) {
+    return false;
   }
-  const bool incoming_only_endings =
-      normalized_incoming == normalized_base && incoming != normalized_incoming;
-  const bool current_only_endings =
-      normalized_current == normalized_base && current != normalized_current;
-  if (incoming_only_endings && current_only_endings) {
-    return true;
-  }
-  return normalized_incoming == normalized_current &&
-         (incoming != normalized_incoming || current != normalized_current);
+  return incoming != current || (normalized_base == normalized_incoming && base != incoming);
 }
 
 MergeFileConflictMetadata ClassifyMergeFileConflict(

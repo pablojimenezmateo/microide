@@ -27,7 +27,7 @@ def main():
         if os.path.exists(hold):
             time.sleep(0.01)
             continue
-        if not select.select([0], [], [], 0.01)[0]:
+        if not select.select([0], [], [], 0.01)[0] or os.path.exists(hold):
             continue
         data = os.read(0, 65536)
         if not data:

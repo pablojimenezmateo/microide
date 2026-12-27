@@ -362,10 +362,9 @@ void AsyncSubprocess::CloseStdin() {
   impl_->CloseStdin();
 }
 
-void AsyncSubprocess::Finish(int grace_ms, int kill_timeout_ms) {
+void AsyncSubprocess::FinishBy(std::chrono::steady_clock::time_point give_up_at, int kill_timeout_ms) {
   CloseStdin();
-  const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(grace_ms);
-  while (IsRunning() && std::chrono::steady_clock::now() < deadline) {
+  while (IsRunning() && std::chrono::steady_clock::now() < give_up_at) {
     std::this_thread::sleep_for(std::chrono::milliseconds(2));
   }
   if (IsRunning()) {

@@ -126,8 +126,8 @@ std::string DescribeSnippetTab(const SnippetSessionState& session, int tab) {
     return "none";
   }
   std::string out = std::to_string(found->second.size()) + " range(s)";
-  for (const SelectionRange& range : found->second) {
-    out += " " + DescribeSnippetRange(range);
+  for (const editor::SnippetStopRange& range : found->second) {
+    out += " " + DescribeSnippetRange(range.Range());
   }
   return out;
 }
@@ -227,6 +227,50 @@ void TestSnippetTypingInANestedMirrorLeavesTheFirstLineOfItsMultiLineParentAlone
   Expect(viewport.lines()[0] == "a",
          std::string("typing at (1,2) leaves the first line alone (the snippet ") +
              (taken ? "took" : "declined") + " the text), got: " + SnippetBufferText(viewport));
+}
+
+void TestSnippetCyclingAChoiceLeavesAMirrorThatSpansLinesAlone() {
+  TextViewport viewport;
+  SnippetSessionState session;
+  Expect(ExpandSnippetInAnEmptyDocument(viewport, session, "${1:|aa,bbb|}-$2 ${1:x\ny}$0"), "fixture: expands");
+  Expect(SnippetBufferText(viewport) == "aa- x\\ny", "fixture: the text, got: " + SnippetBufferText(viewport));
+  Expect(DescribeSnippetTab(session, 1) == "2 range(s) (0,0)-(0,2) (0,4)-(1,1)",
+         "fixture: the choice and a placeholder of its tab that spans lines, got: " + DescribeSnippetTab(session, 1));
+  Expect(SnippetNavigateTab(viewport, session, false), "Tab cycles the choice");
+  Expect(SnippetBufferText(viewport) == "bbb- x\\ny",
+         "the choice is replaced and the placeholder that spans lines is not written to, got: " +
+             SnippetBufferText(viewport));
+  Expect(DescribeSnippetTab(session, 1) == "2 range(s) (0,0)-(0,3) (0,5)-(1,1)" &&
+             DescribeSnippetTab(session, 2) == "1 range(s) (0,4)-(0,4)",
+         "and every stop after the choice moves with it, got: " + DescribeSnippetTab(session, 1) + " and " +
+             DescribeSnippetTab(session, 2));
+}
+
+void TestSnippetTypingOverAStopDropsAMirrorNestedInIt() {
+  TextViewport viewport;
+  SnippetSessionState session;
+  Expect(ExpandSnippetInAnEmptyDocument(viewport, session, "${1:a$1} $1"), "fixture: expands");
+  Expect(SnippetBufferText(viewport) == "a a", "fixture: the text, got: " + SnippetBufferText(viewport));
+  Expect(DescribeSnippetTab(session, 1) == "4 range(s) (0,0)-(0,1) (0,1)-(0,1) (0,2)-(0,3) (0,3)-(0,3)",
+         "fixture: a stop and its mirror, each with the mirror nested in it, got: " + DescribeSnippetTab(session, 1));
+  Expect(SnippetTryInsertText(viewport, session, "x"), "typing over the stop is taken");
+  Expect(SnippetBufferText(viewport) == "x x",
+         "the text is written once in the stop and once in the mirror after it, got: " +
+             SnippetBufferText(viewport));
+  Expect(DescribeSnippetTab(session, 1) == "2 range(s) (0,0)-(0,1) (0,2)-(0,3)",
+         "and the mirrors that were inside the replaced text are gone, got: " + DescribeSnippetTab(session, 1));
+}
+
+void TestSnippetTwoMirrorsAtOnePlaceKeepTheirOwnText() {
+  TextViewport viewport;
+  SnippetSessionState session;
+  Expect(ExpandSnippetInAnEmptyDocument(viewport, session, "$1$1"), "fixture: expands");
+  Expect(SnippetTryInsertText(viewport, session, "a"), "the first key is taken");
+  Expect(SnippetBufferText(viewport) == "aa" && DescribeSnippetTab(session, 1) == "2 range(s) (0,0)-(0,1) (0,1)-(0,2)",
+         "each mirror holds its own copy, got: " + SnippetBufferText(viewport) + " " + DescribeSnippetTab(session, 1));
+  Expect(SnippetTryInsertText(viewport, session, "b"), "the second key is taken");
+  Expect(SnippetBufferText(viewport) == "abab" && DescribeSnippetTab(session, 1) == "2 range(s) (0,0)-(0,2) (0,2)-(0,4)",
+         "and goes on doing so, got: " + SnippetBufferText(viewport) + " " + DescribeSnippetTab(session, 1));
 }
 
 void TestSnippetZeroWidthStopBeforeTheEditedOneStaysWhereItIs() {
@@ -707,7 +751,7 @@ void TestSnippetNestedPlaceholderSession() {
     Expect(viewport.SelectedText() == "bar", "the inner default is selected");
     Expect(SnippetTryInsertText(viewport, session, "quux"), "typing into the inner");
     Expect(viewport.lines()[0] == "foo quux z", "the inner default is replaced");
-    const SelectionRange& outer = session.ranges_by_tab[1][0];
+    const editor::SnippetStopRange& outer = session.ranges_by_tab[1][0];
     Expect(outer.start.column == 0 && outer.end.column == 8,
            "the outer grows around the edited inner");
     Expect(session.ranges_by_tab[3][0].start.column == 9, "the stop after the outer shifts");
@@ -1003,7 +1047,7 @@ void TestSnippetManyMirrorBatchedShift() {
 
   bool mirrors_ok = true;
   for (int i = 0; i < kMirrors; ++i) {
-    const SelectionRange& r = session.ranges_by_tab[1][static_cast<std::size_t>(i)];
+    const editor::SnippetStopRange& r = session.ranges_by_tab[1][static_cast<std::size_t>(i)];
     if (r.start.column != static_cast<std::size_t>(2 * i) ||
         r.end.column != static_cast<std::size_t>(2 * i + 2)) {
       mirrors_ok = false;
@@ -1085,6 +1129,12 @@ void RegisterEditorSnippetTests(std::vector<TestCase>& tests) {
           TestSnippetTypingOverAPlaceholderLeavesItsMultiLineMirrorInPlace);
   AddTest(tests, "EditorSnippet/TypingInANestedMirrorLeavesTheFirstLineOfItsMultiLineParentAlone",
           TestSnippetTypingInANestedMirrorLeavesTheFirstLineOfItsMultiLineParentAlone);
+  AddTest(tests, "EditorSnippet/CyclingAChoiceLeavesAMirrorThatSpansLinesAlone",
+          TestSnippetCyclingAChoiceLeavesAMirrorThatSpansLinesAlone);
+  AddTest(tests, "EditorSnippet/TypingOverAStopDropsAMirrorNestedInIt",
+          TestSnippetTypingOverAStopDropsAMirrorNestedInIt);
+  AddTest(tests, "EditorSnippet/TwoMirrorsAtOnePlaceKeepTheirOwnText",
+          TestSnippetTwoMirrorsAtOnePlaceKeepTheirOwnText);
   AddTest(tests, "EditorSnippet/ZeroWidthStopBeforeTheEditedOneStaysWhereItIs",
           TestSnippetZeroWidthStopBeforeTheEditedOneStaysWhereItIs);
   AddTest(tests, "EditorSnippet/ParseRejectsHugeTabId", TestSnippetParseRejectsHugeTabId);

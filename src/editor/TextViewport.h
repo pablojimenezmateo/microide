@@ -65,11 +65,7 @@ class TextViewport {
  public:
   using LineEnding = util::LineEnding;
 
-  enum class TextEncoding {
-    ASCII,
-    UTF8,
-    Bytes,
-  };
+  using TextEncoding = editor::TextEncoding;
 
   enum class InvalidationReason {
     ContentEdit,
@@ -436,6 +432,7 @@ class TextViewport {
   LayoutLine VisibleWrappedRowLayout(std::size_t visual_row_index,
                                      std::size_t cursor_visual_row) const;
   WrappedVisualRow WrappedVisualRowLayout(std::size_t visual_row_index) const;
+  bool RowShowsTheEndOfItsLine(std::size_t line_index, std::size_t row_visual_end) const;
   LogicalPosition LogicalPositionForVisualHit(int visual_row, int visual_col) const;
   struct VisualHit {
     LogicalPosition position;
@@ -985,6 +982,7 @@ class TextViewport {
   mutable std::uint64_t highlight_state_content_revision_ = 0;
   mutable std::uint64_t highlight_state_syntax_revision_ = 0;
   mutable std::uint64_t initial_highlight_state_head_revision_ = 0;
+  mutable bool initial_highlight_state_reads_the_head_ = false;
   mutable std::size_t highlight_queries_ = 0;
   mutable std::size_t highlight_hits_ = 0;
   mutable std::size_t highlight_state_advances_ = 0;

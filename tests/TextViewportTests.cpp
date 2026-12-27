@@ -1460,6 +1460,20 @@ void TestTextViewportTypedCharactersCoalesceIntoWordUndoSteps() {
          "redo should restore the second word run");
 }
 
+void TestTextViewportTypedNonAsciiCharactersCoalesceLikeAsciiOnes() {
+  TextViewport viewport;
+  viewport.LoadContent("", "/tmp/undo-coalesce-utf8.txt");
+  for (const char* typed : {"n", "a", "\xC3\xAF", "v", "e", " ", "\xC3\xA9", "t", "\xC3\xA9"}) {
+    viewport.InsertText(typed);
+  }
+  Expect(viewport.lines()[0] == "na\xC3\xAFve \xC3\xA9t\xC3\xA9", "fixture: the typed text");
+  Expect(viewport.Undo() && viewport.lines()[0] == "na\xC3\xAFve ",
+         "one undo removes the last word, accents included, got: " + std::string(viewport.lines()[0]));
+  Expect(viewport.Undo() && viewport.lines()[0].empty(),
+         "and the next one the first word, got: " + std::string(viewport.lines()[0]));
+  Expect(!viewport.Undo(), "two words are two undo steps");
+}
+
 void TestTextViewportCaretJumpBreaksTypingCoalesce() {
   TextViewport viewport;
   viewport.LoadContent("", "/tmp/undo-coalesce-break.txt");
@@ -1919,8 +1933,10 @@ void TestTextViewportInlineEditUpgradesEncodingFromTheDeltaAlone() {
          "an in-line insert of a non-ASCII code point must raise the classification");
 
   Expect(viewport.Undo(), "undo must succeed");
-  Expect(viewport.encoding() == TextEncoding::UTF8,
-         "the incremental encoding refresh never downgrades");
+  Expect(viewport.encoding() == TextEncoding::ASCII, "the undo restores the encoding its entry recorded");
+  viewport.InsertText("\xC3\xA9");
+  viewport.Backspace();
+  Expect(viewport.encoding() == TextEncoding::UTF8, "a delete never downgrades: it does not rescan the document");
 
   TextViewport bytes_viewport;
   bytes_viewport.LoadContent("plain\n", "/tmp/inline-encoding-nul.txt");
@@ -7246,6 +7262,46 @@ void TestTextViewportAPathChangeRehighlightsInTheNewLanguage() {
          "a buffer whose path changed is highlighted in its new language");
 }
 
+void TestTextViewportUndoingPastedBytesRestoresTheEncoding() {
+  TextViewport viewport;
+  viewport.LoadContent("abc", "/p/x.txt");
+  Expect(viewport.EncodingLabel() == "UTF-8", "the buffer starts as UTF-8, not " + viewport.EncodingLabel());
+  viewport.InsertText("\x80\x81");
+  Expect(viewport.EncodingLabel() == "Bytes", "the paste makes the buffer bytes, not " + viewport.EncodingLabel());
+  Expect(viewport.Undo(), "the paste can be undone");
+  Expect(viewport.lines().LineView(0) == "abc", "the undo restores the text");
+  Expect(viewport.EncodingLabel() == "UTF-8",
+         "a buffer whose bytes were undone is UTF-8 again, not " + viewport.EncodingLabel());
+  Expect(viewport.Redo(), "the paste can be redone");
+  Expect(viewport.EncodingLabel() == "Bytes", "and redone it is bytes again, not " + viewport.EncodingLabel());
+}
+
+void TestTextViewportTypingInTheHeadDetectsTheHighlightLanguageOnlyWhereTheTextDecidesIt() {
+  ScopedRuntimeSyntaxRegistryReset syntax_reset;
+  microide::editor::runtime_syntax::ReloadDefinitions({});
+  struct Case {
+    const char* path;
+    std::uint64_t detections_for_eight_keys;
+  };
+  for (const Case& c : {Case{"/tmp/hl-count.cpp", 0}, Case{"/tmp/hl-count.h", 8}}) {
+    TextViewport viewport;
+    viewport.LoadContent("int a;\nint b;\n", c.path);
+    (void)viewport.HighlightedLineTokens(1);
+    const std::uint64_t before =
+        util::ReadPerformanceCounter(util::PerfCounterId::EditorInitialHighlightStateDetections);
+    viewport.MoveCursorTo(1, 0);
+    for (int key = 0; key < 8; ++key) {
+      viewport.InsertText("x");
+      (void)viewport.HighlightedLineTokens(1);
+    }
+    const std::uint64_t detections =
+        util::ReadPerformanceCounter(util::PerfCounterId::EditorInitialHighlightStateDetections) - before;
+    Expect(detections == c.detections_for_eight_keys,
+           std::string(c.path) + ": eight keys in the head detect the language " + std::to_string(detections) +
+               " times, expected " + std::to_string(c.detections_for_eight_keys));
+  }
+}
+
 void TestTextViewportAHeadLineEditThatChangesTheLanguageRehighlights() {
   ScopedRuntimeSyntaxRegistryReset syntax_reset;
   microide::editor::runtime_syntax::ReloadDefinitions({});
@@ -7842,6 +7898,12 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverEveryEditKind",
           TestTextViewportOccurrenceSeedOfALaggingPaneStaysInTheDocument);
   AddTest(tests, "TextViewport/APathChangeRehighlightsInTheNewLanguage",
           TestTextViewportAPathChangeRehighlightsInTheNewLanguage);
+  AddTest(tests, "TextViewport/TypedNonAsciiCharactersCoalesceLikeAsciiOnes",
+          TestTextViewportTypedNonAsciiCharactersCoalesceLikeAsciiOnes);
+  AddTest(tests, "TextViewport/UndoingPastedBytesRestoresTheEncoding",
+          TestTextViewportUndoingPastedBytesRestoresTheEncoding);
+  AddTest(tests, "TextViewport/TypingInTheHeadDetectsTheHighlightLanguageOnlyWhereTheTextDecidesIt",
+          TestTextViewportTypingInTheHeadDetectsTheHighlightLanguageOnlyWhereTheTextDecidesIt);
   AddTest(tests, "TextViewport/AHeadLineEditThatChangesTheLanguageRehighlights",
           TestTextViewportAHeadLineEditThatChangesTheLanguageRehighlights);
   AddTest(tests, "TextViewport/ReplaceAllWithALoneCarriageReturnKeepsTheCaretInTheDocument",

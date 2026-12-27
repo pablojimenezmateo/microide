@@ -709,21 +709,13 @@ void TestDebugPaneRowAtPointLargeScrolledList() {
 }
 
 void TestGutterMarkersClearLineNumbers() {
-  using microide::editor::BreakpointGutterMarkerRect;
-  using microide::editor::ExecutionLineGutterMarkerRect;
   for (const float gutter_x : {0.0f, 40.0f, 123.5f}) {
     for (const float line_height : {12.0f, 16.0f, 24.0f, 40.0f}) {
       const float digits_left = gutter_x + microide::editor::kGutterLineNumberInset;
-      const SDL_FRect bp = BreakpointGutterMarkerRect(gutter_x, 100.0f, 56.0f,
-                                                      line_height);
-      Expect(bp.x >= gutter_x + microide::editor::kGutterMarkerInset - 0.01f,
-             "breakpoint dot starts within the marker strip");
-      Expect(bp.x + bp.w <= digits_left + 0.01f,
-             "breakpoint dot ends before the line-number digits");
-      const SDL_FRect exec = ExecutionLineGutterMarkerRect(gutter_x, 100.0f,
-                                                           56.0f, line_height);
-      Expect(exec.x + exec.w <= digits_left + 0.01f,
-             "execution arrow ends before the line-number digits");
+      const SDL_FRect marker = microide::editor::GutterMarkerRect(gutter_x, 100.0f, line_height);
+      Expect(marker.x >= gutter_x + microide::editor::kGutterMarkerInset - 0.01f,
+             "a gutter marker starts within the marker strip");
+      Expect(marker.x + marker.w <= digits_left + 0.01f, "and ends before the line-number digits");
     }
   }
 }

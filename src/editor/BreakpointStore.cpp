@@ -21,8 +21,10 @@ void KeepOneBreakpointPerLine(std::vector<Breakpoint>& breakpoints) {
                     breakpoints.end());
 }
 
-template <typename NextLine>
-bool MoveLines(std::vector<Breakpoint>& breakpoints, const NextLine& next_line) {
+template <typename NextLine, typename YieldsItsLine>
+bool MoveLines(std::vector<Breakpoint>& breakpoints, const NextLine& next_line, const YieldsItsLine& yields_its_line) {
+  std::stable_partition(breakpoints.begin(), breakpoints.end(),
+                        [&](const Breakpoint& breakpoint) { return !yields_its_line(breakpoint.line); });
   bool changed = false;
   for (Breakpoint& breakpoint : breakpoints) {
     const std::size_t next = next_line(breakpoint.line);
@@ -367,16 +369,22 @@ bool BreakpointStore::ShiftForLineMove(const std::filesystem::path& path, const 
   const std::ptrdiff_t delta =
       static_cast<std::ptrdiff_t>(new_end_line) - static_cast<std::ptrdiff_t>(e);
 
-  if (!MoveLines(entry_it->second.breakpoints, [&](std::size_t line) {
-        if (line < s || (line == s && !move.pushes_first_line_down)) {
-          return line;
-        }
-        if (line > e) {
-          const std::ptrdiff_t shifted = static_cast<std::ptrdiff_t>(line) + delta;
-          return shifted < 0 ? std::size_t{0} : static_cast<std::size_t>(shifted);
-        }
-        return line == e ? new_end_line : std::min(line, new_end_line);
-      })) {
+  const auto line_text_is_removed = [&](std::size_t line) {
+    return line < e && (line > s || (line == s && move.empties_first_line));
+  };
+  if (!MoveLines(
+          entry_it->second.breakpoints,
+          [&](std::size_t line) {
+            if (line < s || (line == s && !move.pushes_first_line_down)) {
+              return line;
+            }
+            if (line > e) {
+              const std::ptrdiff_t shifted = static_cast<std::ptrdiff_t>(line) + delta;
+              return shifted < 0 ? std::size_t{0} : static_cast<std::size_t>(shifted);
+            }
+            return line == e ? new_end_line : std::min(line, new_end_line);
+          },
+          line_text_is_removed)) {
     return false;
   }
   revision_.Bump();
@@ -387,7 +395,8 @@ bool BreakpointStore::FollowReload(const std::filesystem::path& path, const Relo
   std::string key_scratch;
   const auto entry_it = by_path_.find(PathKeyView(path, key_scratch));
   if (entry_it == by_path_.end() ||
-      !MoveLines(entry_it->second.breakpoints, [&](std::size_t line) { return lines.Map(line); })) {
+      !MoveLines(entry_it->second.breakpoints, [&](std::size_t line) { return lines.Map(line); },
+                 [](std::size_t) { return false; })) {
     return false;
   }
   revision_.Bump();

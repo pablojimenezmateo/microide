@@ -201,8 +201,9 @@ void TextViewport::EnsureInitialHighlightState() const {
     return;
   }
   const bool syntax_unchanged = highlight_state_syntax_revision_ == document_->syntax_revision;
-  if (initial_highlight_state_.has_value() && syntax_unchanged &&
-      initial_highlight_state_head_revision_ == document_->head_content_revision) {
+  const bool head_unchanged = !initial_highlight_state_reads_the_head_ ||
+                              initial_highlight_state_head_revision_ == document_->head_content_revision;
+  if (initial_highlight_state_.has_value() && syntax_unchanged && head_unchanged) {
     return;
   }
   util::PerformanceTrace::ScopeLabel perf_label("TextViewport::EnsureInitialHighlightState");
@@ -210,10 +211,13 @@ void TextViewport::EnsureInitialHighlightState() const {
     perf_label.Field("path", document_->path);
   }
   util::PerformanceTrace::Scope perf_scope(perf_label.View());
+  util::AddPerformanceCounter(util::PerfCounterId::EditorInitialHighlightStateDetections);
+  bool reads_the_head = false;
   const SyntaxState detected =
       document_->language_override.empty()
-          ? SyntaxHighlighter::InitialState(document_->path, document_->lines)
+          ? SyntaxHighlighter::InitialState(document_->path, document_->lines, &reads_the_head)
           : runtime_syntax::StateForFiletype(document_->language_override);
+  initial_highlight_state_reads_the_head_ = reads_the_head;
   const bool head_edit_changed_the_language =
       initial_highlight_state_.has_value() && syntax_unchanged && !(*initial_highlight_state_ == detected);
   initial_highlight_state_ = detected;

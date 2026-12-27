@@ -180,6 +180,11 @@ std::optional<SelectionRange> TextViewport::ListContinuationRange(std::size_t li
   if (!continuation.has_value()) {
     return std::nullopt;
   }
+  const bool ends_the_list = continuation->text.empty();
+  if (ends_the_list &&
+      AnEmptyItemInterruptsAParagraph([this](std::size_t at) { return document_->lines.LineView(at); }, line)) {
+    return std::nullopt;
+  }
   text = std::move(continuation->text);
   return SelectionRange{TextPosition{line, continuation->erase_from}, TextPosition{line, continuation->erase_to}};
 }

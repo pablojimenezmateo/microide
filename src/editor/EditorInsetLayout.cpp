@@ -97,17 +97,8 @@ InsetClickResult ResolveInsetClick(const PluginSurfaceStore& surface_store,
   const EditorRowYLayout layout(first_line_y, line_height,
                                 static_cast<std::uint32_t>(viewport.scroll_line()), gaps);
   InsetClickResult result{layout.HitTest(y, visible_rows), {}};
-  if (result.hit.in_gap) {
-    const std::uint32_t target =
-        static_cast<std::uint32_t>(viewport.scroll_line() + result.hit.row);
-    const bool above_hit = y < layout.RowTop(result.hit.row);
-    const RowGapPlacement want = above_hit ? RowGapPlacement::Above : RowGapPlacement::Below;
-    for (std::size_t i = 0; i < gaps.size(); ++i) {
-      if (gaps[i].visual_row == target && gaps[i].placement == want) {
-        result.gap_content = contents[i];
-        break;
-      }
-    }
+  if (const std::optional<std::size_t> gap = result.hit.in_gap ? layout.GapAt(y) : std::nullopt) {
+    result.gap_content = contents[*gap];
   }
   return result;
 }

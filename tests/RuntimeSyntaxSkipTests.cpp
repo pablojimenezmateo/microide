@@ -262,6 +262,47 @@ void TestAnEscapedBackslashBeforeAnAngleBracketStaysOne() {
   Expect(kinds == "..KK..", "the pattern for a backslash and < colours them: " + kinds);
 }
 
+void TestAnEscapedAngleBracketInACharacterClassIsTheCharacter() {
+  RuntimeSyntaxDefinitionData definition = ScopedWordBoundaryGrammar::MakeDefinition();
+  definition.rules.front().pattern = R"([\<\>=]+)";
+  ReloadDefinitions({definition});
+  const std::string in_a_class = RenderWordKinds("a <= b >c");
+  definition.rules.front().pattern = R"([]\>]|[^\<a]\<c)";
+  ReloadDefinitions({definition});
+  const std::string after_a_first_bracket = RenderWordKinds("a]>b c");
+  ReloadDefinitions({});
+  Expect(in_a_class == "..KK...K.", "the class matches the brackets themselves: " + in_a_class);
+  Expect(after_a_first_bracket == ".KK.KK",
+         "a ] that opens a class does not close it, and a word start after a class is still one: " +
+             after_a_first_bracket);
+}
+
+void TestARegionThatEndsOnAnEmptyLineEndsThere() {
+  using microide::editor::SyntaxHighlighter;
+  using microide::editor::SyntaxState;
+  RuntimeSyntaxDefinitionData definition = ScopedWordBoundaryGrammar::MakeDefinition();
+  RuntimeSyntaxRuleData paragraph;
+  paragraph.kind = GeneratedRuleKind::Region;
+  paragraph.group_name = "comment";
+  paragraph.limit_group_name = "comment";
+  paragraph.start_regex = "BEGIN";
+  paragraph.end_regex = "^$";
+  definition.rules = {paragraph};
+  ReloadDefinitions({definition});
+  const std::filesystem::path path = "buffer.goldword";
+  const auto opened = SyntaxHighlighter::HighlightLine("BEGIN x", path, SyntaxState{});
+  const auto inside = SyntaxHighlighter::HighlightLine("y", path, opened.end_state);
+  const auto blank = SyntaxHighlighter::HighlightLine("", path, inside.end_state);
+  const SyntaxState advanced = SyntaxHighlighter::AdvanceState("", path, inside.end_state);
+  const auto after = SyntaxHighlighter::HighlightLine("z", path, blank.end_state);
+  ReloadDefinitions({});
+  Expect(opened.end_state.region_depth == 1 && inside.end_state.region_depth == 1,
+         "fixture: the region is open over its lines");
+  Expect(blank.end_state.region_depth == 0, "an end pattern of ^$ closes the region on an empty line");
+  Expect(advanced == blank.end_state, "and the state advance without tokens agrees");
+  Expect(after.tokens == std::vector<SyntaxTokenKind>{SyntaxTokenKind::Plain}, "the line after it is outside");
+}
+
 void TestAsciiAndUnicodeCompilationsAgreeOnAsciiInput() {
   ScopedWordBoundaryGrammar grammar;
   Expect(RenderWordKinds("int x") == "KKK..",
@@ -369,6 +410,10 @@ void RegisterRuntimeSyntaxSkipTests(std::vector<TestCase>& tests) {
           TestSyntaxHighlighterRandomLinesKeepPerByteCoverage);
   AddTest(tests, "RuntimeSyntaxSkip/AnEscapedBackslashBeforeAnAngleBracketStaysOne",
           TestAnEscapedBackslashBeforeAnAngleBracketStaysOne);
+  AddTest(tests, "RuntimeSyntax/AnEscapedAngleBracketInACharacterClassIsTheCharacter",
+          TestAnEscapedAngleBracketInACharacterClassIsTheCharacter);
+  AddTest(tests, "RuntimeSyntax/ARegionThatEndsOnAnEmptyLineEndsThere",
+          TestARegionThatEndsOnAnEmptyLineEndsThere);
   AddTest(tests, "RuntimeSyntaxSkip/AsciiAndUnicodeCompilationsAgreeOnAsciiInput",
           TestAsciiAndUnicodeCompilationsAgreeOnAsciiInput);
   AddTest(tests, "RuntimeSyntaxSkip/NonAsciiLineKeepsUnicodeWordBoundaries",
