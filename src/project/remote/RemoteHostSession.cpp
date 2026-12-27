@@ -827,12 +827,15 @@ std::optional<RemoteHostSession::PortForward> RemoteHostSession::ForwardPort(std
 }
 
 bool RemoteHostSession::CancelForward(std::uint16_t host_port, std::string* error) {
-  const std::optional<PortForward> forward = config_.forwards->Remove(host_port);
+  const std::optional<PortForward> forward = config_.forwards->Find(host_port);
   if (!forward.has_value()) {
     *error = "port " + std::to_string(host_port) + " is not forwarded";
     return false;
   }
-  (void)ForwardControl("cancel", *forward, error);
+  if (!ForwardControl("cancel", *forward, error) && MasterAlive()) {
+    return false;
+  }
+  (void)config_.forwards->Remove(host_port);
   return true;
 }
 
