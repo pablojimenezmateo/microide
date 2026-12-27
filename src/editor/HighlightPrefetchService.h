@@ -22,10 +22,12 @@ class HighlightPrefetchService {
     const void* viewport = nullptr;
     std::uint64_t content_revision = 0;
     std::uint64_t syntax_revision = 0;
+    std::uint64_t highlight_generation = 0;
     std::size_t start_line = 0;
     std::size_t count = 0;
     bool operator==(const WindowKey&) const = default;
   };
+  static WindowKey WindowOf(const TextViewport& viewport, std::size_t start_line, std::size_t count);
   bool Admit(const WindowKey& key) {
     if (last_admitted_.has_value() && *last_admitted_ == key) {
       return false;

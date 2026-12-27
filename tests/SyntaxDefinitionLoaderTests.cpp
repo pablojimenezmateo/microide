@@ -12,6 +12,8 @@
 #include "editor/HighlightPrefetchService.h"
 #include "editor/RuntimeSyntaxRegistry.h"
 #include "editor/SyntaxDefinitionLoader.h"
+#include "editor/TextViewport.h"
+#include "util/PerformanceCounters.h"
 
 namespace microide::tests {
 namespace {
@@ -79,6 +81,49 @@ void TestHighlightPrefetchServiceDestructorDrainsWithoutShutdown() {
     service.PrewarmDefinition(definition_id);
   }
   Expect(true, "destroying the service with queued work must not crash or leak the worker");
+}
+
+void TestADeepJumpPrefetchesItsWindowAgainOnceTheCheckpointsArrive() {
+  editor::TextViewport viewport;
+  std::string content;
+  for (int i = 0; i < 4096; ++i) {
+    content += "int value = 42;\n";
+  }
+  viewport.LoadContent(content, "/tmp/prefetch-after-checkpoints.cpp");
+  (void)viewport.HighlightedLineTokens(0);
+  constexpr std::size_t kTop = 3900;
+  constexpr std::size_t kCount = 120;
+  editor::HighlightPrefetchService service;
+  const auto wants_the_window = [&] {
+    return viewport.HasHighlightPrefetchGap(kTop, kCount) &&
+           service.Admit(editor::HighlightPrefetchService::WindowOf(viewport, kTop, kCount));
+  };
+
+  Expect(wants_the_window(), "fixture: the jump asks for its window");
+  const editor::HighlightPrefetchRequest guessed = viewport.BuildHighlightPrefetchRequest(kTop, kCount);
+  Expect(!guessed.start_state_exact, "fixture: so far from a checkpoint the start state is a guess");
+  int checkpoint_batches = 0;
+  while (const auto backfill = viewport.TakeHighlightCheckpointBackfillRequest()) {
+    viewport.InstallHighlightCheckpoints(editor::ComputeHighlightCheckpoints(*backfill));
+    (void)viewport.BuildHighlightPrefetchRequest(kTop, 1);
+    Expect(++checkpoint_batches < 1000, "fixture: the backfill ends");
+  }
+  viewport.InstallPrefetchedHighlights(editor::ComputeHighlightPrefetch(guessed));
+  Expect(viewport.HasHighlightPrefetchGap(kTop, kCount),
+         "fixture: the guessed result is dropped, the checkpoints made it stale");
+
+  if (wants_the_window()) {
+    viewport.InstallPrefetchedHighlights(
+        editor::ComputeHighlightPrefetch(viewport.BuildHighlightPrefetchRequest(kTop, kCount)));
+  }
+  const std::uint64_t before = util::ReadPerformanceCounter(util::PerfCounterId::EditorHighlightCacheForcedMisses);
+  for (std::size_t line = kTop; line < kTop + kCount; ++line) {
+    (void)viewport.HighlightedLineTokens(line);
+  }
+  const std::uint64_t at_paint =
+      util::ReadPerformanceCounter(util::PerfCounterId::EditorHighlightCacheForcedMisses) - before;
+  Expect(at_paint == 0, "the window is asked for again once its dropped result left it empty; rows left to "
+                        "highlight at paint: " + std::to_string(at_paint) + " of " + std::to_string(kCount));
 }
 
 void TestARuleThatListsItselfIsRefused() {
@@ -184,6 +229,8 @@ void RegisterSyntaxDefinitionLoaderTests(std::vector<TestCase>& tests) {
           TestFingerprintTracksContentChanges);
   AddTest(tests, "SyntaxDefinitionLoader/CompileAndPrewarmDefinitionAreSafe",
           TestCompileAndPrewarmDefinitionAreSafe);
+  AddTest(tests, "HighlightPrefetch/ADeepJumpPrefetchesItsWindowAgainOnceTheCheckpointsArrive",
+          TestADeepJumpPrefetchesItsWindowAgainOnceTheCheckpointsArrive);
   AddTest(tests, "SyntaxDefinitionLoader/ARuleThatListsItselfIsRefused", TestARuleThatListsItselfIsRefused);
   AddTest(tests, "SyntaxDefinitionLoader/RulesNestAsDeepAsTheLimit", TestRulesNestAsDeepAsTheLimit);
   AddTest(tests, "SyntaxDefinitionLoader/APrecompiledDefinitionIsRefused", TestAPrecompiledDefinitionIsRefused);
