@@ -1000,7 +1000,6 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                             "removed lines are named as removed: " + service.NotesAsReferences(target));
 
                      PersistedProjectConfigState persisted{
-                         .legacy_colorscheme_name = {},
                          .settings = {},
                          .commit_draft = std::nullopt,
                          .branch_review = ToPersistedBranchReviewState(service),
