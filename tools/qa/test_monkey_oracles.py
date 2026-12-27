@@ -6824,6 +6824,15 @@ class _ReminderApp:
                 "reminders": [{k: v for k, v in r.items() if k != "every"} for r in self.reminders]}
 
 
+class ByBufferTest(unittest.TestCase):
+    def test_the_merges_of_one_file_are_numbered_in_their_order(self) -> None:
+        docs = [{"path": "/p/m.cpp", "project": "/p", "surface": "merge", "sha256": sha} for sha in "abc"]
+        docs.append({"path": "/p/m.cpp", "project": "/p", "surface": "editor", "sha256": "d"})
+        self.assertEqual([(merge, order, doc["sha256"])
+                          for ((_, merge), order), doc in monkey_oracles._by_buffer(docs).items()],
+                         [(True, 0, "a"), (True, 1, "b"), (True, 2, "c"), (False, 0, "d")])
+
+
 class _ConflictWorld:
     """A remote project and its Host Conflicts section: a file changed on both sides
     while apart is a conflict some time after they meet, its row ticks at a
@@ -7036,6 +7045,14 @@ class ConflictRowsTest(unittest.TestCase):
         self.assertEqual(world.lines.count("remote-reconnect"), 2)
         found, outcomes, _ = self.judge(wrong="raises nothing", change=fails(1))
         self.assertEqual((found[0][0], outcomes), ("remote", {"nothing happened": 1}), "connected, it owes the conflict")
+
+    def test_only_a_disconnect_with_a_reason_is_a_failed_connection(self) -> None:
+        world = _ConflictWorld(Path(tempfile.mkdtemp(dir=self.tmp.name)))
+        oracle = monkey_oracles.ConflictRows(world, world.mirror, world.host)
+        for state, error, failed in (("disconnected", "link dead", True), ("disconnected", "", False),
+                                     ("reconnecting", "link dead", False), ("ready", "", False)):
+            world.state, world.error = state, error
+            self.assertIs(oracle._connect_failed(), failed, (state, error))
 
     def test_a_mirror_changed_without_a_conflict_is_told_side_by_side(self) -> None:
         found, _, _ = self.judge(wrong="mangles the mirror silently")
