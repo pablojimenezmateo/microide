@@ -165,8 +165,6 @@ class FoldingModel::SuppressionCursor {
     return viewport_->HighlightedLineTokensIfCached(line_index);
   }
 
-  void Rewind() { cursor_ = 0; }
-
  private:
   const TextViewport* viewport_ = nullptr;
   const std::vector<std::size_t>& lines_;

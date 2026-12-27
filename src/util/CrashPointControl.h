@@ -63,12 +63,6 @@ class CrashPointControl {
     SetCrashPointHook(&OnCrashPoint);
   }
 
-  static bool Installed() {
-    State& state = Shared();
-    const std::lock_guard lock(state.mutex);
-    return state.installed;
-  }
-
   static bool Arm(std::string_view rule, std::string* error) {
     Rule parsed;
     if (!Parse(rule, &parsed, error)) {

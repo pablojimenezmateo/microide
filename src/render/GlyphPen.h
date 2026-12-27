@@ -29,8 +29,6 @@ class GlyphPen {
 
   ~GlyphPen() { Flush(); }
 
-  [[nodiscard]] int StrokePixels() const { return stroke_; }
-
   void Line(float x1, float y1, float x2, float y2) {
     if (Recorded(DrawRecorder::Op::Line, SDL_FRect{std::min(x1, x2), std::min(y1, y2), std::abs(x2 - x1) + 1.0f,
                                                    std::abs(y2 - y1) + 1.0f})) {

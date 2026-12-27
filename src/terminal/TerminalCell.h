@@ -61,7 +61,6 @@ class TerminalColor {
   constexpr bool has_value() const { return value_.a != kDefault.a; }
   constexpr explicit operator bool() const { return has_value(); }
   constexpr bool is_palette() const { return value_.a == kPaletteEntry; }
-  constexpr int palette_index() const { return value_.r; }
   constexpr util::Rgba8 Resolve(const util::AnsiPalette& palette) const {
     return is_palette() ? palette[value_.r] : value_;
   }

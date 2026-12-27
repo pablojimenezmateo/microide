@@ -3,7 +3,6 @@
 #include <SDL3/SDL.h>
 
 #include <cstdint>
-#include <optional>
 
 #include "util/SmallVector.h"
 
@@ -54,13 +53,6 @@ struct RenderInvalidation {
     for (const SDL_FRect& rect : other.rects) {
       Add(rect);
     }
-  }
-
-  [[nodiscard]] std::optional<SDL_FRect> SingleRectIfOnlyOne() const {
-    if (rects.size() != 1) {
-      return std::nullopt;
-    }
-    return rects.front();
   }
 };
 

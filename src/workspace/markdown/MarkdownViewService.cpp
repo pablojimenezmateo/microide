@@ -81,7 +81,6 @@ void MarkdownViewService::Show(ViewId id, const Source& source, const MarkdownLa
   Request request{.revision = source.revision, .metrics = metrics, .images_revision = view.wanted_images};
   if (text_changed) {
     request.materialize = source.snapshot();
-    ++snapshots_taken_;
   } else if (view.pending.has_value()) {
     request.materialize = std::move(view.pending->materialize);
   }

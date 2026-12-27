@@ -114,7 +114,6 @@ class MarkdownViewService {
   [[nodiscard]] bool HeadingFacesLoaded() const { return heading_faces_.level1 != nullptr; }
 
   [[nodiscard]] std::uint64_t JobsStarted() const { return jobs_started_; }
-  [[nodiscard]] std::uint64_t SnapshotsTaken() const { return snapshots_taken_; }
 
  private:
   struct Request {
@@ -161,7 +160,6 @@ class MarkdownViewService {
   std::unordered_map<std::uint64_t, std::uint64_t> reloaded_at_generation_;
   MarkdownHeadingFaces heading_faces_;
   std::uint64_t jobs_started_ = 0;
-  std::uint64_t snapshots_taken_ = 0;
 };
 
 MarkdownViewService::Source MarkdownViewSourceOf(const editor::TextViewport& viewport);
