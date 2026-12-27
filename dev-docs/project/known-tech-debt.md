@@ -23,11 +23,11 @@ TD-462 (won't-do) and TD-463 (resolved) moved on 2026-12-09 to
 TD-459, 474, 475 and 479 (resolved) moved on 2026-12-22 to
 `guidelines/tech-debt/archive/2026-12-22-resolved-debt-ledger.md`.
 
-### TD-2026-12-11-464 — 103 spacings written as a bare number in an expression are off the token grid.
+### TD-2026-12-11-464 — 102 spacings written as a bare number in an expression are off the token grid.
 
 `CheckInlineSpacingRatchetsDown` counts an `8`, `12`, `14`, `16` or `18` float
 literal used as the operand of `+`, `-` or `*` in `src/workspace` and holds the
-count at its cap, 103 (`kMaxInlineOffGridSpacings`); the rule's violation list names
+count at its cap, 102 (`kMaxInlineOffGridSpacings`); the rule's violation list names
 every site. The ones that were an on-grid inset counted twice are gone and changed
 no pixel: a text field's text width (`TextFieldTextWidth`, nine fields), and the
 status-bar hover, the editor's inline-control hover and the compare row rect
