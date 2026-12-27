@@ -47,6 +47,15 @@ void TestWordBoundaryTreatsSeparatorRunsAsWords() {
   Expect(editor::WordBoundaryLeft(kText, 0) == 0, "word-left saturates at the start");
 }
 
+void TestWordBoundarySkipsANoBreakSpaceAsItSkipsASpace() {
+  constexpr std::string_view kText = "foo\xC2\xA0" "bar\xE3\x80\x80" "baz";
+  Expect(editor::WordBoundaryLeft(kText, 14) == 11, "word-left stops at the start of baz");
+  Expect(editor::WordBoundaryLeft(kText, 11) == 5, "then at the start of bar, over the ideographic space");
+  Expect(editor::WordBoundaryLeft(kText, 5) == 0, "then at the start of foo, over the no-break space");
+  Expect(editor::WordBoundaryRight(kText, 0) == 3, "word-right stops at the end of foo");
+  Expect(editor::WordBoundaryRight(kText, 3) == 8, "then at the end of bar");
+}
+
 void TestWordBoundaryKeepsMultibyteWordsWhole() {
   constexpr std::string_view kText = "café ñoño";
   Expect(editor::WordBoundaryRight(kText, 0) == 5, "word-right clears the whole of café");
@@ -393,6 +402,8 @@ void RegisterEditorWordMotionTests(std::vector<TestCase>& tests) {
           TestEditorWordMotionAgreesWithVsCodeRuleOnRandomAsciiLines);
   AddTest(tests, "EditorWordMotion/SelectionAgreesWithVsCodeWordRule",
           TestEditorWordSelectionAgreesWithVsCodeWordRule);
+  AddTest(tests, "EditorWordMotion/BoundarySkipsANoBreakSpaceAsItSkipsASpace",
+          TestWordBoundarySkipsANoBreakSpaceAsItSkipsASpace);
   AddTest(tests, "EditorWordMotion/BoundaryTreatsSeparatorRunsAsWords",
           TestWordBoundaryTreatsSeparatorRunsAsWords);
   AddTest(tests, "EditorWordMotion/BoundaryKeepsMultibyteWordsWhole",

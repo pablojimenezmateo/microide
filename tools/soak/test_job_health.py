@@ -60,6 +60,26 @@ class DeadJobTests(unittest.TestCase):
         (entry,) = self.soak.ledger().entries().values()
         self.assertEqual(len(entry.sightings), 2)
 
+    def test_two_errors_that_end_the_driver_are_two_findings(self):
+        """One signature for both booked a missing file as the return of a fixed
+        keycode error (soak 0eb483aae74c)."""
+        frame = '  File "/x/driver/{sha}/tools/qa/{file}", line {line}, in {function}\n    code\n'
+        library = '  File "/usr/lib/python3.14/pathlib/__init__.py", line 772, in open\n    code\n'
+        for sha, line, file, function, error in (
+                ("c0", 9, "microide_qa.py", "_map_latin1", "StopIteration"),
+                ("c1", 7, "monkey.py", "seed_user_themes", "FileNotFoundError: [Errno 2] /x/c1/a"),
+                ("c2", 8, "monkey.py", "seed_user_themes", "FileNotFoundError: [Errno 2] /x/c2/b")):
+            job = self.job("default")
+            (job.out / "driver.log").write_text(
+                "Traceback (most recent call last):\n"
+                + frame.format(sha=sha, file="run.py", line=1, function="<module>")
+                + frame.format(sha=sha, file=file, line=line, function=function) + library + error + "\n")
+            self.soak.reap_job(job, {}, self.log.append)
+        entries = {entry.label.rpartition(": ")[2]: len(entry.sightings)
+                   for entry in self.soak.ledger().entries().values()}
+        self.assertEqual(entries, {"StopIteration in _map_latin1": 1,
+                                   "FileNotFoundError in seed_user_themes": 2})
+
     def test_a_run_that_took_steps_is_not_dead(self):
         job = self.job("default")
         (job.out / "seed-7" / "findings.json").write_text(json.dumps({"steps": 1500, "findings": []}))

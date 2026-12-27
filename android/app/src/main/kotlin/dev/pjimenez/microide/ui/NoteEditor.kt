@@ -29,6 +29,7 @@ class NoteEditor(
     private val order = Mutex()
     private var base by mutableStateOf("")
     private var attaching = 0
+    private var isRestored = false
 
     var isLoaded by mutableStateOf(false)
         private set
@@ -50,6 +51,7 @@ class NoteEditor(
         show(unsaved.text)
         base = unsaved.base
         isLoaded = true
+        isRestored = true
     }
 
     fun refresh(): Job = scope.launch {
@@ -74,7 +76,7 @@ class NoteEditor(
     fun save(): Job = scope.launch {
         order.withLock {
             val sent = text
-            if (!hasUnsaved) {
+            if (!hasUnsaved || wasSavedBeforeTheAppEnded(sent)) {
                 return@withLock
             }
             when (val done = write(this@NoteEditor, base, sent)) {
@@ -94,6 +96,15 @@ class NoteEditor(
                 }
             }
         }
+    }
+
+    private suspend fun wasSavedBeforeTheAppEnded(sent: String): Boolean {
+        if (!isRestored) {
+            return false
+        }
+        val onDisk = read(this) ?: return true
+        isRestored = false
+        return (onDisk is Loaded.Ready && onDisk.value == sent).also { if (it) base = sent }
     }
 
     fun attach(store: suspend () -> Loaded<String>?): Job {

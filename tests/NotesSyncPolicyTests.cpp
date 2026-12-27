@@ -29,6 +29,15 @@ std::chrono::year_month_day December(unsigned day) {
   return std::chrono::year_month_day{std::chrono::year{2026}, std::chrono::December, std::chrono::day{day}};
 }
 
+void TestLinesAppendedToANoteWithoutAFinalNewlineLeaveNoBlankLine() {
+  const auto merged = notes::MergeNoteTexts("a", "a\nfrom laptop\n", "a\nfrom desk\n");
+  Expect(merged == std::optional<std::string>("a\nfrom desk\nfrom laptop\n"),
+         "two appends to a note that ended without a newline: " + merged.value_or("overlap"));
+  const auto first_lines = notes::MergeNoteTexts("", "from laptop", "from desk");
+  Expect(first_lines == std::optional<std::string>("from desk\nfrom laptop"),
+         "two first lines of an empty note are both kept: " + first_lines.value_or("overlap"));
+}
+
 void TestChangesToDifferentLinesAreBothKept() {
   const auto merged = notes::MergeNoteTexts("one\ntwo\nthree\nfour\n", "ONE\ntwo\nthree\nfour\n",
                                             "one\ntwo\nthree\nFOUR\n");
@@ -407,6 +416,8 @@ void TestAVersionThatCannotMoveStaysWhereItIs() {
 
 void RegisterNotesSyncPolicyTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSyncPolicy/TheReminderRuleKeepsTheUsersChangeThenTheLater", TestTheReminderRuleKeepsTheUsersChangeThenTheLater);
+  AddTest(tests, "NotesSyncPolicy/LinesAppendedToANoteWithoutAFinalNewlineLeaveNoBlankLine",
+          TestLinesAppendedToANoteWithoutAFinalNewlineLeaveNoBlankLine);
   AddTest(tests, "NotesSyncPolicy/ChangesToDifferentLinesAreBothKept", TestChangesToDifferentLinesAreBothKept);
   AddTest(tests, "NotesSyncPolicy/LinesAppendedOnBothSidesAreKeptHubFirst", TestLinesAppendedOnBothSidesAreKeptHubFirst);
   AddTest(tests, "NotesSyncPolicy/TheSameLineChangedTwiceIsAnOverlap", TestTheSameLineChangedTwiceIsAnOverlap);

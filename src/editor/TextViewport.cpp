@@ -244,6 +244,10 @@ TextViewport::WrappedVisualRow TextViewport::WrappedVisualRowLayout(std::size_t 
   return WrappedRowAt(visual_row_index);
 }
 
+bool TextViewport::RowShowsTheEndOfItsLine(std::size_t line_index, std::size_t row_visual_end) const {
+  return !soft_wrap_ || row_visual_end >= LogicalLineVisualWidth(line_index);
+}
+
 LogicalPosition TextViewport::LogicalPositionForVisualHit(int visual_row, int visual_col) const {
   return ResolveVisualHit(visual_row, visual_col).position;
 }
@@ -1166,7 +1170,7 @@ void TextViewport::ResetState(std::vector<std::string> lines,
   ResetMetadataAfterContent(path, line_ending, mixed_line_endings, encoding, placeholder, dirty);
 }
 
-void TextViewport::ResetStateFromText(std::string text,
+void TextViewport::ResetStateFromText(util::OwnedText text,
                                       const std::filesystem::path& path,
                                       LineEnding line_ending,
                                       bool mixed_line_endings,

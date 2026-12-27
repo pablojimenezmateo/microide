@@ -5,6 +5,7 @@
 
 #include "architecture/LanguageHazardArchitectureRules.h"
 #include "architecture/SourcePattern.h"
+#include "architecture/WorkspaceCoordinatorArchitectureRules.h"
 
 #include <algorithm>
 #include <array>
@@ -679,12 +680,15 @@ const std::vector<NamedRule>& KernelArchitectureRuleList() {
       {"CheckNotesSyncLinkHoldsItsMutexOverNoBlockingWork", CheckNotesSyncLinkHoldsItsMutexOverNoBlockingWork},
       {"CheckNotesSyncServiceReachesSyncOnlyThroughItsLink", CheckNotesSyncServiceReachesSyncOnlyThroughItsLink},
       {"CheckThePhoneCallsOnlyItsListedMethods", CheckThePhoneCallsOnlyItsListedMethods},
+      {"CheckJniCallsThatCanThrowAreChecked", CheckJniCallsThatCanThrowAreChecked},
+      {"CheckJniHandsTextOverWithItsLength", CheckJniHandsTextOverWithItsLength},
       {"CheckWorkerRunNotesUnitsReadNoEnvironment", CheckWorkerRunNotesUnitsReadNoEnvironment},
       {"CheckRangeForDoesNotSubscriptATemporary", CheckRangeForDoesNotSubscriptATemporary},
       {"CheckRelativeClimbOutTestsTheFirstComponent", CheckRelativeClimbOutTestsTheFirstComponent},
       {"CheckWaitFailureMessagesAreLazy", CheckWaitFailureMessagesAreLazy},
       {"CheckEditorMetricsNameTheirStickyBand", CheckEditorMetricsNameTheirStickyBand},
       {"CheckTabSurfacesLayOutInTheFocusedPane", CheckTabSurfacesLayOutInTheFocusedPane},
+      {"CheckClosedContentHoldsOnlyInertBuffers", CheckClosedContentHoldsOnlyInertBuffers},
       {"CheckNoCommentsInSources", CheckNoCommentsInSources},
       {"CheckEveryGatedPerfScenarioHasABaseline", CheckEveryGatedPerfScenarioHasABaseline},
   };

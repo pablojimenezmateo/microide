@@ -462,6 +462,17 @@ void TestLineEndingHeavyRequiresBothSidesToBeEndingOnly() {
          "the summary must not claim whitespace detection the classifier does not do");
 }
 
+void TestSidesThatAreTheSameBytesDoNotDifferByLineEndings() {
+  Expect(!microide::compare::MergeContentIsLineEndingHeavy("a\r\n", "a\r\n", "a\r\n"),
+         "three identical texts do not differ by line endings");
+  Expect(!microide::compare::MergeContentIsLineEndingHeavy("y\r\n", "x\r\n", "x\r\n"),
+         "two identical sides that changed a line do not differ by line endings");
+  Expect(microide::compare::MergeContentIsLineEndingHeavy("a\n", "a\r\n", "a\r\n"),
+         "two sides that only changed the base's endings do");
+  Expect(microide::compare::MergeContentIsLineEndingHeavy("a\n", "b\n", "b\r\n"),
+         "two sides that agree on content and differ in endings do");
+}
+
 void TestIdenticalRewriteDoesNotBlockMarkResolved() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path result_path = temp_dir.path() / "resolved.txt";
@@ -795,6 +806,8 @@ void RegisterMergeConflictResolutionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MergeConflict/RemainingConflictCount", TestRemainingConflictCount);
   AddTest(tests, "MergeConflict/ConflictMarkerDetection", TestConflictMarkerDetection);
   AddTest(tests, "MergeConflict/CrlfHeavyClassification", TestCrlfHeavyClassification);
+  AddTest(tests, "MergeConflict/SidesThatAreTheSameBytesDoNotDifferByLineEndings",
+          TestSidesThatAreTheSameBytesDoNotDifferByLineEndings);
   AddTest(tests, "MergeConflict/LineEndingHeavyRequiresBothSides",
           TestLineEndingHeavyRequiresBothSidesToBeEndingOnly);
 }

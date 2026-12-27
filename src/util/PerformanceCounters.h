@@ -103,6 +103,7 @@ namespace microide::util {
   X(CompareCensusBytes, "compare.census_bytes")                                                  \
   X(EditorLineMaterializations, "editor.line_materializations")                                  \
   X(EditorLineMaterializedBytes, "editor.line_materialized_bytes")                               \
+  X(EditorDocumentSerializedBytes, "editor.document_serialized_bytes")                           \
   X(EditorLineWidthFullMeasures, "editor.line_width_full_measures")                              \
   X(EditorLineWidthSpliceUpdates, "editor.line_width_splice_updates")                            \
          \
@@ -183,6 +184,7 @@ namespace microide::util {
         \
         \
   X(EditorFiletypeSignatureScans, "editor.filetype_signature_scans")                            \
+  X(EditorInitialHighlightStateDetections, "editor.initial_highlight_state_detections")         \
   X(LanguageContractViewQueries, "language_contract.view_queries")                              \
   X(LanguageContractViewBuilds, "language_contract.view_builds")                                \
   X(TerminalSnapshotLineRangeIfChangedCalls, "terminal.snapshot_line_range_if_changed_calls")   \

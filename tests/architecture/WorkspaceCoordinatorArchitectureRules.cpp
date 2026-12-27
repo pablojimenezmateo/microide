@@ -1008,6 +1008,156 @@ RuleResult CheckWorkspaceGitCallsRatchetDown(const std::filesystem::path& repo_r
   return CheckWorkspaceGitCallsRatchetDownAtCap(repo_root, kMaxShellThreadGitCalls);
 }
 
+namespace {
+
+constexpr std::string_view kClosedContentHeader = "src/workspace/services/ClosedTabHeapRelease.h";
+
+constexpr std::array<std::string_view, 9> kClosedContentMemberTypes = {
+    "editor::TextViewport",
+    "std::unique_ptr<editor::FoldingModel>",
+    "compare::CompareModel",
+    "compare::ComparePresentationModel",
+    "compare::MergeModel",
+    "DiffWrapLayout",
+    "SurfaceTokenWindow",
+    "util::LargeVector<std::uint32_t>",
+    "compare::CompareTextBuffer",
+};
+
+constexpr std::array<std::string_view, 16> kClosedContentTypeHeaders = {
+    "src/editor/TextViewport.h",
+    "src/editor/TextViewportMemberPolicies.h",
+    "src/editor/TextViewportUndoHistory.h",
+    "src/editor/TextLayoutCache.h",
+    "src/editor/TextBuffer.h",
+    "src/editor/PieceTree.h",
+    "src/editor/LineBlob.h",
+    "src/editor/SyntaxHighlighter.h",
+    "src/editor/FoldingModel.h",
+    "src/compare/CompareModel.h",
+    "src/compare/ComparePresentationModel.h",
+    "src/compare/MergeModel.h",
+    "src/workspace/DiffWrapLayout.h",
+    "src/workspace/state/SurfaceTokenWindow.h",
+    "src/util/LargeBlockPool.h",
+    "src/util/OwnedText.h",
+};
+
+const SourcePattern& ThreadBoundMemberPattern() {
+  static const SourcePattern pattern(
+      R"(std::function\s*<|\bSDL_(?:Texture|Surface|Renderer|Window)\b|\bTTF_|std::j?thread\b|std::weak_ptr\b|\bWorkspaceShell\b|\b[A-Za-z_0-9]*(?:Service|Coordinator|Registry|Executor)\s*[&*])");
+  return pattern;
+}
+
+}
+
+RuleResult CheckClosedContentHoldsOnlyInertBuffers(const std::filesystem::path& repo_root) {
+  RuleResult result;
+  result.label = "the content a close hands to a worker is buffers that only free memory";
+  result.hard_fail = true;
+  const std::filesystem::path header = repo_root / kClosedContentHeader;
+  if (!RequireRuleTarget(result, header)) {
+    return result;
+  }
+  const std::string text = ReadRuleTarget(result, header);
+  const std::size_t declared = text.find("struct ClosedContent {");
+  const std::size_t closes = declared == std::string::npos ? std::string::npos : text.find("};", declared);
+  if (closes == std::string::npos) {
+    result.missing_targets.push_back(Violation{
+        .path = header, .line = 0, .message = "ClosedTabHeapRelease.h declares no struct ClosedContent; the rule scans nothing"});
+    return result;
+  }
+  const SourcePattern member(R"(^\s*std::vector<(.+)>\s+[a-z_0-9]+;\s*$)");
+  std::size_t members = 0;
+  std::size_t line_start = text.find('\n', declared) + 1;
+  while (line_start < closes) {
+    const std::size_t line_end = std::min(text.find('\n', line_start), closes);
+    const std::string line = text.substr(line_start, line_end - line_start);
+    SourceMatch match;
+    const bool blank = line.find_first_not_of(" \t") == std::string::npos;
+    const bool listed = match.Find(line, member, 0) &&
+                        std::find(kClosedContentMemberTypes.begin(), kClosedContentMemberTypes.end(),
+                                  match[1].str()) != kClosedContentMemberTypes.end();
+    if (listed) {
+      ++members;
+    } else if (!blank) {
+      result.violations.push_back(Violation{
+          .path = header,
+          .line = LineNumberAt(text, line_start),
+          .message = "ClosedContent holds something that is not a vector of a listed buffer type: it is destroyed on "
+                     "a worker thread, so it may own only what frees memory and nothing else. Detach anything else "
+                     "on the shell thread, or audit the type and list it in kClosedContentMemberTypes with its "
+                     "headers."});
+    }
+    line_start = line_end + 1;
+  }
+  if (members == 0) {
+    result.missing_targets.push_back(
+        Violation{.path = header, .line = 0, .message = "ClosedContent has no member the rule recognises"});
+  }
+  const std::size_t posted = text.find("executor.Post(");
+  const std::size_t posted_end = posted == std::string::npos ? std::string::npos : text.find(");\n", posted);
+  if (posted_end == std::string::npos) {
+    result.missing_targets.push_back(Violation{
+        .path = header, .line = 0, .message = "ClosedTabHeapRelease.h no longer posts to the executor; the rule guards nothing"});
+  } else if (text.substr(posted, posted_end - posted).find("TabEntry") != std::string::npos) {
+    result.violations.push_back(Violation{
+        .path = header,
+        .line = LineNumberAt(text, posted),
+        .message = "the posted release owns a TabEntry: hand the worker a ClosedContent, the tab stays on the shell thread"});
+  }
+  for (const std::string_view relative : kClosedContentTypeHeaders) {
+    const std::filesystem::path type_header = repo_root / relative;
+    if (!RequireRuleTarget(result, type_header)) {
+      continue;
+    }
+    AppendCodeMaskRegexViolations(
+        result, type_header, ReadRuleTarget(result, type_header), ThreadBoundMemberPattern(),
+        "a type a closed tab hands to a worker names a callback, an SDL or font object, a thread, a weak pointer, the "
+        "shell or a service: its destructor would run off the shell thread. Keep that out of the type, or take the "
+        "type out of ClosedContent.");
+  }
+  return result;
+}
+
+void RunClosedContentRuleFixtures() {
+  TemporaryDirectory fixture;
+  const std::filesystem::path& root = fixture.path();
+  Expect(!CheckClosedContentHoldsOnlyInertBuffers(root).missing_targets.empty(),
+         "a tree without the hand-over header must report a missing target");
+  for (const std::string_view relative : kClosedContentTypeHeaders) {
+    WriteFile(root / relative, "struct Buffers { std::vector<int> rows; };\n");
+  }
+  const std::filesystem::path header = root / kClosedContentHeader;
+  const std::string posted = "inline void Release(Executor& executor, ClosedContent content) {\n"
+                             "  executor.Post([release = std::make_shared<ClosedContentRelease>(std::move(content))]() "
+                             "mutable { release.reset(); });\n}\n";
+  WriteFile(header, "struct ClosedContent {\n  std::vector<editor::TextViewport> viewports;\n"
+                    "  std::vector<util::LargeVector<std::uint32_t>> line_rows;\n};\n" + posted);
+  const RuleResult inert = CheckClosedContentHoldsOnlyInertBuffers(root);
+  Expect(inert.violations.empty() && inert.missing_targets.empty(), "listed buffers handed in a ClosedContent pass");
+  WriteFile(header, "struct ClosedContent {\n  std::vector<editor::TextViewport> viewports;\n"
+                    "  std::vector<TabEntry> tabs;\n  std::function<void()> on_released;\n};\n" + posted);
+  Expect(CheckClosedContentHoldsOnlyInertBuffers(root).violations.size() == 2,
+         "a tab and a callback inside the handed content must each be flagged");
+  WriteFile(header, "struct ClosedContent {\n  std::vector<editor::TextViewport> viewports;\n};\n"
+                    "inline void Release(Executor& executor, std::vector<TabEntry> closed) {\n"
+                    "  executor.Post([content = std::make_shared<std::vector<TabEntry>>(std::move(closed))]() mutable "
+                    "{ content.reset(); });\n}\n");
+  Expect(CheckClosedContentHoldsOnlyInertBuffers(root).violations.size() == 1,
+         "posting the tabs themselves must be flagged");
+  WriteFile(header, "struct ClosedContent {\n  std::vector<editor::TextViewport> viewports;\n};\n" + posted);
+  WriteFile(root / "src/editor/TextViewport.h",
+            "class TextViewport {\n  std::function<void()> on_change_;\n  SDL_Texture* preview_ = nullptr;\n"
+            "  LspService& lsp_;\n};\n");
+  Expect(CheckClosedContentHoldsOnlyInertBuffers(root).violations.size() == 3,
+         "a callback, a texture and a service reference in a handed type must each be flagged");
+  WriteFile(root / "src/editor/TextViewport.h", "class TextViewport {\n  // std::function<void()> was here\n};\n");
+  WriteFile(header, "struct Other {};\n");
+  Expect(!CheckClosedContentHoldsOnlyInertBuffers(root).missing_targets.empty(),
+         "a header that declares no ClosedContent must report a missing target, not pass");
+}
+
 void RunServiceDirectionRuleFixtures() {
   TemporaryDirectory fixture;
   const std::filesystem::path& root = fixture.path();

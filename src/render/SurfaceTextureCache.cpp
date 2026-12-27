@@ -119,7 +119,7 @@ std::vector<SurfaceTextureCache::RasterSize> SurfaceTextureCache::TakeDecodedSiz
     sizes.swap(sink_->decoded_sizes);
   }
   for (const RasterSize& size : sizes) {
-    if (entries_.find(size.hash) == entries_.end()) {
+    if (entries_.find(size.hash) == entries_.end() && in_flight_or_failed_.contains(size.hash)) {
       awaiting_upload_sizes_[size.hash] = size;
     }
   }

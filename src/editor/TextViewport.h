@@ -28,6 +28,8 @@
 #include "editor/TextLayoutCache.h"
 #include "editor/TextViewportMemberPolicies.h"
 #include "editor/TextViewportUndoHistory.h"
+#include "util/LargeBlockPool.h"
+#include "util/OwnedText.h"
 #include "util/StringUtil.h"
 #include "project/FileWriteGate.h"
 #include "util/TextFileIO.h"
@@ -63,11 +65,7 @@ class TextViewport {
  public:
   using LineEnding = util::LineEnding;
 
-  enum class TextEncoding {
-    ASCII,
-    UTF8,
-    Bytes,
-  };
+  using TextEncoding = editor::TextEncoding;
 
   enum class InvalidationReason {
     ContentEdit,
@@ -91,7 +89,7 @@ class TextViewport {
   TextViewport& operator=(TextViewport&& other) noexcept = default;
 
   struct ClassifiedContent {
-    std::string text;
+    util::OwnedText text;
     TextEncoding encoding = TextEncoding::UTF8;
     LineEnding line_ending = LineEnding::LF;
     bool mixed_line_endings = false;
@@ -102,8 +100,10 @@ class TextViewport {
 
   bool OpenFile(const std::filesystem::path& path);
   static ClassifiedContent ClassifyContent(std::string bytes);
+  static ClassifiedContent ClassifyContent(util::LargeVector<char> bytes);
   bool AdoptClassifiedContent(const std::filesystem::path& path, ClassifiedContent content);
-  bool AdoptFileContent(const std::filesystem::path& path, std::string bytes) {
+  template <typename Bytes>
+  bool AdoptFileContent(const std::filesystem::path& path, Bytes bytes) {
     return AdoptClassifiedContent(path, ClassifyContent(std::move(bytes)));
   }
   enum class SaveTransforms { Apply, Skip };
@@ -371,11 +371,37 @@ class TextViewport {
   struct TextSnapshot {
     DocumentSnapshot lines;
     util::LineEnding line_ending = util::LineEnding::LF;
+    bool utf8_bom = false;
     std::string Serialize() const;
+    template <typename Bytes>
+    void AppendTo(Bytes& out) const {
+      const std::string_view separator = util::LineEndingSeparator(line_ending);
+      const std::string_view bom = utf8_bom ? util::kUtf8Bom : std::string_view{};
+      const std::size_t before = out.size();
+      out.reserve(before + bom.size() + lines.ByteSize() + lines.LineCount() * separator.size());
+      out.insert(out.end(), bom.begin(), bom.end());
+      bool first = true;
+      lines.ForEachLine([&](std::string_view line) {
+        if (!first) {
+          out.insert(out.end(), separator.begin(), separator.end());
+        }
+        first = false;
+        out.insert(out.end(), line.begin(), line.end());
+      });
+      CountSerialized(out.size() - before);
+    }
+
+   private:
+    static void CountSerialized(std::size_t bytes);
   };
   TextSnapshot SnapshotText() const {
     return TextSnapshot{.lines = document_->lines.SnapshotDocument(),
                         .line_ending = document_->line_ending};
+  }
+  TextSnapshot SnapshotDocumentText(LineEnding line_ending) const {
+    return TextSnapshot{.lines = document_->lines.SnapshotDocument(),
+                        .line_ending = line_ending,
+                        .utf8_bom = document_->utf8_bom};
   }
   std::string LineEndingLabel() const;
   std::string EncodingLabel() const;
@@ -406,6 +432,7 @@ class TextViewport {
   LayoutLine VisibleWrappedRowLayout(std::size_t visual_row_index,
                                      std::size_t cursor_visual_row) const;
   WrappedVisualRow WrappedVisualRowLayout(std::size_t visual_row_index) const;
+  bool RowShowsTheEndOfItsLine(std::size_t line_index, std::size_t row_visual_end) const;
   LogicalPosition LogicalPositionForVisualHit(int visual_row, int visual_col) const;
   struct VisualHit {
     LogicalPosition position;
@@ -614,7 +641,7 @@ class TextViewport {
                   TextEncoding encoding,
                   bool placeholder,
                   bool dirty);
-  void ResetStateFromText(std::string text,
+  void ResetStateFromText(util::OwnedText text,
                           const std::filesystem::path& path,
                           LineEnding line_ending,
                           bool mixed_line_endings,
@@ -714,6 +741,9 @@ class TextViewport {
   static CoalesceHint MultiCaretCoalesceHint(MultiCaretEditKind kind, std::string_view text);
   bool MultiCaretSelectionsOverlap() const;
   bool ApplyMultiCaretSoftTab(bool record_undo);
+  bool TabsNestListItems(MultiCaretEditKind kind, std::string_view insert_text) const;
+  std::string TabLineCaretsInTurn(std::size_t line, std::string text, std::vector<std::size_t>& columns,
+                                  bool soft_tab) const;
   bool ApplyMultiCaretBackspace(bool record_undo);
   bool ApplyMultiCaretDeleteForward(bool record_undo);
   bool ApplyRangeEdit(const SelectionRange& range, std::string_view replacement, bool record_undo,
@@ -758,6 +788,7 @@ class TextViewport {
   std::optional<SelectionRange> ListContinuationRange(std::size_t line, std::size_t column,
                                                       std::string& text) const;
   std::optional<SelectionRange> ListNestRange(std::size_t line, std::size_t column, std::string& text) const;
+  std::string ListIndentStep() const;
   bool InInsertionSuppressedScope(std::size_t line, std::size_t column) const;
   bool TryMultiCaretPairInsert(char ch);
   void InvalidateDerivedCaches(InvalidationReason reason);
@@ -867,7 +898,8 @@ class TextViewport {
   }
   static TextEncoding DetectEncoding(std::string_view content);
   static TextEncoding DetectEncoding(LineSpan lines);
-  static bool StripUtf8Bom(std::string& content, TextEncoding& encoding);
+  template <typename Bytes>
+  static ClassifiedContent ClassifyBytes(Bytes bytes);
   static bool IsBefore(const TextPosition& lhs, const TextPosition& rhs);
 
   LineEditSpan fold_edit_span_;
@@ -950,6 +982,7 @@ class TextViewport {
   mutable std::uint64_t highlight_state_content_revision_ = 0;
   mutable std::uint64_t highlight_state_syntax_revision_ = 0;
   mutable std::uint64_t initial_highlight_state_head_revision_ = 0;
+  mutable bool initial_highlight_state_reads_the_head_ = false;
   mutable std::size_t highlight_queries_ = 0;
   mutable std::size_t highlight_hits_ = 0;
   mutable std::size_t highlight_state_advances_ = 0;

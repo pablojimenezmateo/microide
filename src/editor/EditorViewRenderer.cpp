@@ -1063,7 +1063,7 @@ void EditorViewRenderer::RunRows(SDL_Renderer* renderer, const RowsArgs& args,
       }
     }
 
-    if (plugin_decorations != nullptr && IsLogicalLineHead(soft_wrap, row_meta.visual_start)) {
+    if (plugin_decorations != nullptr && viewport.RowShowsTheEndOfItsLine(line_index, row_meta.visual_end)) {
       const std::span<const InlineTextDecoration> inline_texts =
           soft_wrap ? plugin_decorations->InlineTextsForLine(static_cast<std::uint32_t>(line_index))
                     : row_inline_texts;
@@ -1075,7 +1075,7 @@ void EditorViewRenderer::RunRows(SDL_Renderer* renderer, const RowsArgs& args,
         const std::size_t full_line_visual_columns =
             soft_wrap ? viewport.LogicalLineVisualWidth(line_index) : row_layout.visual_columns;
         BuildEolDecorationSegments(text_renderer, inline_texts, code_lenses,
-                                   EolDecorationRow{.text_x = metrics.text_x,
+                                   EolDecorationRow{.text_x = row_text_x,
                                                     .line_cells = full_line_visual_columns + row_inlay.TotalInsertedCells(),
                                                     .first_visible_cell = row_visual_origin,
                                                     .y = y,

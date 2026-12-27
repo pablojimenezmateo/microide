@@ -1303,6 +1303,26 @@ void TestPatchApplyRequestDoesNotCopyModel() {
   executor.Shutdown();
 }
 
+void TestAHunkIsStagedOnlyFromADiffAgainstHead() {
+  microide::workspace::CompareTabState compare_tab;
+  compare_tab.right_ref = "WORKTREE";
+  compare_tab.model = BuildCompareModel("a\nb\nc\n", "x\ny\na\nB\nc\n");
+  using Service = microide::workspace::PatchApplyService;
+  compare_tab.commit_hash = "HEAD";
+  Expect(Service::CanApplyPatchToCompareTab(compare_tab, PatchOperationKind::StageHunk) &&
+             Service::CanApplyPatchToCompareTab(compare_tab, PatchOperationKind::UnstageSelectedLines),
+         "a diff of the working tree against HEAD stages and unstages");
+  compare_tab.commit_hash = "origin/main";
+  for (const PatchOperationKind operation :
+       {PatchOperationKind::StageHunk, PatchOperationKind::StageSelectedLines, PatchOperationKind::UnstageHunk,
+        PatchOperationKind::UnstageSelectedLines}) {
+    Expect(!Service::CanApplyPatchToCompareTab(compare_tab, operation),
+           "a diff against another base numbers its lines by that base, not by HEAD: nothing is staged from it");
+  }
+  Expect(Service::CanApplyPatchToCompareTab(compare_tab, PatchOperationKind::DiscardHunk),
+         "a hunk of it can still be discarded from the working tree");
+}
+
 void TestPatchLineScopeSelectionExcludesExclusiveEndLine() {
   TemporaryDirectory temp_dir;
   const auto repo_path = temp_dir.path();
@@ -1612,6 +1632,7 @@ void RegisterPatchApplyTests(std::vector<TestCase>& tests) {
                    TestClassifyGitApplyFailureSeparatesStaleFromCorrupt});
   tests.push_back({"PatchApply/HeaderQuotesUnsafePaths", TestPatchHeaderQuotesUnsafePaths});
   tests.push_back({"PatchApply/RequestDoesNotCopyModel", TestPatchApplyRequestDoesNotCopyModel});
+  tests.push_back({"PatchApply/AHunkIsStagedOnlyFromADiffAgainstHead", TestAHunkIsStagedOnlyFromADiffAgainstHead});
   tests.push_back({"PatchApply/LineScopeExcludesExclusiveEndLine",
                    TestPatchLineScopeSelectionExcludesExclusiveEndLine});
   tests.push_back({"PatchApply/GeneratedPatchesApplyWithRealGit",

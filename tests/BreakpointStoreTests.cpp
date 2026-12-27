@@ -403,6 +403,32 @@ void TestBreakpointsInsideAShrunkBlockStayInsideIt() {
          "a line the block still has keeps its breakpoint, one past its end goes to its last line");
 }
 
+void TestDeletingAWholeLineKeepsTheBreakpointOfTheLineThatTakesItsPlace() {
+  BreakpointStore store;
+  const std::filesystem::path path = "/tmp/project/main.py";
+  store.Toggle(path, 4);
+  store.Toggle(path, 5);
+  store.SetCondition(path, 5, "x > 1");
+  Expect(store.ShiftForAppliedEdit(path, MakeEdit(4, 0, 5, 0, "")), "deleting line 4 moves line 5 up");
+  const auto* breakpoints = store.FindByPath(path);
+  Expect(breakpoints != nullptr && breakpoints->size() == 1 && (*breakpoints)[0].line == 4 &&
+             (*breakpoints)[0].condition == std::optional<std::string>("x > 1"),
+         "the line that moved up keeps its own breakpoint, with its condition; the deleted line's is gone");
+}
+
+void TestJoiningALineIntoOneWithABreakpointKeepsThatOne() {
+  BreakpointStore store;
+  const std::filesystem::path path = "/tmp/project/main.py";
+  store.Toggle(path, 4);
+  store.SetCondition(path, 4, "first");
+  store.Toggle(path, 5);
+  Expect(store.ShiftForAppliedEdit(path, MakeEdit(4, 3, 5, 0, "")), "joining line 5 into line 4 moves it up");
+  const auto* breakpoints = store.FindByPath(path);
+  Expect(breakpoints != nullptr && breakpoints->size() == 1 &&
+             (*breakpoints)[0].condition == std::optional<std::string>("first"),
+         "the line that keeps its start keeps its breakpoint");
+}
+
 void TestBreakpointStoreShiftCollisionDedupes() {
   BreakpointStore store;
   const std::filesystem::path path = "/tmp/project/main.py";
@@ -418,6 +444,10 @@ void TestBreakpointStoreShiftCollisionDedupes() {
 }
 
 void RegisterBreakpointStoreTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "BreakpointStore/DeletingAWholeLineKeepsTheBreakpointOfTheLineThatTakesItsPlace",
+          TestDeletingAWholeLineKeepsTheBreakpointOfTheLineThatTakesItsPlace);
+  AddTest(tests, "BreakpointStore/JoiningALineIntoOneWithABreakpointKeepsThatOne",
+          TestJoiningALineIntoOneWithABreakpointKeepsThatOne);
   AddTest(tests, "BreakpointStore/ShiftInsertLineAboveMovesDown",
           TestBreakpointStoreShiftInsertLineAboveMovesDown);
   AddTest(tests, "BreakpointStore/ShiftDeleteLineAboveMovesUp",

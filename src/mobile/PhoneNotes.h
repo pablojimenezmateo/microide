@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -45,7 +46,14 @@ class PhoneNotes {
   PhoneNotes(const PhoneNotes&) = delete;
   PhoneNotes& operator=(const PhoneNotes&) = delete;
 
+  struct SyncConditions {
+    bool in_background = false;
+    bool on_wifi = false;
+  };
+  static constexpr std::uint64_t kBackgroundBytesOffWifi = std::uint64_t{5} * 1024 * 1024;
+
   [[nodiscard]] Problem Prepare() const;
+  void SyncUnder(SyncConditions conditions);
   void SyncWith(Hub hub);
   void StopSync();
   [[nodiscard]] std::shared_ptr<Link> link() const;
@@ -118,10 +126,12 @@ class PhoneNotes {
   const std::filesystem::path trash_;
   const std::string machine_name_;
   const std::function<void()> changed_;
+  std::atomic<bool> large_transfers_wait_{false};
   mutable std::mutex mutex_;
   std::vector<KeptTwice> kept_twice_;
   std::uint64_t revision_ = 0;
   std::shared_ptr<Link> link_;
+  std::shared_ptr<Link::Departure> last_link_gone_;
 };
 
 }

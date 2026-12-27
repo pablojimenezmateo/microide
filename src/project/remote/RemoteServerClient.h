@@ -25,7 +25,6 @@ namespace microide::project::remote {
 
 struct ClientTeardownLimits {
   RemotePeer::TeardownLimits flush;
-  std::chrono::milliseconds command_grace{1000};
   std::chrono::milliseconds command_kill{2000};
 };
 
@@ -59,6 +58,9 @@ class RemoteServerClient {
   bool ConnectFds(int read_fd, int write_fd, const HelloRequest& hello, std::string* error,
                   RemotePeer::TeardownLimits teardown = {}, LinkHeartbeat::Config heartbeat = {});
 
+  void EndBy(std::optional<std::chrono::steady_clock::time_point> give_up_at);
+  void Disconnect(std::string_view reason);
+
   bool connected() const { return connected_ && !peer_.closed(); }
   bool incompatible() const { return incompatible_; }
   bool IsAnotherServerThan(const RemoteServerClient& before) const;
@@ -85,6 +87,8 @@ class RemoteServerClient {
   std::optional<ServerStatus> Status(std::string* error, bool activity = false);
   std::optional<ServerTerminals> Terminals(std::string* error);
   std::optional<std::vector<std::string>> Folders(std::string* error);
+  static std::optional<ServerTerminals> TerminalsIn(const util::JsonValue& reply, std::string* error);
+  static std::optional<std::vector<std::string>> FoldersIn(const util::JsonValue& reply, std::string* error);
   using ActivityHandler = std::function<void(const ServerStatus& status)>;
   std::optional<ServerStatus> SubscribeActivity(ActivityHandler changed, std::string* error);
   void UnsubscribeActivity();
@@ -153,6 +157,10 @@ class RemoteServerClient {
   void DeliverExit(std::uint64_t handle, const util::JsonValue& params);
   void DeliverTerminalFrame(std::uint64_t handle, std::string bytes);
 
+  template <typename DropLink>
+  void SendQueuedThen(std::optional<std::chrono::steady_clock::time_point> give_up_at, const DropLink& drop_link);
+
+  std::mutex end_mutex_;
   platform::AsyncSubprocess command_;
   ClientTeardownLimits teardown_;
   int command_stderr_fd_ = -1;

@@ -7,8 +7,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.pjimenez.microide.bridge.KeptTwice
 import dev.pjimenez.microide.bridge.Notes
+import dev.pjimenez.microide.bridge.NotesState
 import dev.pjimenez.microide.bridge.NotesStatus
 import dev.pjimenez.microide.bridge.SavedNote
+import dev.pjimenez.microide.bridge.SyncConditions
 import dev.pjimenez.microide.bridge.childPath
 import dev.pjimenez.microide.bridge.holds
 import dev.pjimenez.microide.bridge.parentOf
@@ -18,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -29,6 +32,10 @@ class NotesPlace {
     private var notes: Notes? = null
     private var wake: WakeWatch? = null
     private var starting = false
+    private var closed = false
+    @Volatile private var conditions = SyncConditions(inBackground = false, onWifi = false)
+    private var backgroundSync: BackgroundSync? = null
+    private var link: ((Notes) -> Unit)? = null
     private var pulled by mutableLongStateOf(0)
     private var changed by mutableIntStateOf(0)
 
@@ -41,16 +48,34 @@ class NotesPlace {
     var keptTwice by mutableStateOf<List<KeptTwice>>(emptyList())
         private set
     val revision: Pair<Long, Int> get() = pulled to changed
+    var isShown = false
+        private set
+    @Volatile var holdsLink = false
+        private set
+
+    companion object {
+        var open: NotesPlace? = null
+            private set
+    }
 
     fun start(open: () -> Notes, link: (Notes) -> Unit) {
+        this.link = link
         if (notes != null || starting) {
             return
         }
+        Companion.open?.takeIf { it !== this }?.shutDown()
+        Companion.open = this
         starting = true
         problem = null
         scope.launch {
-            when (val opened = withContext(worker) { load { open().also { openedOnWorker = it } } }) {
-                is Loaded.Failed -> problem = opened.message
+            val opening = withContext(worker) {
+                load { open().also { openedOnWorker = it }.also { it.syncUnder(conditions) } }
+            }
+            when (val opened = opening) {
+                is Loaded.Failed -> {
+                    problem = opened.message
+                    endBackgroundSync()
+                }
                 is Loaded.Ready -> {
                     notes = opened.value
                     wake = WakeWatch(opened.value.wakeFd) { readNews(opened.value) }
@@ -64,12 +89,69 @@ class NotesPlace {
     }
 
     fun relink(link: (Notes) -> Unit) {
+        this.link = link
         val opened = notes ?: return
+        holdsLink = true
         scope.launch {
             val linked = withContext(worker) { load { link(opened) } }
             syncProblem = (linked as? Loaded.Failed)?.message
+            if (!isShown && backgroundSync == null) {
+                backgroundSync = BackgroundSync {}
+            }
+            backgroundSync?.linked = true
             readNews(opened)
         }
+    }
+
+    fun show() {
+        isShown = true
+        endBackgroundSync()
+        syncUnder(SyncConditions(inBackground = false, onWifi = false))
+        if (linkStep(isShown, holdsLink, syncIsOver = false) == LinkStep.Relink) {
+            link?.also { relink(it) }
+        }
+    }
+
+    fun hide(onWifi: Boolean) {
+        isShown = false
+        syncUnder(SyncConditions(inBackground = true, onWifi))
+        val opened = notes ?: return
+        val saves = editors.saveAll()
+        backgroundSync = BackgroundSync {}.also { it.linked = true }
+        scope.launch {
+            saves.joinAll()
+            readNews(opened)
+        }
+    }
+
+    fun syncInBackground(onWifi: Boolean, open: () -> Notes, link: (Notes) -> Unit, done: () -> Unit) {
+        backgroundSync = BackgroundSync(done)
+        syncUnder(SyncConditions(inBackground = true, onWifi))
+        if (notes == null) start(open, link) else relink(link)
+    }
+
+    fun stopBackgroundSync() {
+        backgroundSync = null
+        dropWhenHidden(syncIsOver = true)
+    }
+
+    private fun dropWhenHidden(syncIsOver: Boolean) {
+        val opened = notes ?: return
+        if (linkStep(isShown, holdsLink, syncIsOver) == LinkStep.Drop) {
+            holdsLink = false
+            executor.execute { opened.unlink() }
+        }
+    }
+
+    private fun syncUnder(next: SyncConditions) {
+        conditions = next
+        val opened = notes ?: return
+        executor.execute { opened.syncUnder(next) }
+    }
+
+    private fun endBackgroundSync() {
+        backgroundSync?.also { backgroundSync = null }?.done?.invoke()
+        dropWhenHidden(syncIsOver = true)
     }
 
     suspend fun <T> read(ask: (Notes) -> T): Loaded<T>? {
@@ -131,6 +213,14 @@ class NotesPlace {
     }
 
     fun shutDown() {
+        if (closed) {
+            return
+        }
+        closed = true
+        if (Companion.open === this) {
+            Companion.open = null
+        }
+        endBackgroundSync()
         scope.cancel()
         wake?.close()
         wake = null
@@ -144,5 +234,24 @@ class NotesPlace {
         sync = news.sync
         pulled = news.revision
         keptTwice = keptTwice + news.keptTwice
+        if (backgroundSync?.isOver(syncProblem, news.sync) == true) {
+            endBackgroundSync()
+        }
     }
+}
+
+enum class LinkStep { Keep, Drop, Relink }
+
+fun linkStep(shown: Boolean, linked: Boolean, syncIsOver: Boolean): LinkStep =
+    when {
+        shown && !linked -> LinkStep.Relink
+        !shown && linked && syncIsOver -> LinkStep.Drop
+        else -> LinkStep.Keep
+    }
+
+class BackgroundSync(val done: () -> Unit) {
+    var linked = false
+
+    fun isOver(problem: String?, status: NotesStatus?): Boolean =
+        linked && (problem != null || status == null || status.state != NotesState.Syncing)
 }

@@ -93,12 +93,13 @@ FOLLOW_REF = os.environ.get("MICROIDE_SOAK_REF", "main")
 DRIVERS = SOAK / "driver"
 # What the driver reads from the repository (microide_qa.REPO is two levels up
 # from tools/qa): the driver itself, the fixture script, the soak's own tools
-# (minimize.py), the plugins a profile loads and the sanitizers' suppression
+# (minimize.py), the plugins a profile loads, the bundled assets a seeded theme
+# is made from and the sanitizers' suppression
 # files its SANITIZER_ENV names. Without the last, every TSan job died at
 # startup ("failed to read suppressions file") from the day jobs began to run
 # from a snapshot: 23 runs of 0 steps and no finding, for four days
 # (test_snapshot.py holds the list to what the driver names).
-DRIVER_PATHS = ("tools/qa", "tools/capture-media", "tools/soak", "plugins",
+DRIVER_PATHS = ("tools/qa", "tools/capture-media", "tools/soak", "plugins", "assets",
                 "tests/lsan.supp", "tests/tsan.supp")
 PAUSE = SOAK / "PAUSE"
 # A check's minimize: its wall-clock budget, counted from its start.
@@ -1214,6 +1215,22 @@ def exit_report(job: Job, timed_out: bool) -> str:
             f"command: {' '.join(job.command)}\n")
 
 
+def driver_error(driver_log: Path) -> str:
+    """The exception that ended the driver and the driver function it left, as
+    "KeyError in step"; "" for a log without one. No path, line or message: those
+    differ between two runs of one bug."""
+    try:
+        text = driver_log.read_text(errors="replace")
+    except OSError:
+        return ""
+    _, found, trace = text.rpartition("Traceback (most recent call last):\n")
+    error = re.search(r"^([A-Za-z_][\w.]*)(?::|$)", trace, re.MULTILINE)
+    if not found or not error:
+        return ""
+    functions = re.findall(r'^  File "[^"]*/tools/(?:qa|soak)/[^"]+", line \d+, in (\S+)', trace, re.MULTILINE)
+    return error[1] + (f" in {functions[-1]}" if functions else "")
+
+
 def record_dead_job(job: Job, timed_out: bool, log) -> str:
     """A job that ran nothing found nothing, and "no findings" is what a healthy
     cell reports too: the TSan cell died at startup for four days (23 runs, 0
@@ -1223,6 +1240,8 @@ def record_dead_job(job: Job, timed_out: bool, log) -> str:
             else "ended without a step taken or a result written")
     recorded = " under rr" if job.record else ""
     label = f"job: a {job.type.name} job on the {job.type.build} build{recorded} {what}"
+    if error := driver_error(job.out / "driver.log"):
+        label += f": {error}"
     sig = fnd.signature("job", label)
     ended = exit_report(job, timed_out)
     with contextlib.suppress(OSError):

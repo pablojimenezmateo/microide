@@ -1,5 +1,6 @@
 package dev.pjimenez.microide
 
+import androidx.compose.runtime.snapshots.Snapshot
 import dev.pjimenez.microide.bridge.SavedNote
 import dev.pjimenez.microide.ui.LinePrefix
 import dev.pjimenez.microide.ui.Loaded
@@ -109,6 +110,45 @@ class ANoteIsEditedSafelyTest {
     }
 
     @Test
+    fun italicIsAddedToBoldNotTakenFromIt() {
+        assertEquals(Shaped("***x***", 3, 4), wrapSelection("**x**", 2, 3, "*"))
+        assertEquals(Shaped("**x**", 2, 3), wrapSelection("***x***", 3, 4, "*"))
+        assertEquals(Shaped("*x*", 1, 2), wrapSelection("***x***", 3, 4, "**"))
+        assertEquals(Shaped("x", 0, 1), wrapSelection("*x*", 1, 2, "*"))
+    }
+
+    @Test
+    fun theScreenAsksForAnEditorWithoutMakingOne() {
+        Snapshot.takeSnapshot().run {
+            try {
+                enter { assertEquals(null, editors.shown("a.md")) }
+            } finally {
+                dispose()
+            }
+        }
+        val opened = editors.open("a.md")
+        assertSame(opened, editors.shown("a.md"))
+    }
+
+    @Test
+    fun editorsFollowAMoveInOneStepForWhoeverReadsThem() {
+        val first = editors.open("work/a.md")
+        first.refresh()
+        first.content.edit { append(" and unsaved") }
+        val second = editors.open("work/b.md")
+        val applied = mutableListOf<Int>()
+        Snapshot.sendApplyNotifications()
+        val watching = Snapshot.registerApplyObserver { changed, _ -> applied += changed.size }
+        try {
+            editors.follow("work", "home")
+        } finally {
+            watching.dispose()
+        }
+        assertEquals(listOf("home/a.md", "home/b.md"), listOf(first.path, second.path))
+        assertEquals("both paths changed in one applied snapshot", listOf(2), applied)
+    }
+
+    @Test
     fun aLineBecomesATaskAListItemAHeadingAndPlainAgain() {
         assertEquals(Shaped("a\n- [ ] milk", 12, 12), toggleLinePrefix("a\nmilk", 6, 6, LinePrefix.Task))
         assertEquals("a\n- milk", toggleLinePrefix("a\n- [x] milk", 12, 12, LinePrefix.Bullet).text)
@@ -193,6 +233,22 @@ class ANoteIsEditedSafelyTest {
         assertEquals(listOf("first" to "mine"), writes)
         assertEquals("merged", restored.content.text.toString())
         assertEquals(emptyList<UnsavedText>(), afterwards.unsaved())
+    }
+
+    @Test
+    fun textThatWasSavedJustBeforeTheAppEndedIsNotUnsavedWhenItComesBack() {
+        val afterwards = NoteEditors { path -> newEditor(path) }
+        disk = "mine"
+        afterwards.restore(listOf(UnsavedText("n.md", "first", "mine")))
+
+        afterwards.saveAll()
+
+        assertEquals("the save reached the disk before the app ended: nothing is written again", emptyList<Pair<String, String>>(), writes)
+        assertEquals(emptyList<UnsavedText>(), afterwards.unsaved())
+        val restored = afterwards.open("n.md")
+        restored.content.edit { replace(0, length, "mine and more") }
+        restored.save()
+        assertEquals("and the next edit begins from what is on disk", listOf("mine" to "mine and more"), writes)
     }
 
     @Test

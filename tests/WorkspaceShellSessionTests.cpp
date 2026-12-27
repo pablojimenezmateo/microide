@@ -3290,7 +3290,7 @@ void TestWorkspaceShellRestoreSessionKeepsUnsavedEditsMadeOnlyInADiff() {
            "with the typed line and the file's own line ending, got " +
                compare.right_viewport.SerializeDocumentText());
     WorkspaceShellTestAccess::RefreshActiveCompareDerivedState(restored);
-    Expect(compare.model.right_source->find("// unsaved") != std::string::npos,
+    Expect(compare.model.right_source->view().find("// unsaved") != std::string::npos,
            "and the diff is of that text, not of the file on disk");
     const util::JsonValue held = WorkspaceShellTestAccess::ControlQuery(restored, "invariants");
     Expect(held["ok"].AsBool(), "the workspace's own rules hold: " + util::SerializeJson(held));

@@ -115,6 +115,20 @@ inline std::optional<MarkdownListContinuation> ContinueMarkdownList(std::string_
 }
 
 template <typename LineAt>
+bool AnEmptyItemInterruptsAParagraph(const LineAt& line_at, std::size_t line) {
+  for (std::size_t above = line; above-- > 0;) {
+    const std::string_view text = line_at(above);
+    if (markdown_list_detail::SkipBlanks(text, 0) == text.size()) {
+      return above + 1 != line;
+    }
+    if (ParseMarkdownListItem(text).has_value()) {
+      return false;
+    }
+  }
+  return line != 0;
+}
+
+template <typename LineAt>
 std::uint64_t OrdinalAfterPreviousSibling(const LineAt& line_at, std::size_t line, std::size_t indent) {
   for (std::size_t above = line; above-- > 0;) {
     const std::string_view text = line_at(above);

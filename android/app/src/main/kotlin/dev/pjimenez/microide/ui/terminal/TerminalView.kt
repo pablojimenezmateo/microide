@@ -23,6 +23,8 @@ import java.nio.ByteOrder
 import kotlin.math.floor
 import kotlin.math.max
 
+const val TERMINAL_DESCRIPTION = "Terminal"
+
 @SuppressLint("ViewConstructor")
 class TerminalView(
     context: Context,
@@ -31,7 +33,7 @@ class TerminalView(
     private val onLink: (String) -> Unit,
     private val onState: (TerminalKeyState) -> Unit,
     private val onBell: () -> Unit,
-) : View(context) {
+) : View(context), TerminalTyping {
     private val painter = TerminalPainter(typeface)
     private val hardwareKeys = HardwareKeys()
     private val minTextSize = sp(8f)
@@ -42,6 +44,7 @@ class TerminalView(
     private var keyState = TerminalKeyState()
     private var scrollRemainder = 0f
     private var tapped = false
+    private var composing = ""
     private var palette: IntArray? = null
     private val wake: ParcelFileDescriptor = ParcelFileDescriptor.fromFd(TerminalNative.wakeFd(handle))
     private val wakeListener = MessageQueue.OnFileDescriptorEventListener { _, _ ->
@@ -50,6 +53,8 @@ class TerminalView(
     }
 
     init {
+        terminal.hold()
+        contentDescription = TERMINAL_DESCRIPTION
         isFocusable = true
         isFocusableInTouchMode = true
         if (terminal.textSize == 0f) {
@@ -70,16 +75,28 @@ class TerminalView(
     fun release() {
         context.mainLooper.queue.removeOnFileDescriptorEventListener(wake.fileDescriptor)
         wake.close()
+        terminal.letGo()
     }
 
-    fun sendKey(keycode: Int) {
-        TerminalNative.key(handle, keycode, 0, 0, 0)
+    override fun sendKey(keycode: Int, times: Int) {
+        repeat(times) { TerminalNative.key(handle, keycode, 0, 0, 0) }
         pullFrame()
     }
 
-    fun sendText(value: String) {
+    override fun sendText(value: String) {
         TerminalNative.commitText(handle, value)
         pullFrame()
+    }
+
+    override fun showComposing(value: String) {
+        composing = value
+        showNotYetTyped()
+    }
+
+    private fun showNotYetTyped() {
+        if (painter.show(composing + hardwareKeys.heldAccent)) {
+            invalidate()
+        }
     }
 
     fun paste(value: String) {
@@ -115,12 +132,19 @@ class TerminalView(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        listenOnceThereAreRows()
+        pullFrame()
+    }
+
+    private fun listenOnceThereAreRows() {
+        if (rows == 0 || !isAttachedToWindow) {
+            return
+        }
         context.mainLooper.queue.addOnFileDescriptorEventListener(
             wake.fileDescriptor,
             MessageQueue.OnFileDescriptorEventListener.EVENT_INPUT,
             wakeListener,
         )
-        pullFrame()
     }
 
     override fun onDetachedFromWindow() {
@@ -144,8 +168,12 @@ class TerminalView(
         val newRows = max(1, floor(height / painter.lineHeight).toInt())
         val newColumns = max(1, floor(width / painter.cellWidth).toInt())
         if (newRows != rows || newColumns != columns) {
+            val hadNoRows = rows == 0
             rows = newRows
             columns = newColumns
+            if (hadNoRows) {
+                listenOnceThereAreRows()
+            }
             TerminalNative.resize(handle, rows, columns)
             painter.bind(
                 TerminalNative.ops(handle).order(ByteOrder.nativeOrder()).asIntBuffer(),
@@ -159,7 +187,7 @@ class TerminalView(
     }
 
     private fun pullFrame() {
-        if (!TerminalNative.frame(handle) || rows == 0) {
+        if (rows == 0 || !TerminalNative.frame(handle)) {
             return
         }
         applyFrame()
@@ -283,10 +311,15 @@ class TerminalView(
         if (KeyEvent.isModifierKey(keyCode)) {
             return super.onKeyDown(keyCode, event)
         }
-        when (val action = hardwareKeys.press(event.metaState, event::getUnicodeChar)) {
+        val action = hardwareKeys.press(withHeldShift(event.metaState, keyState), event::getUnicodeChar)
+        showNotYetTyped()
+        when (action) {
             KeyAction.AccentHeld -> Unit
             is KeyAction.Text -> sendText(action.text)
             is KeyAction.Press -> {
+                if (action.typedBefore.isNotEmpty()) {
+                    sendText(action.typedBefore)
+                }
                 if (!TerminalNative.key(handle, keyCode, action.metaState, action.character, action.base)) {
                     return super.onKeyDown(keyCode, event)
                 }

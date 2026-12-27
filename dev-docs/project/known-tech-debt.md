@@ -82,6 +82,21 @@ together with the budget and a socket registered with the cancel, and
 `android_res_cancel` drops the query. Its cost is a second, Android-only resolver
 path that the desktop tests cannot reach.
 
+Looked at again on 2026-12-27, and not fixed, because every cancellable lookup
+resolves fewer names than `getaddrinfo` does. `android_res_nquery` and the Java
+`DnsResolver.query` (API 29, with a `CancellationSignal`) are the same path in the
+platform: one raw query through `resolv_res_nsend`. In the DnsResolver module's
+sources that path sets no mDNS flag, walks no search domains and reads no hosts
+table; all three live in `getaddrinfo.cpp` only (`setMdnsFlag` and `res_searchN`
+in `dns_getaddrinfo`, `files_getaddrinfo`). So a host saved as `desk.local`, or by
+a short name that the network's search domain completes, would stop resolving.
+`android_getaddrinfofornetwork` keeps the semantics and blocks like `getaddrinfo`.
+What keeps every name is the blocking platform lookup on a thread that the attempt
+does not wait for (on the Kotlin side `InetAddress.getAllByName`, the addresses
+handed to the bridge), which is the parked thread that was rejected. The choice is
+the user's: fewer names with a real cancel, or every name with a pool thread held
+until the platform gives up (10 s measured).
+
 ### TD-2026-12-20-481 — `MirrorSyncEngine.cpp` is 1824 code lines and does three jobs.
 
 Notes sync grew the engine from 2131 to 2773 lines. It decides what to do with each
@@ -168,35 +183,6 @@ history of a host terminal and a pull cut inside a file are now faults of the `r
 - **Three failures no fault makes**: the control socket's path taken away under a running app
   (`ControlSocketServer.cpp`), a git commit that fails (`GitCommitExecutor.cpp`), and a tree
   operation rolled back half way (`LocalTreeOps.cpp`).
-
-### TD-2026-12-27-486 — the text of a big document stays in the main heap after its tab closes.
-
-A document's tables are `util::LargeVector`s and go back to the system when content
-closes (`guidelines/performance.md` § Memory The Allocator Keeps). Its text is not: a
-`std::string` of 2 to 32 MB is a chunk of the main arena once glibc's mmap threshold has
-risen, and a freed one below the top of the heap stays resident. A round of diffs of 50,
-16, 8, 4 and 2 MB files, closed, leaves 273 to 311 MB resident where the process started
-at 168 MB (704 to 723 MB before the pool; 176 to 203 MB with the `malloc_trim` the pool
-replaced, which could hold the shell thread past a frame). 350 MB of such strings are
-allocated per round, by site: `TextViewport::SerializeDocumentText` from
-`DiffTabCoordinator::StartCompareModelBuild` (220 MB: the whole right side again for
-every rebuild after an edit), `util::ReadClassified`, `ReadFileCompareInput`, and
-`CanonicalizeLineEndingsToLf` in `TextViewport::LoadContent`.
-
-To fix it, give content text one owning type whose buffer comes from
-`util::LargeBlockPool` (a `basic_string` with `LargeBlockAllocator`), from the file read
-through `compare::CompareTextBuffer` and the serialized document, with no copy at a
-boundary; a rebuild that serializes only what changed would remove most of the volume.
-
-### TD-2026-12-27-487 — closing a huge diff frees its buffers on the shell thread.
-
-The tab's content is destroyed inside the close: the buffers over 32 MB are unmapped by
-the `free` that the shell thread makes. On a 50 MB diff the longest such call is 7.4 ms
-(median of 20 closes, 10.7 ms worst, on a loaded machine) and the calls over 0.2 ms sum
-to 15 ms (26 ms worst); it was 46 ms before the tables moved to the pool.
-
-To fix it, move the closed tab's content out of the tab and destroy it on the media
-executor, before the pool's release that the close already posts there.
 
 ## Guardrails — rejected experiments, do not retry
 

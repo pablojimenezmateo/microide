@@ -241,12 +241,7 @@ void WorkspaceShell::RequestActiveHighlightPrefetch() {
   if (!viewport->HasHighlightPrefetchGap(top, count)) {
     return;
   }
-  if (!highlight_prefetch_service_.Admit(editor::HighlightPrefetchService::WindowKey{
-          .viewport = viewport,
-          .content_revision = viewport->content_revision(),
-          .syntax_revision = viewport->syntax_revision(),
-          .start_line = top,
-          .count = count})) {
+  if (!highlight_prefetch_service_.Admit(editor::HighlightPrefetchService::WindowOf(*viewport, top, count))) {
     return;
   }
   highlight_prefetch_service_.Request(viewport->BuildHighlightPrefetchRequest(top, count));

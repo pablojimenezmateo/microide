@@ -2,10 +2,12 @@
 
 #include <algorithm>
 #include <climits>
+#include <stop_token>
 #include <system_error>
 #include <utility>
 
 #include "mobile/NoteView.h"
+#include "mobile/ShownText.h"
 #include "platform/Trash.h"
 #include "project/NotesSyncPolicy.h"
 #include "util/StringUtil.h"
@@ -123,6 +125,15 @@ PhoneNotes::Problem PhoneNotes::Prepare() const {
   return error ? Problem("The notes folder could not be made: " + error.message()) : std::nullopt;
 }
 
+void PhoneNotes::SyncUnder(SyncConditions conditions) {
+  const bool waits = conditions.in_background && !conditions.on_wifi;
+  if (large_transfers_wait_.exchange(waits) && !waits) {
+    if (const std::shared_ptr<Link> link = this->link()) {
+      link->SyncNow();
+    }
+  }
+}
+
 void PhoneNotes::SyncWith(Hub hub) {
   StopSync();
   auto link = std::make_shared<Link>(
@@ -130,7 +141,12 @@ void PhoneNotes::SyncWith(Hub hub) {
                    .connect_hub = std::move(hub.connect),
                    .notes = root_,
                    .trash = trash_,
-                   .machine_name = machine_name_},
+                   .machine_name = machine_name_,
+                   .machine_id = {},
+                   .transfer_waits =
+                       [this](std::uint64_t bytes) {
+                         return large_transfers_wait_.load() && bytes > kBackgroundBytesOffWifi;
+                       }},
       Link::Callbacks{.changed = changed_,
                       .materialized =
                           [this](const std::vector<std::string>&) {
@@ -156,10 +172,18 @@ void PhoneNotes::SyncWith(Hub hub) {
 }
 
 void PhoneNotes::StopSync() {
-  std::shared_ptr<Link> ended;
+  std::shared_ptr<Link::Departure> gone;
   {
+    std::shared_ptr<Link> ended;
     std::lock_guard lock(mutex_);
-    ended = std::exchange(link_, nullptr);
+    if (link_ != nullptr) {
+      last_link_gone_ = link_->Gone();
+      ended = std::exchange(link_, nullptr);
+    }
+    gone = last_link_gone_;
+  }
+  if (gone != nullptr) {
+    (void)gone->AwaitUnless(std::stop_token());
   }
 }
 
@@ -461,6 +485,9 @@ PhoneNotes::Saved PhoneNotes::Save(std::string_view path, const std::string& bas
   NoteRewrite saved = Rewrite(note, [&](const std::optional<std::string>& current) -> std::optional<std::string> {
     if (!current.has_value() || *current == base || *current == text) {
       return text;
+    }
+    if (ShownText(*current) == base) {
+      return WithShownEdit(*current, base, text);
     }
     std::optional<std::string> merged = notes::MergeNoteTexts(base, text, *current);
     if (!merged.has_value()) {

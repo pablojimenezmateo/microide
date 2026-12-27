@@ -387,6 +387,7 @@ int RunTestSuite(int argc, char** argv, const TestSuiteConfig& config) {
   const auto shard_count = static_cast<std::size_t>(parsed.options.shard_count);
   std::size_t selected_ordinal = 0;
   std::size_t ran_count = 0;
+  std::size_t skipped_count = 0;
   std::vector<std::pair<std::int64_t, const std::string*>> timings;
   int exit_code = 0;
   for (const auto& test : tests) {
@@ -422,6 +423,10 @@ int RunTestSuite(int argc, char** argv, const TestSuiteConfig& config) {
       exit_code = 1;
       break;
     }
+    for (const std::string& reason : TakeSkips()) {
+      ++skipped_count;
+      std::cerr << name << ": SKIPPED " << test.name << ": " << reason << '\n';
+    }
     const std::int64_t elapsed_ms = to_ms(Clock::now() - start);
     current_test_started.store(0, std::memory_order_release);
     current_test_name.store(nullptr, std::memory_order_release);
@@ -451,13 +456,14 @@ int RunTestSuite(int argc, char** argv, const TestSuiteConfig& config) {
     return exit_code;
   }
 
+  const std::string skipped = skipped_count == 0 ? std::string() : ", " + std::to_string(skipped_count) + " skipped";
   if (shard_count > 1) {
     std::cerr << name << ": OK (shard " << shard_index << "/" << shard_count << ": "
-              << ran_count << " of " << selected_count
-              << (selected_count == 1 ? " test)\n" : " tests)\n");
+              << ran_count << " of " << selected_count << (selected_count == 1 ? " test" : " tests") << skipped
+              << ")\n";
   } else {
-    std::cerr << name << ": OK (" << selected_count
-              << (selected_count == 1 ? " test passed)\n" : " tests passed)\n");
+    std::cerr << name << ": OK (" << selected_count << (selected_count == 1 ? " test passed" : " tests passed")
+              << skipped << ")\n";
   }
   tear_down();
   return 0;

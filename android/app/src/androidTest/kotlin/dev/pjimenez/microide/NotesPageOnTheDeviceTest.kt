@@ -4,6 +4,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -13,6 +15,8 @@ import dev.pjimenez.microide.bridge.NotesState
 import dev.pjimenez.microide.bridge.NotesStatus
 import dev.pjimenez.microide.ui.NotesActions
 import dev.pjimenez.microide.ui.NotesSyncPage
+import dev.pjimenez.microide.ui.WHILE_CLOSED
+import dev.pjimenez.microide.ui.WhileClosed
 import dev.pjimenez.microide.ui.theme.MicroideTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -36,7 +40,11 @@ class NotesPageOnTheDeviceTest {
     private var problem by mutableStateOf<String?>(null)
     private var copies by mutableStateOf<List<KeptTwice>>(emptyList())
 
-    private fun show() = compose.setContent { MicroideTheme { NotesSyncPage(status, problem, copies, actions) } }
+    private var whileClosed by mutableStateOf(true)
+
+    private fun show() = compose.setContent {
+        MicroideTheme { NotesSyncPage(status, problem, copies, actions, WhileClosed(whileClosed) { whileClosed = it }) }
+    }
 
     private fun press(label: String) = compose.onNodeWithText(label).performClick()
 
@@ -52,6 +60,16 @@ class NotesPageOnTheDeviceTest {
         compose.onNodeWithText("Delete them").assertDoesNotExist()
         press("Sync now")
         assertEquals("sync", done.last())
+    }
+
+    @Test
+    fun syncWhileClosedIsASwitchOnThePage() {
+        status = NotesStatus(NotesState.Synced, "desk")
+        show()
+        compose.onNodeWithText(WHILE_CLOSED).assertIsOn()
+        press(WHILE_CLOSED)
+        compose.onNodeWithText(WHILE_CLOSED).assertIsOff()
+        assertEquals(false, whileClosed)
     }
 
     @Test

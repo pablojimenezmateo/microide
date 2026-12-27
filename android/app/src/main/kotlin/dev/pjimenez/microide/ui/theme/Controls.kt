@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -37,6 +38,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
@@ -77,7 +80,7 @@ fun Header(title: String, back: (() -> Unit)?, actions: @Composable RowScope.() 
             .fillMaxWidth()
             .background(palette.chromeBackground)
             .windowInsetsPadding(WindowInsets.statusBars)
-            .heightIn(min = TouchHeight)
+            .sizeIn(minWidth = TouchHeight, minHeight = TouchHeight)
             .padding(horizontal = GapS),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -108,7 +111,7 @@ fun PrimaryAction(label: String, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .heightIn(min = TouchHeight)
+            .sizeIn(minWidth = TouchHeight, minHeight = TouchHeight)
             .background(fill)
             .clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = GapL),
@@ -124,7 +127,7 @@ fun TextAction(label: String, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .heightIn(min = TouchHeight)
+            .sizeIn(minWidth = TouchHeight, minHeight = TouchHeight)
             .background(if (enabled && pressed(source)) palette.rowHighlight else Color.Transparent)
             .clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = GapM),
@@ -140,7 +143,7 @@ fun TextToggle(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
     Box(
         contentAlignment = Alignment.CenterStart,
         modifier = Modifier
-            .heightIn(min = TouchHeight)
+            .sizeIn(minWidth = TouchHeight, minHeight = TouchHeight)
             .background(if (on || pressed(source)) palette.rowHighlight else Color.Transparent)
             .toggleable(on, source, indication = null, role = Role.Switch, onValueChange = onChange)
             .padding(horizontal = GapM),
@@ -160,7 +163,7 @@ fun <T : Any> PickOne(options: List<Pair<T, String>>, chosen: T?, onPick: (T) ->
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .width(IntrinsicSize.Max)
-                    .heightIn(min = TouchHeight)
+                    .sizeIn(minWidth = TouchHeight, minHeight = TouchHeight)
                     .background(if (pressed(source)) palette.rowHighlight else Color.Transparent)
                     .selectable(isChosen, source, indication = null, role = Role.RadioButton, onClick = { onPick(value) }),
             ) {
@@ -179,7 +182,7 @@ fun Field(label: String, state: TextFieldState, keyboard: KeyboardType = Keyboar
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     Column(verticalArrangement = Arrangement.spacedBy(GapS)) {
-        Text(label, color = palette.textSecondary, style = Type.Caption)
+        Text(label, color = palette.textSecondary, style = Type.Caption, modifier = Modifier.clearAndSetSemantics {})
         BasicTextField(
             state = state,
             lineLimits = if (multiline) TextFieldLineLimits.MultiLine(maxHeightInLines = 8) else TextFieldLineLimits.SingleLine,
@@ -189,7 +192,8 @@ fun Field(label: String, state: TextFieldState, keyboard: KeyboardType = Keyboar
             cursorBrush = SolidColor(palette.accent),
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = TouchHeight)
+                .sizeIn(minWidth = TouchHeight, minHeight = TouchHeight)
+                .semantics { contentDescription = label }
                 .background(palette.surfaceBackground)
                 .border(Hairline, if (focused) palette.accent else palette.border)
                 .padding(horizontal = GapM, vertical = GapL - GapS),
@@ -239,7 +243,7 @@ fun ListRow(onClick: () -> Unit, content: @Composable () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(GapS, Alignment.CenterVertically),
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = TouchHeight)
+            .sizeIn(minWidth = TouchHeight, minHeight = TouchHeight)
             .background(if (pressed(source)) palette.rowHighlight else Color.Transparent)
             .clickable(source, indication = null, role = Role.Button, onClick = onClick)
             .padding(horizontal = GapL, vertical = GapM + GapS),

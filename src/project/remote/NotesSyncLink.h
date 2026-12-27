@@ -99,6 +99,7 @@ class NotesSyncLink {
     std::filesystem::path trash;
     std::string machine_name;
     std::function<std::string()> machine_id;
+    std::function<bool(std::uint64_t bytes)> transfer_waits;
     std::chrono::milliseconds push_delay{5000};
     std::chrono::milliseconds quit_budget{2000};
     std::shared_ptr<Departure> after_previous;

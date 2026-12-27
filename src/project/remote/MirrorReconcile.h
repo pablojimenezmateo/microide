@@ -32,6 +32,7 @@ struct ReconcileInputs {
   bool synced_once = false;
   std::function<bool(const std::string&)> change_underway;
   std::function<bool(const std::string&)> save_waits;
+  std::function<bool(std::uint64_t bytes)> pull_waits;
 };
 
 struct Reconciled {

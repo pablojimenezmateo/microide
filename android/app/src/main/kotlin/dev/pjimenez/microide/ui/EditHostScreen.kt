@@ -8,7 +8,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.KeyboardType
@@ -24,6 +24,7 @@ import dev.pjimenez.microide.ui.theme.PrimaryAction
 import dev.pjimenez.microide.ui.theme.SectionTitle
 import dev.pjimenez.microide.ui.theme.TextToggle
 import dev.pjimenez.microide.ui.theme.Tone
+import kotlinx.coroutines.launch
 
 private class EndpointFields(val address: TextFieldState, val port: TextFieldState, val user: TextFieldState) {
     fun endpoint(): Endpoint =
@@ -66,20 +67,17 @@ sealed interface EditTarget {
     data class Failed(val message: String) : EditTarget
 }
 
-fun editTarget(id: String?, hosts: () -> List<Host>): EditTarget {
-    if (id == null) {
-        return EditTarget.New
+fun editTarget(id: String, hosts: Loaded<List<Host>>): EditTarget =
+    when (hosts) {
+        is Loaded.Failed -> EditTarget.Failed(hosts.message)
+        is Loaded.Ready -> hosts.value.firstOrNull { it.id == id }?.let { EditTarget.Existing(it) } ?: EditTarget.Gone
     }
-    return when (val loaded = load { hosts().firstOrNull { it.id == id } }) {
-        is Loaded.Failed -> EditTarget.Failed(loaded.message)
-        is Loaded.Ready -> loaded.value?.let { EditTarget.Existing(it) } ?: EditTarget.Gone
-    }
-}
 
 @Composable
 fun EditHostScreen(bridge: Bridge, id: String?, onDone: (moved: Boolean) -> Unit, onRemoved: () -> Unit) {
     var generation by rememberSaveable { mutableIntStateOf(0) }
-    when (val target = remember(generation) { editTarget(id) { bridge.hosts() } }) {
+    val target = if (id == null) EditTarget.New else editTarget(id, loadedOffScreen(id, generation) { bridge.hosts() } ?: return)
+    when (target) {
         is EditTarget.Failed -> Page { Line(target.message, Tone.Error) }
         EditTarget.Gone -> Page { Line("This host is gone.", Tone.Muted) }
         EditTarget.New -> HostEditor(bridge, null, onChanged = { generation++ }, onDone, onRemoved)
@@ -157,16 +155,19 @@ private fun HostEditor(bridge: Bridge, host: Host?, onChanged: () -> Unit, onDon
     val fields = rememberHostFields(host)
     var problem by rememberSaveable { mutableStateOf("") }
     var notice by rememberSaveable { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
 
     Page {
         HostFieldsEditor(fields)
         if (host != null) {
             PinnedKeys(host) { hop, done ->
-                attempt({ problem = it }) {
-                    bridge.forgetKey(host.id, hop)
-                    notice = done
-                    problem = ""
-                    onChanged()
+                scope.launch {
+                    attempt({ problem = it }) {
+                        offScreen { bridge.forgetKey(host.id, hop) }
+                        notice = done
+                        problem = ""
+                        onChanged()
+                    }
                 }
             }
         }
@@ -177,17 +178,21 @@ private fun HostEditor(bridge: Bridge, host: Host?, onChanged: () -> Unit, onDon
             Line(problem, Tone.Error)
         }
         PrimaryAction("Save") {
-            attempt({ problem = it }) {
-                val edited = fields.host(host?.id.orEmpty())
-                bridge.putHost(edited)
-                onDone(host != null && !host.isReachedLike(edited))
+            val edited = fields.host(host?.id.orEmpty())
+            scope.launch {
+                attempt({ problem = it }) {
+                    offScreen { bridge.putHost(edited) }
+                    onDone(host != null && !host.isReachedLike(edited))
+                }
             }
         }
         if (host != null) {
             AskFirst("Remove", "Remove ${host.title()} and the keys trusted for it?", "Remove") {
-                attempt({ problem = it }) {
-                    bridge.removeHost(host.id)
-                    onRemoved()
+                scope.launch {
+                    attempt({ problem = it }) {
+                        offScreen { bridge.removeHost(host.id) }
+                        onRemoved()
+                    }
                 }
             }
         }

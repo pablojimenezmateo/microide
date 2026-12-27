@@ -289,8 +289,8 @@ void WorkspaceShell::RevealActiveMergeSelection() {
       ComputeMergeSurfaceLayout(ActiveTabSurface(layout), *merge_tab);
   ClampMergeScrollRow(*merge_tab, surface_layout.visible_rows);
   ClampMergeHorizontalScroll(*merge_tab, surface_layout.visible_columns);
-  const auto& selected_conflict =
-      merge_tab->conflicts[std::min(merge_tab->selected_hunk, merge_tab->conflicts.size() - 1)];
+  const std::span<const MergeTrackedConflict> conflicts = MergeVisualConflicts(*merge_tab);
+  const auto& selected_conflict = conflicts[std::min(merge_tab->selected_hunk, conflicts.size() - 1)];
   const int start_row = static_cast<int>(std::min(
       {selected_conflict.incoming_start_line, selected_conflict.start_line,
        selected_conflict.current_start_line}));

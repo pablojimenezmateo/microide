@@ -8,6 +8,8 @@
 #include <system_error>
 #include <vector>
 
+#include "util/LargeBlockPool.h"
+
 namespace microide::util {
 
 inline constexpr std::uintmax_t kMaxTextFileBytes = 512ull * 1024 * 1024;
@@ -41,9 +43,10 @@ enum class TextFileReadStatus {
   TooLarge,
 };
 
-struct TextFileReadResult {
+template <typename Content>
+struct TextFileRead {
   TextFileReadStatus status = TextFileReadStatus::Missing;
-  std::string content;
+  Content content;
 
   bool ok() const { return status == TextFileReadStatus::Ok; }
   bool missing() const { return status == TextFileReadStatus::Missing; }
@@ -53,7 +56,11 @@ struct TextFileReadResult {
   }
 };
 
+using TextFileReadResult = TextFileRead<std::string>;
+using PooledTextFileRead = TextFileRead<LargeVector<char>>;
+
 TextFileReadResult ReadTextFileClassified(const std::filesystem::path& path);
+PooledTextFileRead ReadTextFilePooled(const std::filesystem::path& path);
 TextFileReadStatus SniffTextFile(const std::filesystem::path& path, std::size_t head_bytes);
 
 struct FileSignature {

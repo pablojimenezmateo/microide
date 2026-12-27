@@ -26,7 +26,7 @@ void ForEachLineCodeLens(const render::TextRenderer& text_renderer,
                          Emit&& emit) {
   const auto line = static_cast<std::uint32_t>(row.line);
   const std::span<const editor::CodeLensDecoration> code_lenses = decorations.CodeLensesForLine(line);
-  if (code_lenses.empty() || (viewport.soft_wrap() && row.first_column != 0)) {
+  if (code_lenses.empty() || !viewport.RowShowsTheEndOfItsLine(row.line, row.first_column + row.visible_columns)) {
     return;
   }
   const std::span<const editor::InlineTextDecoration> inline_texts = decorations.InlineTextsForLine(line);

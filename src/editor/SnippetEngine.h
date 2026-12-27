@@ -25,8 +25,12 @@ struct SnippetNestedLink {
   std::size_t parent_index = 0;
 };
 
-struct SnippetStopRange : SelectionRange {
+struct SnippetStopRange {
+  TextPosition start;
+  TextPosition end;
   std::size_t body_order = 0;
+
+  SelectionRange Range() const { return SelectionRange{start, end}; }
 };
 
 struct SnippetSessionState {

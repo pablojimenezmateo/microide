@@ -12,6 +12,8 @@
 #include "project/remote/NotesHubRecord.h"
 #include "project/remote/RemoteManifest.h"
 #include "project/remote/RemoteProtocol.h"
+#include "util/CrashPoint.h"
+#include "util/InvokeIfSet.h"
 #include "util/PerformanceCounters.h"
 
 namespace microide::project::remote {
@@ -176,6 +178,7 @@ void NotesSyncLink::Quit() {
     closing_ = true;
   }
   worker_.request_stop();
+  util::CrashPoint("notes-link.quitting");
   if (worker_.joinable()) {
     worker_.join();
   }
@@ -225,8 +228,10 @@ std::shared_ptr<NotesSyncLink::Engine> NotesSyncLink::OpenEngine(std::string* er
   if (!engine->store.EnsureDirectories(error)) {
     return nullptr;
   }
+  MirrorSyncEngine::Options options = notes::NotesSyncOptions(config_.machine_name, config_.notes, config_.trash);
+  options.transfer_waits = config_.transfer_waits;
   engine->engine = std::make_unique<MirrorSyncEngine>(
-      *workspace_, engine->store, notes::NotesSyncOptions(config_.machine_name, config_.notes, config_.trash),
+      *workspace_, engine->store, std::move(options),
       MirrorSyncEngine::Callbacks{
           .changed = [this]() { OnEngineChanged(); },
           .materialized =
@@ -237,9 +242,7 @@ std::shared_ptr<NotesSyncLink::Engine> NotesSyncLink::OpenEngine(std::string* er
               },
           .kept_twice =
               [this](const std::string& path, const std::string& copy) {
-                if (!Closing() && callbacks_.kept_twice) {
-                  callbacks_.kept_twice(path, copy);
-                }
+                util::InvokeIfSet(callbacks_.kept_twice, path, copy);
               },
           .save_waits =
               [this](const std::string& path) {
@@ -531,7 +534,11 @@ bool NotesSyncLink::HoldSyncLock() {
 }
 
 void NotesSyncLink::WatchSyncLock() {
+  if (Closing()) {
+    return;
+  }
   if (sync_lock_watch_ == nullptr) {
+    util::CrashPoint("notes-link.sync-lock-watched");
     sync_lock_watch_ = std::make_unique<platform::OpenFileWatcher>(
         [this](const std::vector<std::filesystem::path>&) { Post([this]() { RetrySyncLock(); }); });
     sync_lock_watch_->SetFiles(1, {sync_lock_->path()});
@@ -691,7 +698,7 @@ NotesSyncLink::Status NotesSyncLink::status() const {
       out.state = State::Stopped;
       out.reason = synced.error;
     } else {
-      out.state = out.waiting == 0 ? State::Synced : State::Syncing;
+      out.state = out.waiting <= synced.pushes_held ? State::Synced : State::Syncing;
     }
   } else if (hub == NotesHubConnection::State::Connecting) {
     out.state = State::Syncing;

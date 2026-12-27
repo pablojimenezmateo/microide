@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -35,6 +36,6 @@ struct KeyCheckResult {
 std::string_view KeyCheckOutcomeName(KeyCheckOutcome outcome);
 
 KeyCheckResult CheckKey(const Host& host, const SecretBytes& private_key, project::remote::LinkScope expected,
-                        std::string_view release);
+                        std::string_view release, const std::shared_ptr<project::remote::StreamCancel>& cancel);
 
 }
