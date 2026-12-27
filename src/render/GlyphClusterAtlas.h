@@ -15,6 +15,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <vector>
 
 namespace microide::render {
 
@@ -32,6 +33,7 @@ class GlyphClusterAtlas {
 
   std::size_t ResidentClusters() const { return slots_.size(); }
   std::size_t SlotCapacity() const { return kMaxSlots; }
+  std::uint64_t Rasterizations() const { return rasterizations_; }
 
  private:
   static constexpr std::size_t kMaxSlots = 4096;
@@ -42,12 +44,17 @@ class GlyphClusterAtlas {
     int w = 0;
     int h = 0;
     bool cacheable = false;
+    bool used_since_the_hand_passed = false;
   };
+  using SlotMap = std::unordered_map<std::string, Slot, util::TransparentStringHash, std::equal_to<>>;
 
   GlyphClusterAtlas() = default;
 
   bool EnsureCapacityFor(std::size_t slot_index);
-  const Slot* EnsureFilled(std::string_view cluster);
+  Slot* EnsureFilled(std::string_view cluster);
+  SlotMap::value_type* ClaimSlotFor(std::string_view cluster);
+  SlotMap::value_type* ReassignLeastRecentlyUsedSlot(std::string_view cluster);
+  void Rasterize(std::string_view cluster, Slot& slot);
   static bool IsPureCoverage(const SDL_Surface* glyph);
 
   TTF_Font* font_ = nullptr;
@@ -56,8 +63,10 @@ class GlyphClusterAtlas {
   int font_height_px_ = 0;
   int slot_width_px_ = 0;
   std::size_t allocated_slots_ = 0;
-  std::unordered_map<std::string, Slot, util::TransparentStringHash, std::equal_to<>>
-      slots_;
+  SlotMap slots_;
+  std::vector<SlotMap::value_type*> slots_in_atlas_order_;
+  std::size_t eviction_hand_ = 0;
+  std::uint64_t rasterizations_ = 0;
 };
 
 }
