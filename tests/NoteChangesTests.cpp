@@ -71,6 +71,22 @@ void TestATrashedNoteEmptiedFromTheTrashIsRefused() {
   Expect(notes::RestoreTrashed({}).refusal == "it is no longer in the trash", "as is nothing at all");
 }
 
+void TestARestoreTheTrashCannotMakeIsRefusedWithItsReason() {
+  TrashedPlan deleted;
+  const std::filesystem::path work = deleted.plan.parent_path();
+  std::filesystem::remove_all(work);
+  WriteFile(work, "a file where the folder was");
+  const notes::RestoredFromTrash restored = notes::RestoreTrashed(deleted.trashed.moved);
+  Expect(!restored.ok() && restored.refusal != "that name is taken again" &&
+             restored.refusal != "it is no longer in the trash" && restored.changes.written.empty() &&
+             restored.changes.ops.empty(),
+         "a restore the trash cannot make is refused with the trash's reason, and sync is told of nothing: " +
+             restored.refusal);
+  Expect(std::filesystem::exists(deleted.trashed.moved.front().trashed) &&
+             std::filesystem::exists(deleted.trashed.moved.back().trashed) && ReadFile(work) == "a file where the folder was",
+         "the note and its attachment stay in the trash");
+}
+
 void TestATrashedFolderComesBackWithEverythingInIt() {
   DesktopTrash trash;
   TemporaryDirectory root;
@@ -104,6 +120,8 @@ void RegisterNoteChangesTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NoteChanges/ATrashedNoteComesBackWithItsAttachments", TestATrashedNoteComesBackWithItsAttachments);
   AddTest(tests, "NoteChanges/ATrashedNoteIsNotPutBackOverANewOne", TestATrashedNoteIsNotPutBackOverANewOne);
   AddTest(tests, "NoteChanges/ATrashedNoteEmptiedFromTheTrashIsRefused", TestATrashedNoteEmptiedFromTheTrashIsRefused);
+  AddTest(tests, "NoteChanges/ARestoreTheTrashCannotMakeIsRefusedWithItsReason",
+          TestARestoreTheTrashCannotMakeIsRefusedWithItsReason);
   AddTest(tests, "NoteChanges/ATrashedFolderComesBackWithEverythingInIt", TestATrashedFolderComesBackWithEverythingInIt);
 }
 
