@@ -1576,6 +1576,7 @@ class Liveness:
     /proc's schedstat around the request). A thread that was runnable and not
     run was starved by the machine -- the soak fills every core on purpose --
     and that is not the app's latency: it is counted (`starved`) and not filed.
+    So is an answer whose main thread slept in page faults (q.waited_for_pages).
     The 764 sightings of "query took Ns to answer" could not be told from that.
     What is filed says where the time went and carries the stack the app's
     stall watchdog printed (`evidence`)."""
@@ -1618,6 +1619,9 @@ class Liveness:
                 self.starved += 1
                 return []
             if blocked > ran and waited_for_the_channels_own_flush(stall):
+                self.starved += 1
+                return []
+            if blocked > ran and q.waited_for_pages(waits):
                 self.starved += 1
                 return []
             judged = q.at_release_speed(seconds, ran)

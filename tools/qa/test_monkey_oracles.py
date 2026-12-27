@@ -1324,6 +1324,22 @@ class LivenessTests(unittest.TestCase):
         self.assertEqual(oracle.starved, 1)
         self.assertEqual(oracle.reported, set(), "a starved answer leaves its subject open")
 
+    def test_a_wait_for_the_binarys_own_pages_is_counted_not_filed(self):
+        faults = ("   8 x wchan=folio_wait_bit_common syscall=-1 0x7fff4364a298\n"
+                  "   1 x wchan=0 syscall=running")
+        oracle = self.oracle(self.app(seconds=8.26, sched=(0.15, 0.01), waits=faults))
+        self.assertEqual(oracle.check(), [])
+        self.assertEqual(oracle.starved, 1)
+        self.assertEqual(oracle.reported, set(), "an answer the disk held back leaves its subject open")
+        computing = self.oracle(self.app(seconds=8.26, sched=(6.0, 0.01), waits=faults))
+        self.assertEqual(len(computing.check()), 1, "a main thread that computed is the app's own time")
+        for held in ("   7 x wchan=futex_do_wait syscall=202 0x7ffe71d93dc8\n   2 x wchan=hrtimer_nanosleep syscall=230 0x0",
+                     "   5 x wchan=folio_wait_bit_common syscall=0 0x11\n   1 x wchan=folio_wait_bit_common syscall=-1 0x7",
+                     "   3 x wchan=0 syscall=-1 0x7ffc", ""):
+            blocked = self.oracle(self.app(seconds=8.26, sched=(0.15, 0.01), waits=held))
+            self.assertEqual(len(blocked.check()), 1, f"a wait inside a system call is filed: {held!r}")
+            self.assertEqual(blocked.starved, 0)
+
     def test_a_wait_on_starved_helper_threads_is_counted_not_filed(self):
         oracle = self.oracle(self.app(seconds=4.0, sched=(0.5, 0.5), helpers=(2.5, 4.0)))
         self.assertEqual(oracle.check(), [])

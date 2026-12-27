@@ -1052,7 +1052,6 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/debug/DebugPaneMouseCoordinator.cpp
   # Provider registries (completion/code-action/formatter/annotation/tool/scm/
   # save-participant) are header-only ProviderRegistry<Spec> aliases; no .cpp.
-  src/workspace/WorkspaceToolDownloader.cpp
   src/workspace/WorkspaceTestController.cpp
   src/workspace/WorkspaceVirtualDocument.cpp
   src/workspace/WorkspaceTerminalSelection.cpp
@@ -1555,7 +1554,6 @@ add_executable(microide_tests
   tests/FileWriteGateTests.cpp
   tests/SaveFormatterPipelineTests.cpp
   tests/ProcessLauncherTests.cpp
-  tests/WorkspaceToolDownloaderTests.cpp
   tests/PersistedRecordDumpTests.cpp
   tests/PersistedStateRecordTests.cpp
   tests/UnreadRecordTests.cpp

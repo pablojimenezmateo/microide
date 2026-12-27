@@ -3946,6 +3946,31 @@ def is_starved(seconds: float, queued: float) -> bool:
     return seconds > 0 and queued >= 0.5 * seconds
 
 
+_WAIT_SAMPLE = re.compile(r"^\s*(\d+) x wchan=(\S+) syscall=(\S+)", re.MULTILINE)
+
+
+def waited_for_pages(waits: str) -> bool:
+    """The main thread's wait was for its own pages: at least half of the samples
+    taken while the answer was late (App.slowest_waits) found it asleep in the
+    kernel with no system call (`syscall=-1`) -- a page fault. The app maps no
+    file of its own (no mmap in src/), so the page is the binary's code or
+    swapped memory, and the wait is the machine's disk: 8.26 s at the first
+    line of a constructor, every sample in folio_wait_bit_common, under 56 %
+    full I/O pressure (soak 049ca74b0cee, the sanitizer binary). A wait inside a
+    system call -- a read, a lock, a child -- is the app's and is not this.
+
+    >>> waited_for_pages("   8 x wchan=folio_wait_bit_common syscall=-1 0x7ffc\\n   1 x wchan=0 syscall=running")
+    True
+    >>> waited_for_pages("   7 x wchan=futex_do_wait syscall=202 0x7ffe\\n   2 x wchan=folio_wait_bit_common syscall=-1 0x7")
+    False
+    >>> waited_for_pages("   3 x wchan=0 syscall=-1 0x7ffc"), waited_for_pages("")
+    (False, False)
+    """
+    samples = [(int(count), wchan, call) for count, wchan, call in _WAIT_SAMPLE.findall(waits)]
+    faults = sum(count for count, wchan, call in samples if call == "-1" and wchan not in ("0", "-"))
+    return faults > 0 and 2 * faults >= sum(count for count, _, _ in samples)
+
+
 def make_fixture(dest: Path) -> Path:
     """The deterministic C++ demo repo the media pipeline uses."""
     subprocess.run(["bash", str(CAPTURE / "make-fixture.sh"), str(dest)], check=True,

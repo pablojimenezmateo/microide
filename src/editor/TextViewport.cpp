@@ -1193,6 +1193,11 @@ void TextViewport::InvalidateDerivedCaches(InvalidationReason reason, std::size_
   if (reason == InvalidationReason::ContentEdit) {
     const bool carets_followed_the_document = !CaretsLagDocument();
     ++document_->content_revision;
+    document_->splice_log.Note(
+        document_->content_revision,
+        splice.has_value() ? std::optional<DocumentLineSplice>(DocumentLineSplice{
+                                 .start_line = start_line, .removed_count = splice->removed, .inserted_count = splice->inserted})
+                           : std::nullopt);
     if (carets_followed_the_document) {
       carets_synced_content_revision_ = document_->content_revision;
     }
@@ -1448,7 +1453,40 @@ void TextViewport::ApplyWrapSplice(const WrapSplice& splice) {
                                            document_->content_revision, splice.edit_column);
 }
 
+bool TextViewport::OwesItsOwnLayoutSplices() const {
+  return multi_site_edit_ || !pending_wrap_splices_.empty() || deferred_line_width_.has_value();
+}
+
+void TextViewport::FollowSharedDocumentLineWidths() const {
+  const std::uint64_t held = layout_cache_.line_widths_content_revision();
+  if (OwesItsOwnLayoutSplices() || held == 0 || held == document_->content_revision) {
+    return;
+  }
+  if (const std::optional<DocumentLineSplice> splice =
+          document_->splice_log.Covering(held, document_->content_revision)) {
+    layout_cache_.UpdateVisualColumnCacheAfterEdit(splice->start_line, splice->removed_count,
+                                                   splice->inserted_count, document_->lines, tab_size_, held,
+                                                   document_->content_revision, InlineLineSplice{});
+  }
+}
+
+void TextViewport::FollowSharedDocumentWrappedRows() const {
+  const std::uint64_t held = layout_cache_.wrapped_rows_content_revision();
+  if (OwesItsOwnLayoutSplices() || !soft_wrap_ || held == 0 || held == document_->content_revision) {
+    return;
+  }
+  if (const std::optional<DocumentLineSplice> splice =
+          document_->splice_log.Covering(held, document_->content_revision)) {
+    (void)layout_cache_.UpdateWrappedRowsAfterEdit(splice->start_line, splice->removed_count,
+                                                   splice->inserted_count, document_->lines, tab_size_,
+                                                   wrap_columns(), soft_wrap_, folding_model_,
+                                                   document_->layout_shape_revision, held,
+                                                   document_->content_revision, TextLayoutCache::kNoEditColumn);
+  }
+}
+
 std::size_t TextViewport::MaxVisualColumns() const {
+  FollowSharedDocumentLineWidths();
   return layout_cache_.MaxVisualColumns(document_->lines, tab_size_, document_->content_revision);
 }
 
@@ -1465,6 +1503,7 @@ void TextViewport::EnsureWrappedRowLayouts() const {
   if (!document_) {
     return;
   }
+  FollowSharedDocumentWrappedRows();
   layout_cache_.EnsureWrappedRowLayouts(document_->lines, tab_size_, wrap_columns(), soft_wrap_,
                                         folding_model_, document_->layout_shape_revision,
                                         document_->content_revision);

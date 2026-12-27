@@ -24,6 +24,7 @@
 #include "editor/SyntaxHighlighter.h"
 #include "editor/TextBuffer.h"
 #include "editor/TextLayout.h"
+#include "editor/DocumentSpliceLog.h"
 #include "editor/TextLayoutCache.h"
 #include "editor/TextViewportMemberPolicies.h"
 #include "editor/TextViewportUndoHistory.h"
@@ -586,6 +587,7 @@ class TextViewport {
     bool placeholder = true;
     bool dirty = false;
     std::uint64_t content_revision = NextDocumentRevisionBase();
+    DocumentSpliceLog splice_log;
     std::uint64_t load_generation = 0;
     std::uint32_t saves_in_flight = 0;
     std::shared_ptr<LastOwnWrite> own_write = std::make_shared<LastOwnWrite>();
@@ -802,6 +804,9 @@ class TextViewport {
     }
   }
   void EnsureWrappedRowLayouts() const;
+  bool OwesItsOwnLayoutSplices() const;
+  void FollowSharedDocumentWrappedRows() const;
+  void FollowSharedDocumentLineWidths() const;
   WrappedRowLayout WrappedRowAt(std::size_t visual_row_index) const;
   std::size_t WrappedRowCount() const;
   std::size_t LineVisualWidthFromWrappedRows(std::size_t line_index) const;
