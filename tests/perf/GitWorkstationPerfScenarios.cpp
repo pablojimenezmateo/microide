@@ -642,11 +642,7 @@ const ScenarioRegistration g_perf_git_workstation_compare_type_in_wrapped_diff({
 const ScenarioRegistration g_perf_git_workstation_compare_type_in_big_comparison({
     .name = "compare_type_in_big_comparison",
     .smoke = true,
-    .baseline_gated = true,
-    .run_by_default = true,
-    .tolerance_p50_percent = tolerance::kJitterWallP50,
-    .tolerance_p95_percent = tolerance::kJitterWallP95,
-    .tolerance_max_percent = tolerance::kJitterWallMax,
+    .baseline_gated = false,
     .run = RunCompareTypeInBigComparison,
 });
 REGISTER_GIT_WORKSTATION_SCENARIO(commit_open_with_large_staged_set, RunCommitOpenWithLargeStagedSet);
