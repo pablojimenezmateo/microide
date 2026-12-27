@@ -476,6 +476,32 @@ void TestMirrorAHostFileUnreadableFromTheStartIsListedButNotPulled() {
          "a later listing without the row forgets it");
 }
 
+void TestMirrorAFileTheHostCanReadAgainIsNoLongerCountedUnreadable() {
+  MirrorSession session;
+  WriteFile(session.host / "locked.txt", "locked\n");
+  WriteFile(session.host / "removed.txt", "removed\n");
+  WriteFile(session.host / "secret.txt", "secret\n");
+  if (!MadeUnreadable(session.host / "locked.txt") || !MadeUnreadable(session.host / "removed.txt") ||
+      !MadeUnreadable(session.host / "secret.txt")) {
+    return;
+  }
+  session.Connect();
+  bool native = false;
+  std::string error;
+  Expect(session.workspace->SubscribeWatch(session.engine->WatchSink(), &native, &error), "the watch starts: " + error);
+  session.Sync();
+  Expect(session.engine->status().unreadable == 3, "three files cannot be read");
+  std::filesystem::permissions(session.host / "secret.txt", std::filesystem::perms::owner_all);
+  std::filesystem::remove(session.host / "removed.txt");
+  Await([&] { return std::filesystem::exists(session.Tree("secret.txt")); }, "the file made readable arrives");
+  Await([&] { return session.engine->StateOf("removed.txt") == ContentState::Unknown; }, "the removed one is forgotten");
+  session.Settle();
+  const auto status = session.engine->status();
+  Expect(status.unreadable == 1 && status.first_unreadable.starts_with("locked.txt"),
+         "with no new listing, only the file still locked is reported: " + std::to_string(status.unreadable) + ", " +
+             status.first_unreadable);
+}
+
 void TestMirrorAnEditToAFileTheHostCannotReadWaitsUntilItCan() {
   MirrorSession session;
   WriteFile(session.host / "secret.txt", "first\n");
@@ -3646,6 +3672,8 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
           TestMirrorAHostFileTurningUnreadableKeepsItsMirrorCopy);
   AddTest(tests, "MirrorSyncEngine/AHostFileUnreadableFromTheStartIsListedButNotPulled",
           TestMirrorAHostFileUnreadableFromTheStartIsListedButNotPulled);
+  AddTest(tests, "MirrorSyncEngine/AFileTheHostCanReadAgainIsNoLongerCountedUnreadable",
+          TestMirrorAFileTheHostCanReadAgainIsNoLongerCountedUnreadable);
   AddTest(tests, "MirrorSyncEngine/AnEditToAFileTheHostCannotReadWaitsUntilItCan",
           TestMirrorAnEditToAFileTheHostCannotReadWaitsUntilItCan);
   AddTest(tests, "MirrorSyncEngine/CountsAnEditHeldUntilTheHostReadsApartFromASaveItCanSend",

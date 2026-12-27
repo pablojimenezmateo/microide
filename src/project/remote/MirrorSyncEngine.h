@@ -199,6 +199,7 @@ class MirrorSyncEngine {
   void PostHostChange(std::function<void()> apply);
   void NoteUnreadable(const std::string& path, std::string_view reason);
   void NoteHostUnreadable(const std::string& path);
+  void ForgetFailedPull(std::string_view path);
   bool ForgetHostUnreadable(std::string_view path);
   void SaveIfUnsaved();
   void ReconcileRow(ManifestRow row, Plan& plan, std::uint64_t manifest_id);
@@ -261,6 +262,7 @@ class MirrorSyncEngine {
   MirrorDeleter deleter_;
   MirrorTreeOps tree_ops_;
   PathFailures unkept_versions_{"", ": "};
+  PathFailures unreadable_{"", ": "};
   bool rescan_owed_ = false;
   std::atomic<std::size_t> host_changes_queued_{0};
   std::atomic<bool> sync_requested_{false};
