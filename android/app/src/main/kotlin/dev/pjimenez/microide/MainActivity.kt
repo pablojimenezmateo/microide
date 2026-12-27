@@ -1,8 +1,7 @@
 package dev.pjimenez.microide
 
-import android.os.Build
+import android.net.ConnectivityManager
 import android.os.Bundle
-import android.provider.Settings
 import androidx.activity.compose.setContent
 import androidx.biometric.BiometricManager.Authenticators
 import androidx.biometric.BiometricPrompt
@@ -15,6 +14,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModelProvider
 import dev.pjimenez.microide.bridge.Bridge
 import dev.pjimenez.microide.bridge.KeyRing
+import dev.pjimenez.microide.sync.PeriodicSync
 import dev.pjimenez.microide.ui.App
 import dev.pjimenez.microide.ui.AppState
 import dev.pjimenez.microide.ui.sharedFrom
@@ -23,15 +23,30 @@ import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 
 class MainActivity : FragmentActivity() {
+    private val bridge by lazy { Bridge(filesDir, noBackupFilesDir) }
+    private val state by lazy { ViewModelProvider(this)[AppState::class.java] }
+
+    override fun onStart() {
+        super.onStart()
+        state.notes.show()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (isChangingConfigurations) {
+            return
+        }
+        state.notes.hide(PeriodicSync.onWifi(this, getSystemService(ConnectivityManager::class.java).activeNetwork))
+        PeriodicSync.reconcile(this, bridge)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT))
         window.isNavigationBarContrastEnforced = false
         super.onCreate(savedInstanceState)
-        val bridge = Bridge(filesDir, noBackupFilesDir)
         val keys = KeyRing(bridge)
-        val device = Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME) ?: Build.MODEL
-        val state = ViewModelProvider(this)[AppState::class.java]
-        if (savedInstanceState == null) {
+        val device = deviceName(this)
+        if (savedInstanceState == null || state.awaitsShared) {
             takeShared(intent, state)
         }
         setContent {
@@ -43,7 +58,8 @@ class MainActivity : FragmentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        takeShared(intent, ViewModelProvider(this)[AppState::class.java])
+        setIntent(intent)
+        takeShared(intent, state)
     }
 
     private fun takeShared(intent: Intent, state: AppState) {

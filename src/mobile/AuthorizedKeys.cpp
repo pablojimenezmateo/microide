@@ -30,18 +30,6 @@ std::string KeyComment(std::string_view role, std::string_view device_name) {
   return "microide-" + std::string(role) + "@" + (device.empty() ? std::string("phone") : device);
 }
 
-std::string QuotedOption(std::string_view value) {
-  std::string quoted = "\"";
-  for (const char c : value) {
-    if (c == '"' || c == '\\') {
-      quoted.push_back('\\');
-    }
-    quoted.push_back(c);
-  }
-  quoted.push_back('"');
-  return quoted;
-}
-
 std::string KeyLine(std::string_view options, std::string_view public_key, std::string_view role,
                     std::string_view device_name) {
   std::string line(options);
@@ -55,6 +43,18 @@ std::string KeyLine(std::string_view options, std::string_view public_key, std::
   return line;
 }
 
+}
+
+std::string QuotedOption(std::string_view value) {
+  std::string quoted = "\"";
+  for (const char c : value) {
+    if (c == '"') {
+      quoted.push_back('\\');
+    }
+    quoted.push_back(c);
+  }
+  quoted.push_back('"');
+  return quoted;
 }
 
 bool IsEd25519PublicKey(std::string_view line) {

@@ -120,13 +120,13 @@ void TextViewport::InsertTab() {
     }
   }
 
-  if (!soft_tabs_) {
-    InsertCharacter('\t');
+  if (has_multiple_carets()) {
+    (void)(soft_tabs_ ? ApplyMultiCaretSoftTab(true) : ApplyMultiCaretInsert("\t", true));
     return;
   }
 
-  if (has_multiple_carets()) {
-    (void)ApplyMultiCaretSoftTab(true);
+  if (!soft_tabs_) {
+    InsertCharacter('\t');
     return;
   }
 

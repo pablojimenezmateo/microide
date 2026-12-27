@@ -4,6 +4,7 @@
 #include "support/MirrorSession.h"
 #include "support/StoppedProcess.h"
 
+#include "platform/Trash.h"
 #include "project/FileWriteGate.h"
 #include "project/remote/MirrorObjects.h"
 #include "project/remote/MirrorPush.h"
@@ -11,6 +12,7 @@
 #include "project/remote/MirrorStore.h"
 #include "project/remote/MirrorSyncEngine.h"
 #include "project/remote/MirrorWriteGate.h"
+#include "project/remote/RecentlyDeleted.h"
 #include "project/remote/RemoteConnection.h"
 #include "project/remote/RemoteServerClient.h"
 #include "project/remote/RemoteWorkspace.h"
@@ -22,6 +24,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <csignal>
 #include <filesystem>
@@ -52,7 +55,7 @@ void TestMirrorInitialSyncAndHostChanges() {
   session.Connect();
   session.Sync();
   const auto status = session.engine->status();
-  Expect(status.error.empty() && status.synced_once && !status.syncing, "synced: " + status.error);
+  Expect(status.error.empty() && status.synced_once() && !status.syncing, "synced: " + status.error);
   Expect(ReadFile(session.Tree("a.txt")) == "alpha\n" && ReadFile(session.Tree("src/b.cpp")) == "int b;\n",
          "the mirror holds the host's bytes");
   Expect(std::filesystem::is_symlink(session.Tree("link")) &&
@@ -404,7 +407,7 @@ void TestMirrorSkipsAnUnreadableHostFile() {
   session.Connect();
   session.Sync();
   const auto status = session.engine->status();
-  Expect(status.error.empty() && status.synced_once, "the sync succeeds: " + status.error);
+  Expect(status.error.empty() && status.synced_once(), "the sync succeeds: " + status.error);
   Expect(!std::filesystem::exists(session.Tree("secret.txt")), "the unreadable file is not mirrored");
   Expect(ReadFile(session.Tree("ok.txt")) == "ok\n", "everything else arrives");
   std::filesystem::permissions(session.host / "secret.txt", std::filesystem::perms::owner_all);
@@ -499,8 +502,7 @@ void TestMirrorAnEditToAFileTheHostCannotReadWaitsUntilItCan() {
          "the host's file is untouched, the edit waits here, and the status counts the file the host cannot read");
   session.engine->RescanLocalAndSync();
   session.engine->Flush();
-  Expect(WaitFor([&]() { return ReadFile(session.host / "secret.txt") == "edited here\n"; }, std::chrono::seconds(10)),
-         "readable again, the next sync pushes the edit");
+  Await([&]() { return ReadFile(session.host / "secret.txt") == "edited here\n"; }, "readable again, the next sync pushes the edit");
 }
 
 void TestMirrorCountsAnEditHeldUntilTheHostReadsApartFromASaveItCanSend() {
@@ -527,8 +529,7 @@ void TestMirrorCountsAnEditHeldUntilTheHostReadsApartFromASaveItCanSend() {
   std::filesystem::permissions(session.host / "secret.txt", std::filesystem::perms::owner_all);
   session.engine->RescanLocalAndSync();
   session.engine->Flush();
-  Expect(WaitFor([&]() { return ReadFile(session.host / "secret.txt") == "edited here\n"; }, std::chrono::seconds(10)),
-         "readable again, the edit is pushed");
+  Await([&]() { return ReadFile(session.host / "secret.txt") == "edited here\n"; }, "readable again, the edit is pushed");
   session.Settle();
   const auto sent = session.engine->status();
   Expect(sent.dirty == 0 && sent.dirty_until_host_reads == 0,
@@ -639,7 +640,7 @@ void TestMirrorIgnoresAWatchRowOlderThanItsKeepLocal() {
   session.engine->Flush();
   Expect(session.engine->Conflicts() == std::vector<std::string>{"a.txt"}, "both sides moved");
   session.engine->FetchHostCopy("a.txt", [](std::optional<std::filesystem::path>, std::string) {});
-  session.engine->ResolveConflict("a.txt", remote::MirrorSyncEngine::Resolution::KeepLocal);
+  session.engine->ResolveConflict("a.txt", remote::Resolution::KeepLocal);
   session.engine->Flush();
   Expect(ReadFile(session.host / "a.txt") == "mine\n", "Keep Local writes the host");
   const std::uint64_t acknowledged = session.store->Find("a.txt")->pushed_manifest;
@@ -700,6 +701,67 @@ void TestMirrorReconnectToANewServerFlushesTheJournal() {
          "and the file is current, nothing left unsent");
 }
 
+void TestMirrorAFileMadeAgainWhileTheLinkWasDownComesWithTheReconnect() {
+  MirrorSession session;
+  WriteFile(session.host / "a.txt", "a\n");
+  session.Connect();
+  for (int i = 0; i < 6; ++i) {
+    session.Sync();
+  }
+  using TreeOp = project::FileWriteGate::TreeOp;
+  remote::MirrorWriteGate gate(*session.store, *session.engine);
+  Expect(gate.ApplyTreeOps(std::vector<TreeOp>{{.kind = TreeOp::Kind::Delete, .path = session.Tree("a.txt")}}).ok,
+         "the file is deleted here");
+  session.engine->Flush();
+  Expect(!std::filesystem::exists(session.host / "a.txt"), "and on the host");
+
+  session.connection->Replace(nullptr);
+  WriteFile(session.host / "a.txt", "made again\n");
+  session.client = session.StartServer();
+  session.connection->Replace(session.client);
+  session.Sync();
+  Expect(session.store->manifest_id() < 6, "the new link's listings are numbered from the start");
+  Expect(std::filesystem::exists(session.Tree("a.txt")) && ReadFile(session.Tree("a.txt")) == "made again\n",
+         "a listing asked for after the delete holds the file, whatever number the delete was answered with");
+}
+
+void TestMirrorAPushedFileDeletedWhileTheLinkWasDownGoesWithTheReconnect() {
+  MirrorSession session;
+  WriteFile(session.host / "a.txt", "a\n");
+  session.Connect();
+  for (int i = 0; i < 6; ++i) {
+    session.Sync();
+  }
+  WriteFile(session.Tree("made-here.txt"), "mine\n");
+  session.engine->NotifyLocalWrite("made-here.txt");
+  session.engine->Flush();
+  Expect(session.store->Find("made-here.txt")->pushed_manifest > 3, "a file made here reaches the host");
+
+  session.connection->Replace(nullptr);
+  std::filesystem::remove(session.host / "made-here.txt");
+  session.client = session.StartServer();
+  session.connection->Replace(session.client);
+  session.Sync();
+  Expect(!std::filesystem::exists(session.Tree("made-here.txt")) && session.store->Find("made-here.txt") == nullptr,
+         "the host held it and no longer lists it, so it goes here too, whatever number the push was answered with");
+}
+
+void TestMirrorAFileMadeHereThatTheHostIgnoresStaysHere() {
+  MirrorSession session;
+  WriteFile(session.host / ".gitignore", "*.log\n");
+  RequireGitCommandSuccess(session.host, {"init", "-q"}, "the host is a repository");
+  session.Connect();
+  session.Sync();
+  WriteFile(session.Tree("notes.log"), "mine\n");
+  session.engine->NotifyLocalWrite("notes.log");
+  session.engine->Flush();
+  Expect(ReadFile(session.host / "notes.log") == "mine\n", "the host takes the file");
+  session.Sync();
+  session.Sync();
+  Expect(std::filesystem::exists(session.Tree("notes.log")),
+         "no listing names a file the host ignores, and that says nothing about it being gone");
+}
+
 pid_t PidIn(const std::filesystem::path& pid_file) {
   const std::string text = ReadFile(pid_file);
   const std::optional<std::int64_t> pid = util::ParseInt64(text.substr(0, text.find('\n')));
@@ -745,9 +807,7 @@ void ExpectANewerSaveLandsOverAPushWhoseAnswerWasLost(NewerSave newer) {
   const std::size_t before = session.client->peer().pending_request_count();
   WriteFile(session.Tree("a.txt"), "two\n");
   session.engine->NotifyLocalWrite("a.txt");
-  Expect(WaitUntil([&] { return session.client->peer().pending_request_count() > before; },
-                   std::chrono::seconds(10), std::chrono::milliseconds(1)),
-         "the push is on the wire");
+  Await([&] { return session.client->peer().pending_request_count() > before; }, "the push is on the wire");
   session.client->peer().Fail("the link dropped mid-write");
   session.engine->Flush();
   ::kill(server, SIGKILL);
@@ -795,18 +855,14 @@ struct FolderPushedToAStoppedHost {
     }
     host.emplace(PidIn(pid_file));
     const std::size_t before = session.client->peer().pending_request_count();
-    std::vector<remote::MirrorSyncEngine::LocalTreeOp> created;
+    std::vector<remote::LocalTreeOp> created;
     for (std::size_t index = 0; index < kFiles; ++index) {
       WriteFile(session.Tree(Path(index)), Text(index));
-      created.push_back({.kind = remote::MirrorSyncEngine::LocalTreeOp::Kind::CreateFile, .path = Path(index), .new_path = {}});
+      created.push_back({.kind = remote::LocalTreeOp::Kind::CreateFile, .path = Path(index), .new_path = {}});
     }
     session.engine->NotifyLocalTreeOps(std::move(created));
-    Expect(WaitUntil([&] { return session.client->peer().pending_request_count() == before + kFiles; },
-                     std::chrono::seconds(30), std::chrono::milliseconds(1)),
-           [&] {
-             return "every file is sent while the host has answered none: " +
-                    std::to_string(session.client->peer().pending_request_count() - before);
-           });
+    Await([&] { return session.client->peer().pending_request_count() == before + kFiles; },
+          "every file is sent while the host has answered none");
   }
 
   static std::string Path(std::size_t index) { return "new/f" + std::to_string(index) + ".txt"; }
@@ -918,11 +974,11 @@ std::size_t StateWritesToPush(std::size_t files) {
   }
   session.Connect();
   session.Sync();
-  std::vector<remote::MirrorSyncEngine::LocalTreeOp> created;
+  std::vector<remote::LocalTreeOp> created;
   for (std::size_t index = 0; index < files; ++index) {
     const std::string path = "new/" + std::to_string(index);
     WriteFile(session.Tree(path), "new " + std::to_string(index) + "\n");
-    created.push_back({.kind = remote::MirrorSyncEngine::LocalTreeOp::Kind::CreateFile, .path = path, .new_path = {}});
+    created.push_back({.kind = remote::LocalTreeOp::Kind::CreateFile, .path = path, .new_path = {}});
   }
   g_state_writes = 0;
   util::SetCrashPointHook(&CountStateWrites);
@@ -1165,7 +1221,7 @@ void TestMirrorASyncEndsWhenItsLastLargeFileIsGone() {
   const auto status = session.engine->status();
   Expect(ReadFile(session.Tree("small.txt")) == "s\n", "the small file arrives");
   Expect(session.engine->StateOf("zlarge.bin") == ContentState::Unknown, "the large one left before its turn");
-  Expect(!status.syncing && status.synced_once, "and the sync is over");
+  Expect(!status.syncing && status.synced_once(), "and the sync is over");
 }
 
 remote::RemoteWorkspace::WatchDelta HostWrote(std::string path, const std::string& content) {
@@ -1195,16 +1251,13 @@ void TestMirrorASyncFetchesWhatAnotherOneFailedToFetch() {
   WriteFile(session.host / "shared.txt", "both want it\n");
   const StoppedProcess stopped(server);
   session.engine->WatchSink()(HostWrote("shared.txt", "both want it\n"));
-  Expect(WaitUntil([&] { return session.engine->StateOf("shared.txt") == ContentState::Absent; },
-                   std::chrono::seconds(30)),
-         "the change is known here");
+  Await([&] { return session.engine->StateOf("shared.txt") == ContentState::Absent; }, "the change is known here");
   HoldTheQueue(*session.engine)();
 
   session.connection->Replace(session.StartServer());
   WriteFile(session.host / "own.txt", "only the second wants it\n");
   session.engine->RequestSync();
-  Expect(WaitUntil([&] { return std::filesystem::exists(session.Tree("own.txt")); }, std::chrono::seconds(30)),
-         "a sync over the new link fetches its own file");
+  Await([&] { return std::filesystem::exists(session.Tree("own.txt")); }, "a sync over the new link fetches its own file");
   Expect(!std::filesystem::exists(session.Tree("shared.txt")), "and leaves the other to the pull underway");
 
   Expect(::kill(server, SIGKILL) == 0, "the first link dies");
@@ -1378,10 +1431,8 @@ void TestMirrorARescanDuringAPullAdoptsNoneOfThePulledFiles() {
     }
   };
   session.engine->RequestSync();
-  Expect(WaitFor([&]() { return session.engine->status().files == kFiles && session.engine->status().stale == 0 &&
-                                !session.engine->status().syncing; },
-                 std::chrono::seconds(60)),
-         "the pull lands every file");
+  Await([&]() { return session.engine->status().files == kFiles && session.engine->status().stale == 0 &&
+                                !session.engine->status().syncing; }, "the pull lands every file");
   session.engine->Flush();
   session.on_materialized = {};
   Expect(sweeps_before_half.load() >= 1,
@@ -1437,10 +1488,8 @@ void TestMirrorASyncDuringAPullFetchesEachFileOnce() {
     }
   };
   session.engine->RequestSync();
-  Expect(WaitFor([&]() { return session.engine->status().files == kFiles && session.engine->status().stale == 0 &&
-                                !session.engine->status().syncing; },
-                 std::chrono::seconds(60)),
-         "the pull lands every file");
+  Await([&]() { return session.engine->status().files == kFiles && session.engine->status().stale == 0 &&
+                                !session.engine->status().syncing; }, "the pull lands every file");
   session.engine->Flush();
   session.on_materialized = {};
   const std::uint64_t reads = reads_counted();
@@ -1470,16 +1519,12 @@ void TestMirrorAFileChangedOnTheHostWhileItsPullIsUnderwayIsFetchedAgain() {
   };
   session.engine->RequestSync();
   const std::filesystem::path pulled = session.mirror_dir / "tree" / "n19.md";
-  const bool landed = WaitFor(
+  Await(
       [&]() {
         return std::filesystem::exists(pulled) && ReadFile(pulled) == "note 19, changed on the host\n" &&
                !session.engine->status().syncing;
       },
-      std::chrono::seconds(30));
-  Expect(landed, [&] {
-    return "a host change made while its first pull was underway still lands: " +
-           (std::filesystem::exists(pulled) ? ReadFile(pulled) : std::string("(missing)"));
-  });
+      "a host change made while its first pull was underway still lands");
   session.on_materialized = {};
 }
 
@@ -1499,7 +1544,7 @@ void TestMirrorAPullCutByALostLinkIsPulledAfterTheReconnect() {
     }
   };
   session.engine->RequestSync();
-  Expect(WaitFor([&]() { return cut.load(); }, std::chrono::seconds(30)), "the link is lost mid-pull");
+  Await([&]() { return cut.load(); }, "the link is lost mid-pull");
   session.engine->Flush();
   session.on_materialized = {};
   const auto landed_here = [&]() {
@@ -1514,12 +1559,8 @@ void TestMirrorAPullCutByALostLinkIsPulledAfterTheReconnect() {
   session.client = session.StartServer();
   session.connection->Replace(session.client);
   session.Sync();
-  Expect(WaitFor([&]() { return landed_here() == kFiles && !session.engine->status().syncing; },
-                 std::chrono::seconds(30)),
-         [&] {
-           return "the reconnect's sync pulls what the lost link cut: " + std::to_string(landed_here()) + " of " +
-                  std::to_string(kFiles);
-         });
+  Await([&]() { return landed_here() == kFiles && !session.engine->status().syncing; },
+        "the reconnect's sync pulls what the lost link cut");
 }
 
 void TestMirrorASyncAskedMidPullStaysSyncingUntilTheLastLanding() {
@@ -1536,7 +1577,7 @@ void TestMirrorASyncAskedMidPullStaysSyncingUntilTheLastLanding() {
   std::atomic<std::size_t> on_disk_at_finish{0};
   session.on_changed = [&]() {
     const auto status = session.engine->status();
-    if (status.syncing || !status.synced_once || finish_seen.exchange(true)) {
+    if (status.syncing || !status.synced_once() || finish_seen.exchange(true)) {
       return;
     }
     std::size_t landed_current = 0;
@@ -1558,16 +1599,14 @@ void TestMirrorASyncAskedMidPullStaysSyncingUntilTheLastLanding() {
       session.engine->RescanLocalAndSync();
     }
     const auto status = session.engine->status();
-    if (landed < kFiles && (!status.syncing || status.synced_once)) {
+    if (landed < kFiles && (!status.syncing || status.synced_once())) {
       if (finished_early++ == 0) {
         first_early_landing = landed;
       }
     }
   };
   session.engine->RequestSync();
-  Expect(WaitFor([&]() { return landings.load() >= kFiles && !session.engine->status().syncing; },
-                 std::chrono::seconds(60)),
-         "the pull lands every file and the sync ends");
+  Await([&]() { return landings.load() >= kFiles && !session.engine->status().syncing; }, "the pull lands every file and the sync ends");
   session.engine->Flush();
   session.on_materialized = {};
   session.on_changed = {};
@@ -1580,7 +1619,7 @@ void TestMirrorASyncAskedMidPullStaysSyncingUntilTheLastLanding() {
            std::to_string(finished_early.load()) + " landings, first at landing " +
            std::to_string(first_early_landing.load()) + " of " + std::to_string(kFiles);
   });
-  Expect(session.engine->status().synced_once && session.engine->status().stale == 0,
+  Expect(session.engine->status().synced_once() && session.engine->status().stale == 0,
          "after the last landing the first sync is done");
 }
 
@@ -1602,8 +1641,7 @@ void TestMirrorAnOlderFetchLandingAfterANewerOneLeavesTheNewer() {
   const std::filesystem::path control = RelayedThroughAHold(session, "answer x.md");
   session.Connect(remote::MirrorSyncEngine::Options{.pull_batch_files = 1});
   session.engine->RequestSync();
-  Expect(WaitFor([&]() { return std::filesystem::exists(control / "served"); }, std::chrono::seconds(30)),
-         "the host has answered the first fetch with the old content, and the relay holds that answer");
+  Await([&]() { return std::filesystem::exists(control / "served"); }, "the host has answered the first fetch with the old content, and the relay holds that answer");
   WriteFile(session.host / "x.md", "new\n");
   std::string error;
   std::optional<remote::RemoteWorkspace::Manifest> manifest = session.workspace->FetchManifestSync(&error);
@@ -1617,13 +1655,10 @@ void TestMirrorAnOlderFetchLandingAfterANewerOneLeavesTheNewer() {
   const util::ContentHash newer = util::HashContent("new\n");
   Expect(delta.rows.size() == 1 && delta.rows.front().hash == newer, "the host now lists the new content");
   session.engine->ApplyWatchDelta(std::move(delta));
-  Expect(WaitFor(
-             [&]() {
+  Await([&]() {
                return session.engine->StateOf("x.md") == remote::MirrorSyncEngine::ContentState::Current &&
                       std::filesystem::exists(session.Tree("x.md")) && ReadFile(session.Tree("x.md")) == "new\n";
-             },
-             std::chrono::seconds(30)),
-         "the newer fetch lands first");
+             }, "the newer fetch lands first");
   WriteFile(control / "release", "");
   const CounterDelta reads_counted(util::PerfCounterId::RemoteFileReads);
   session.engine->Flush();
@@ -1645,17 +1680,13 @@ void TestMirrorAFileRewrittenBetweenTheListingAndItsFetchLandsWithoutAnotherList
   const CounterDelta manifests_counted(util::PerfCounterId::RemoteManifestFetches);
   const CounterDelta reads_counted(util::PerfCounterId::RemoteFileReads);
   session.engine->RequestSync();
-  Expect(WaitFor([&]() { return std::filesystem::exists(control / "seen"); }, std::chrono::seconds(30)),
-         "the fetch of the listed content waits in the relay");
+  Await([&]() { return std::filesystem::exists(control / "seen"); }, "the fetch of the listed content waits in the relay");
   WriteFile(session.host / "x.md", "rewritten\n");
   WriteFile(control / "release", "");
-  Expect(WaitFor(
-             [&]() {
+  Await([&]() {
                return std::filesystem::exists(session.Tree("x.md")) && ReadFile(session.Tree("x.md")) == "rewritten\n" &&
                       !session.engine->status().syncing;
-             },
-             std::chrono::seconds(30)),
-         "the rewritten content lands");
+             }, "the rewritten content lands");
   session.Settle();
   const std::uint64_t manifests = manifests_counted();
   const std::uint64_t reads = reads_counted();
@@ -1681,8 +1712,7 @@ void TestMirrorAHostListingContentItDoesNotServeCostsOnePullPerSyncAsked() {
   for (int i = 0; i < kSyncsAsked; ++i) {
     session.engine->RequestSync();
     session.engine->Flush();
-    Expect(WaitFor([&]() { return !session.engine->status().syncing; }, std::chrono::seconds(30)),
-           "the sync asked settles");
+    Await([&]() { return !session.engine->status().syncing; }, "the sync asked settles");
   }
   session.Settle();
   const std::uint64_t manifests = manifests_counted();
@@ -1709,7 +1739,7 @@ void TestMirrorAWakeFromAPulledWriteListsNothingMore() {
   session.Connect();
   const CounterDelta manifests_counted(util::PerfCounterId::RemoteManifestFetches);
   session.engine->RescanLocalAndSync();
-  Expect(WaitFor([&]() { return landings.load() > 0; }, std::chrono::seconds(30)), "the host's file lands");
+  Await([&]() { return landings.load() > 0; }, "the host's file lands");
   session.Settle();
   session.on_materialized = {};
   const std::uint64_t manifests = manifests_counted();
@@ -1734,7 +1764,7 @@ void TestMirrorAWakeAfterAPullOfMisreportedContentListsNoMore() {
   session.Connect(remote::MirrorSyncEngine::Options{.pull_batch_files = 1});
   const CounterDelta manifests_counted(util::PerfCounterId::RemoteManifestFetches);
   session.engine->RescanLocalAndSync();
-  Expect(WaitFor([&]() { return landings.load() > 0; }, std::chrono::seconds(30)), "the served content lands");
+  Await([&]() { return landings.load() > 0; }, "the served content lands");
   session.Settle();
   wake_on_landing = false;
   const std::uint64_t manifests = manifests_counted();
@@ -1804,16 +1834,22 @@ void TestMirrorWakesDuringASyncCostOneRescanAfterItAndKeepAnEditMadeMeanwhile() 
     }
   };
   const CounterDelta rescans_counted(util::PerfCounterId::RemoteLocalRescans);
+  const remote::MirrorSyncEngine::Status before = session.engine->status();
+  const auto a_listing_failed = [&]() { return session.engine->status().listing_failures > before.listing_failures; };
   session.engine->RescanLocalAndSync();
-  Expect(WaitFor([&]() {
-           const auto status = session.engine->status();
-           return status.synced_once && !status.syncing;
-         }, std::chrono::seconds(60)),
-         "the sync finishes");
+  Await([&]() { return session.engine->status().passes_completed > before.passes_completed || a_listing_failed(); },
+        "the pass that pulls the 400 files ends");
+  Expect(!a_listing_failed(), [&] { return "the host lists for the pass that pulls: " + session.engine->status().error; });
   waking = false;
-  Expect(WaitFor([&]() { return ReadFile(session.host / "edited.md") == "edited here while the pulls land\n"; },
-                 std::chrono::seconds(10)),
-         "the edit made here while the pulls landed reaches the host with no wake after the sync");
+  const auto edit_is_on_the_host = [&]() {
+    return ReadFile(session.host / "edited.md") == "edited here while the pulls land\n";
+  };
+  Await([&]() { return edit_is_on_the_host() || a_listing_failed(); },
+        "the edit made here while the pulls landed reaches the host with no wake after the sync");
+  Expect(edit_is_on_the_host(), [&] {
+    return "the edit made here while the pulls landed reaches the host with no wake after the sync: " +
+           session.engine->status().error;
+  });
   session.Settle();
   session.on_materialized = {};
   const std::uint64_t rescans = rescans_counted();
@@ -1963,7 +1999,7 @@ void TestMirrorASaveTheHostRefusesIsBlockedNotUnsent() {
   session.engine->Flush();
   Expect(ReadFile(session.host / "link1") == "mine link1\n", "Retry sends it once the host allows it");
 
-  session.engine->ResolveConflict("link2", remote::MirrorSyncEngine::Resolution::KeepLocal);
+  session.engine->ResolveConflict("link2", remote::Resolution::KeepLocal);
   session.engine->Flush();
   Expect(!std::filesystem::is_symlink(session.host / "link2") &&
              ReadFile(session.host / "link2") == "mine link2\n" &&
@@ -1976,7 +2012,7 @@ void TestMirrorASaveTheHostRefusesIsBlockedNotUnsent() {
 
 void TestMirrorWhatWaitsToPushIsListedAsItIsCounted() {
   using Unpushed = remote::MirrorStore::Unpushed;
-  using TreeOp = remote::MirrorSyncEngine::LocalTreeOp;
+  using TreeOp = remote::LocalTreeOp;
   MirrorSession session;
   WriteFile(session.host / "a.txt", "one\n");
   WriteFile(session.host / "b.txt", "bee\n");
@@ -2043,7 +2079,7 @@ void TestMirrorARefusedSaveWhoseHostFileIsRenamedAwayIsNotLeftBehind() {
                              " conflicts=" + std::to_string(session.engine->Conflicts().size());
   std::filesystem::rename(session.host / "unreadable.txt", session.host / "unreadable.txt.renamed");
   session.Sync();
-  session.engine->ResolveConflict("unreadable.txt", remote::MirrorSyncEngine::Resolution::KeepLocal);
+  session.engine->ResolveConflict("unreadable.txt", remote::Resolution::KeepLocal);
   session.engine->Flush();
   session.Sync();
   status = session.engine->status();
@@ -2069,7 +2105,7 @@ void TestMirrorReplaceOnHostOfAnUnreadableFileLeavesItReadable() {
   session.engine->NotifyLocalWrite("unreadable.txt");
   session.engine->Flush();
   Expect(session.engine->status().blocked == 1, "the save is refused: the host cannot read the file");
-  session.engine->ResolveConflict("unreadable.txt", remote::MirrorSyncEngine::Resolution::KeepLocal);
+  session.engine->ResolveConflict("unreadable.txt", remote::Resolution::KeepLocal);
   session.engine->Flush();
   Expect(::access((session.host / "unreadable.txt").c_str(), R_OK | W_OK) == 0 &&
              ReadFile(session.host / "unreadable.txt") == "mine\n",
@@ -2104,7 +2140,7 @@ void TestMirrorAReplacedFileTheHostRenamesAtOnceLeavesTheMirror() {
     Expect(gate.WriteText(session.Tree("qa-weird/unreadable.txt"), "mine\n", project::WriteExpectation::Anything()).ok, "a new file is saved here");
     session.engine->Flush();
     Expect(session.engine->status().blocked == 1, "the host refuses it: it cannot read its own copy");
-    session.engine->ResolveConflict("qa-weird/unreadable.txt", remote::MirrorSyncEngine::Resolution::KeepLocal);
+    session.engine->ResolveConflict("qa-weird/unreadable.txt", remote::Resolution::KeepLocal);
     session.engine->Flush();
     Expect(ReadFile(session.host / "qa-weird/unreadable.txt") == "mine\n", "Replace on Host lands");
     std::filesystem::rename(session.host / "qa-weird/unreadable.txt",
@@ -2115,7 +2151,7 @@ void TestMirrorAReplacedFileTheHostRenamesAtOnceLeavesTheMirror() {
              !std::filesystem::exists(session.Tree("qa-weird/unreadable.txt"));
     };
     if (watched) {
-      (void)WaitFor(renamed_here, std::chrono::seconds(10));
+      Await(renamed_here, "watched: the mirror follows the host's rename");
     } else {
       session.Sync();
       session.engine->Flush();
@@ -2158,8 +2194,8 @@ void TestMirrorResolvesConflictsTheUsersWay() {
   Expect(copy.has_value() && ReadFile(*copy) == "agent\n" &&
              copy->string().find("/tree/") == std::string::npos,
          "Compare's host copy holds the host's bytes, outside the tree: " + copy_error);
-  session.engine->ResolveConflict("mine.txt", remote::MirrorSyncEngine::Resolution::KeepLocal);
-  session.engine->ResolveConflict("theirs.txt", remote::MirrorSyncEngine::Resolution::TakeRemote);
+  session.engine->ResolveConflict("mine.txt", remote::Resolution::KeepLocal);
+  session.engine->ResolveConflict("theirs.txt", remote::Resolution::TakeRemote);
   session.engine->Flush();
   Expect(ReadFile(session.host / "mine.txt") == "human\n" &&
              ReadFile(session.Tree("mine.txt")) == "human\n",
@@ -2220,7 +2256,7 @@ void TestMirrorKeepLocalRestoresAFileTheHostMovedAway() {
          "both are deleted-on-host conflicts");
 
   for (const char* path : {"changes/x/design.md", "changes/x/tasks.md"}) {
-    session.engine->ResolveConflict(path, remote::MirrorSyncEngine::Resolution::KeepLocal);
+    session.engine->ResolveConflict(path, remote::Resolution::KeepLocal);
   }
   session.engine->Flush();
   const auto status = session.engine->status();
@@ -2240,8 +2276,8 @@ void TestMirrorASettlementForTheHostWaitsUntilAVersionIsKept() {
   WriteFile(session.host / "plan.md", "base\n");
   std::atomic<bool> history_works{false};
   remote::MirrorSyncEngine::Options options;
-  options.policy.settle_conflict = [](const remote::MirrorSyncEngine::ConflictSides&) {
-    return remote::MirrorSyncEngine::Settlement{.kind = remote::MirrorSyncEngine::Settlement::Kind::TakeHost, .merged = {}};
+  options.policy.settle_conflict = [](const remote::ConflictSides&) {
+    return remote::Settlement{.kind = remote::Settlement::Kind::TakeHost, .merged = {}};
   };
   options.policy.before_replace = [&history_works](std::string_view, const std::filesystem::path&) {
     return history_works.load() ? std::string() : std::string("no room");
@@ -2266,6 +2302,32 @@ void TestMirrorASettlementForTheHostWaitsUntilAVersionIsKept() {
          "once a version is kept the host's text is taken and nothing is left to tell");
 }
 
+void TestMirrorASettlementDoesNotReplaceAFileTheHostMadeAgain() {
+  MirrorSession session;
+  WriteFile(session.host / "plan.md", "base\n");
+  std::atomic<int> settled{0};
+  remote::MirrorSyncEngine::Options options;
+  options.policy.settle_conflict = [&](const remote::ConflictSides& sides) {
+    if (settled.fetch_add(1) == 0) {
+      Expect(!sides.host.has_value(), "the first look finds the note gone on the host");
+      WriteFile(session.host / "plan.md", "made again on the host\n");
+      return remote::Settlement{.kind = remote::Settlement::Kind::KeepLocal, .merged = {}};
+    }
+    return remote::Settlement{};
+  };
+  session.Connect(options);
+  session.Sync();
+  WriteFile(session.Tree("plan.md"), "written here\n");
+  std::filesystem::remove(session.host / "plan.md");
+  session.Sync();
+  session.engine->Flush();
+  Expect(ReadFile(session.host / "plan.md") == "made again on the host\n",
+         "keeping the text here writes no file over the one the host made since: " + ReadFile(session.host / "plan.md"));
+  Expect(ReadFile(session.Tree("plan.md")) == "written here\n" && settled.load() >= 2 &&
+             session.engine->Conflicts() == std::vector<std::string>{"plan.md"},
+         "and the conflict is settled again with both texts");
+}
+
 void TestMirrorTakeRemoteFollowsAFileTheHostMovedAway() {
   MirrorSession session;
   WriteFile(session.host / "changes/x/design.md", "base\n");
@@ -2282,7 +2344,7 @@ void TestMirrorTakeRemoteFollowsAFileTheHostMovedAway() {
          "both are deleted-on-host conflicts");
 
   for (const char* path : {"changes/x/design.md", "changes/y.md"}) {
-    session.engine->ResolveConflict(path, remote::MirrorSyncEngine::Resolution::TakeRemote);
+    session.engine->ResolveConflict(path, remote::Resolution::TakeRemote);
   }
   session.engine->Flush();
   const auto status = session.engine->status();
@@ -2341,7 +2403,7 @@ void TestMirrorAParkedRenameRemembersWhereItCameFrom() {
          "it keeps the version both sides agreed on before the rename");
   Expect(!details()[0].on_host, "and is not on the remote under its new name, so there is no remote side to merge");
   std::promise<std::string> merge_answer;
-  session.engine->FetchMergeSides("dir/r.txt", [&](std::optional<remote::MirrorSyncEngine::MergeSides> sides,
+  session.engine->FetchMergeSides("dir/r.txt", [&](std::optional<remote::MergeSides> sides,
                                                    std::string error) {
     merge_answer.set_value(sides.has_value() ? std::string("three-way") : error);
   });
@@ -2350,7 +2412,7 @@ void TestMirrorAParkedRenameRemembersWhereItCameFrom() {
          "a merge asked of the engine finds no remote copy, as before: " + answer);
   session.Connect();
   Expect(details().size() == 1 && details()[0].renamed_from == "dir/a.txt", "and still does after a restart");
-  session.engine->ResolveConflict("dir/r.txt", remote::MirrorSyncEngine::Resolution::KeepLocal);
+  session.engine->ResolveConflict("dir/r.txt", remote::Resolution::KeepLocal);
   session.engine->Flush();
   Expect(details().empty() && ReadFile(session.host / "dir/r.txt") == "base\n",
          "Keep Local puts the renamed copy on the host");
@@ -2375,7 +2437,7 @@ void TestMirrorAProjectHoldsMoreThanOneHundredRemovals(std::size_t removed, bool
 }
 
 void TestMirrorEveryResolutionOfEveryConflictShape() {
-  using Resolution = remote::MirrorSyncEngine::Resolution;
+  using Resolution = remote::Resolution;
   enum class Shape { BothChanged, DeletedOnRemote, MovedAwayOnRemote, DeletedLocally };
   struct Case {
     Shape shape;
@@ -2471,18 +2533,18 @@ void TestMirrorMergesAConflictThreeWays() {
   Expect(session.engine->Conflicts() == std::vector<std::string>{"merge.txt"}, "a conflict");
 
   const auto fetch_sides = [&] {
-    std::optional<remote::MirrorSyncEngine::MergeSides> sides;
+    std::optional<remote::MergeSides> sides;
     std::string error;
-    session.engine->FetchMergeSides("merge.txt", [&](std::optional<remote::MirrorSyncEngine::MergeSides> got,
+    session.engine->FetchMergeSides("merge.txt", [&](std::optional<remote::MergeSides> got,
                                                      std::string why) {
       sides = std::move(got);
       error = std::move(why);
     });
     session.engine->Flush();
     Expect(sides.has_value(), "the merge's sides are fetched: " + error);
-    return sides.value_or(remote::MirrorSyncEngine::MergeSides{});
+    return sides.value_or(remote::MergeSides{});
   };
-  const remote::MirrorSyncEngine::MergeSides sides = fetch_sides();
+  const remote::MergeSides sides = fetch_sides();
   Expect(ReadFile(sides.base) == "one\ntwo\nthree\n" && ReadFile(sides.host) == "ONE\ntwo\nthree\n",
          "the base and the host's version");
   Expect(sides.host_hash == util::HashContent("ONE\ntwo\nthree\n"), "and which host version that is");
@@ -2492,7 +2554,7 @@ void TestMirrorMergesAConflictThreeWays() {
 
   WriteFile(session.Tree("merge.txt"), "ONE\ntwo\nTHREE\n");
   WriteFile(session.host / "merge.txt", "ONE!\ntwo\nthree\n");
-  session.engine->ResolveConflict("merge.txt", remote::MirrorSyncEngine::Resolution::KeepLocal, sides.host_hash);
+  session.engine->ResolveConflict("merge.txt", remote::Resolution::KeepLocal, sides.host_hash);
   session.engine->Flush();
   Expect(ReadFile(session.host / "merge.txt") == "ONE!\ntwo\nthree\n" &&
              session.engine->Conflicts() == std::vector<std::string>{"merge.txt"},
@@ -2500,12 +2562,116 @@ void TestMirrorMergesAConflictThreeWays() {
   Expect(session.engine->status().error.find("again") != std::string::npos,
          "and says why: " + session.engine->status().error);
 
-  const remote::MirrorSyncEngine::MergeSides again = fetch_sides();
-  session.engine->ResolveConflict("merge.txt", remote::MirrorSyncEngine::Resolution::KeepLocal, again.host_hash);
+  const remote::MergeSides again = fetch_sides();
+  session.engine->ResolveConflict("merge.txt", remote::Resolution::KeepLocal, again.host_hash);
   session.engine->Flush();
   Expect(ReadFile(session.host / "merge.txt") == "ONE\ntwo\nTHREE\n" && session.engine->Conflicts().empty() &&
              session.engine->StateOf("merge.txt") == ContentState::Current,
          "merged against the current version, the result reaches the host");
+}
+
+struct TrashedDeleteWatch {
+  std::filesystem::path trash;
+  std::filesystem::path waiting;
+  std::filesystem::path image;
+  std::filesystem::path trash_image;
+  bool no_direct_move = false;
+  std::atomic<int> set_aside{0};
+  std::atomic<bool> waited_beside_the_tree{false};
+  std::atomic<bool> listed_when_it_left{false};
+};
+
+TrashedDeleteWatch* g_trashed_delete = nullptr;
+
+bool TrashHolds(const std::filesystem::path& trash, const std::filesystem::path& deleted_from) {
+  const std::vector<platform::TrashedPath> items = platform::ListTrashFolder(trash);
+  return items.size() == 1 && items.front().deleted_from == deleted_from &&
+         items.front().trashed.filename() == deleted_from.filename();
+}
+
+int WatchATrashedDelete(const char* site, std::string_view what) {
+  TrashedDeleteWatch& watch = *g_trashed_delete;
+  const std::string_view name(site);
+  const bool into_trash = what.starts_with(watch.trash.native());
+  if (name == "tree.setting-aside") {
+    return watch.no_direct_move && into_trash ? EXDEV : 0;
+  }
+  if (name == "tree.set-aside" && watch.set_aside.fetch_add(1) == 0) {
+    watch.waited_beside_the_tree = what.starts_with(watch.waiting.native());
+    watch.listed_when_it_left = !platform::ListTrashFolder(watch.trash).empty();
+    std::error_code ignored;
+    std::filesystem::create_directories(watch.image, ignored);
+    std::filesystem::copy(watch.trash, watch.trash_image, std::filesystem::copy_options::recursive, ignored);
+    std::filesystem::copy(watch.waiting, watch.image / "waiting", std::filesystem::copy_options::recursive, ignored);
+  }
+  return 0;
+}
+
+struct TrashedDelete {
+  MirrorSession session;
+  TrashedDeleteWatch watch{.trash = session.temp.path() / "trash",
+                           .waiting = session.mirror_dir / "meta" / "recently-deleted",
+                           .image = session.temp.path() / "image",
+                           .trash_image = session.temp.path() / "image" / "trash"};
+
+  explicit TrashedDelete(bool no_direct_move, const std::filesystem::path& trash = {}) {
+    watch.no_direct_move = no_direct_move;
+    if (!trash.empty()) {
+      watch.trash = trash;
+      watch.trash_image = trash.parent_path() / "trash-image";
+    }
+    WriteFile(session.host / "plan.md", "the plan\n");
+    remote::MirrorSyncEngine::Options options;
+    options.policy.trash_pulled_delete = [](std::string_view) { return true; };
+    options.policy.trash = watch.trash;
+    session.Connect(options);
+    session.Sync();
+    std::filesystem::remove(session.host / "plan.md");
+    g_trashed_delete = &watch;
+    util::SetCrashPointHook(&WatchATrashedDelete);
+    session.Sync();
+    util::SetCrashPointHook(nullptr);
+    g_trashed_delete = nullptr;
+    Expect(!std::filesystem::exists(session.Tree("plan.md")) && TrashHolds(watch.trash, session.Tree("plan.md")),
+           "the file the host deleted is in the trash under its name");
+  }
+};
+
+void TestMirrorADeletedFileIsInTheTrashTheMomentItLeavesTheTree() {
+  TrashedDelete deleted(false);
+  Expect(deleted.watch.set_aside == 1 && deleted.watch.listed_when_it_left,
+         "one move takes it from the tree to the trash, where its record waited");
+}
+
+void TestMirrorADeleteCutShortOnItsWayToAnotherDiskIsFinishedUnderItsName() {
+  TrashedDelete deleted(true);
+  const std::filesystem::path trash = deleted.watch.trash_image;
+  Expect(!TrashHolds(trash, deleted.session.Tree("plan.md")), "the cut comes before the file is in the trash");
+  remote::RecentlyDeleted(deleted.watch.image / "waiting").TrashLeftovers(trash, deleted.session.mirror_dir / "tree");
+  Expect(TrashHolds(trash, deleted.session.Tree("plan.md")),
+         "the next start finishes the move, and the file keeps its name and where it was deleted from");
+}
+
+void TestMirrorADeleteToATrashOnAnotherFilesystemIsFinishedUnderItsName() {
+  const TemporaryDirectory here;
+  const std::optional<std::filesystem::path> elsewhere = DirectoryOnAnotherFilesystem(here.path());
+  if (!elsewhere.has_value()) {
+    SkipHere("no writable directory on a second filesystem (/dev/shm, XDG_RUNTIME_DIR)");
+    return;
+  }
+  const RemovedAtTheEnd other{*elsewhere / here.path().filename()};
+  TrashedDelete deleted(false, other.path / "trash");
+  Expect(deleted.watch.waited_beside_the_tree, "the file cannot be renamed into that trash, so it waits beside the tree");
+  Expect(ReadFile(platform::ListTrashFolder(deleted.watch.trash).front().trashed) == "the plan\n",
+         "and is then copied there whole");
+  const std::filesystem::path trash = deleted.watch.trash_image;
+  Expect(!TrashHolds(trash, deleted.session.Tree("plan.md")) && Holds(deleted.watch.image / "waiting" / "to-trash" / "plan.md", "the plan\n"),
+         "cut there, the file waits beside the tree and its record in the trash");
+  remote::RecentlyDeleted(deleted.watch.image / "waiting").TrashLeftovers(trash, deleted.session.mirror_dir / "tree");
+  Expect(TrashHolds(trash, deleted.session.Tree("plan.md")) &&
+             ReadFile(platform::ListTrashFolder(trash).front().trashed) == "the plan\n" &&
+             !std::filesystem::exists(deleted.watch.image / "waiting"),
+         "a start after that cut finishes the move to the other filesystem under the file's name");
 }
 
 struct DeleteHeldHalfway {
@@ -2544,7 +2710,7 @@ void ExpectBusyWhileHostDeletesApply(std::size_t files, std::size_t deleted,
     std::filesystem::remove(session.host / path);
   }
   deliver(session, gone);
-  const bool reached = halfway.reached.get_future().wait_for(std::chrono::seconds(30)) == std::future_status::ready;
+  halfway.reached.get_future().wait();
   const bool busy = session.engine->status().Busy();
   const bool still_here = std::filesystem::exists(session.Tree("f1"));
   last_report_busy = true;
@@ -2552,7 +2718,7 @@ void ExpectBusyWhileHostDeletesApply(std::size_t files, std::size_t deleted,
   halfway.released.set_value();
   session.engine->Flush();
   session.on_changed = {};
-  Expect(reached && still_here, "the deletes stop halfway with a deleted file still in the mirror");
+  Expect(still_here, "the deletes stop halfway with a deleted file still in the mirror");
   Expect(busy, "a mirror that still holds files the host deleted does not say it is settled");
   Expect(!std::filesystem::exists(session.Tree("f1")) && !session.engine->status().Busy(),
          "it is settled once they are gone");
@@ -2707,22 +2873,20 @@ void TestMirrorFollowsTheHostWatch() {
   WriteFile(session.host / "a.txt", "two\n");
   WriteFile(session.host / "sub/new.txt", "new\n");
   std::filesystem::remove(session.host / "gone.txt");
-  const bool followed = WaitFor(
+  Await(
       [&] {
         session.engine->Flush();
         return std::filesystem::exists(session.Tree("sub/new.txt")) &&
                ReadFile(session.Tree("a.txt")) == "two\n" &&
                !std::filesystem::exists(session.Tree("gone.txt"));
       },
-      std::chrono::seconds(10));
-  Expect(followed, std::string("an edit, a new file and a delete on the host reach the mirror with no ") +
-                       "sync requested (" + (native ? "native" : "polling") + " watch)");
+      native ? "an edit, a new file and a delete on the host reach the mirror with no sync requested (native watch)"
+             : "an edit, a new file and a delete on the host reach the mirror with no sync requested (polling watch)");
 
   WriteFile(session.Tree("a.txt"), "three\n");
   session.engine->NotifyLocalWrite("a.txt");
   WriteFile(session.host / "after.txt", "after\n");
-  Expect(WaitFor([&] { return std::filesystem::exists(session.Tree("after.txt")); }, std::chrono::seconds(30)),
-         "a host change made after our push reaches the mirror");
+  Await([&] { return std::filesystem::exists(session.Tree("after.txt")); }, "a host change made after our push reaches the mirror");
   session.Settle();
   Expect(ReadFile(session.Tree("a.txt")) == "three\n" &&
              session.engine->StateOf("a.txt") == ContentState::Current,
@@ -2741,13 +2905,10 @@ void TestMirrorRecordsWatchedPullsBeforeAQuit() {
   session.Sync();
 
   WriteFile(session.host / "a.txt", "two\n");
-  Expect(WaitFor(
-             [&] {
+  Await([&] {
                session.engine->Flush();
                return ReadFile(session.Tree("a.txt")) == "two\n";
-             },
-             std::chrono::seconds(10)),
-         "the host's edit reaches the mirror through the watch");
+             }, "the host's edit reaches the mirror through the watch");
   session.engine->Flush();
   const std::filesystem::path snapshot = session.temp.path() / "after-quit";
   std::filesystem::copy(session.mirror_dir, snapshot, std::filesystem::copy_options::recursive);
@@ -2799,24 +2960,18 @@ void TestMirrorFollowsABranchSwitchThatDeletesMostFiles() {
   Expect(std::filesystem::exists(session.Tree("f0")), "the first sync lands");
 
   RequireGitCommandSuccess(session.host, {"checkout", "-q", "small"}, "switch to the small branch");
-  Expect(WaitFor(
-             [&] {
+  Await([&] {
                session.engine->Flush();
                return !std::filesystem::exists(session.Tree("f0")) &&
                       std::filesystem::exists(session.Tree("f149"));
-             },
-             std::chrono::seconds(10)),
-         "the mirror follows the switch");
+             }, "the mirror follows the switch");
   Expect(session.engine->status().held_deletes == 0, "and nothing is held");
 
   RequireGitCommandSuccess(session.host, {"checkout", "-q", "-"}, "and back");
-  Expect(WaitFor(
-             [&] {
+  Await([&] {
                session.engine->Flush();
                return std::filesystem::exists(session.Tree("f0")) && ReadFile(session.Tree("f0")) == "x0";
-             },
-             std::chrono::seconds(10)),
-         "switching back brings the files back");
+             }, "switching back brings the files back");
 }
 
 void TestMirrorHoldsAMassDeleteTheRepositoryDidNotExplain() {
@@ -2837,39 +2992,30 @@ void TestMirrorHoldsAMassDeleteTheRepositoryDidNotExplain() {
   for (int i = 0; i < 140; ++i) {
     std::filesystem::remove(session.host / ("f" + std::to_string(i)));
   }
-  Expect(WaitFor(
-             [&] {
-               session.engine->Flush();
-               return session.engine->status().held_deletes == 140;
-             },
-             std::chrono::seconds(10)),
-         [&] { return "removed with no HEAD move, the delete is held: " +
-             std::to_string(session.engine->status().held_deletes); });
+  Await(
+      [&] {
+        session.engine->Flush();
+        return session.engine->status().held_deletes == 140;
+      },
+      "removed with no HEAD move, the delete of 140 is held");
   WriteFile(session.host / "after.txt", "after\n");
-  Expect(WaitFor([&] { return std::filesystem::exists(session.Tree("after.txt")); }, std::chrono::seconds(30)),
-         "a host change made after the deletes reaches the mirror");
+  Await([&] { return std::filesystem::exists(session.Tree("after.txt")); }, "a host change made after the deletes reaches the mirror");
   session.Settle();
   Expect(session.engine->status().held_deletes == 140 && std::filesystem::exists(session.Tree("f0")),
          "and stays held");
 
   WriteFile(session.host / "f5", "back");
-  Expect(WaitFor(
-             [&] {
+  Await([&] {
                session.engine->Flush();
                return session.engine->status().held_deletes == 139;
-             },
-             std::chrono::seconds(10)),
-         "a held path the host lists again leaves the hold");
+             }, "a held path the host lists again leaves the hold");
   session.engine->ApproveHeldDeletes();
   session.engine->Flush();
   Expect(!std::filesystem::exists(session.Tree("f0")), "approved, the rest apply");
-  Expect(WaitFor(
-             [&] {
+  Await([&] {
                session.engine->Flush();
                return std::filesystem::exists(session.Tree("f5")) && ReadFile(session.Tree("f5")) == "back";
-             },
-             std::chrono::seconds(10)),
-         "and the one that came back is kept, with the host's new bytes");
+             }, "and the one that came back is kept, with the host's new bytes");
 }
 
 void TestMirrorHoldsAMassDeleteSplitAcrossBatches() {
@@ -2886,26 +3032,21 @@ void TestMirrorHoldsAMassDeleteSplitAcrossBatches() {
   for (int i = 0; i < 60; ++i) {
     std::filesystem::remove(session.host / ("f" + std::to_string(i)));
   }
-  Expect(WaitFor(
-             [&] {
+  Await([&] {
                session.engine->Flush();
                return !std::filesystem::exists(session.Tree("f0")) &&
                       !std::filesystem::exists(session.Tree("f59"));
-             },
-             std::chrono::seconds(10)),
-         "sixty deletes are under the threshold: applied");
+             }, "sixty deletes are under the threshold: applied");
   Expect(session.engine->status().held_deletes == 0, "and nothing is held");
   for (int i = 60; i < 120; ++i) {
     std::filesystem::remove(session.host / ("f" + std::to_string(i)));
   }
-  Expect(WaitFor(
-             [&] {
-               session.engine->Flush();
-               return session.engine->status().held_deletes == 120;
-             },
-             std::chrono::seconds(10)),
-         [&] { return "sixty more within the window make 120: all of them held: " +
-             std::to_string(session.engine->status().held_deletes); });
+  Await(
+      [&] {
+        session.engine->Flush();
+        return session.engine->status().held_deletes == 120;
+      },
+      "sixty more within the window make 120: all of them held");
   Expect(ReadFile(session.Tree("f0")) == "x0" && ReadFile(session.Tree("f119")) == "x119",
          "the first batch's files are back, with their bytes, and the second's were never deleted");
   Expect(session.engine->StateOf("f0") == ContentState::Current, "as the host last listed them");
@@ -2988,6 +3129,45 @@ void TestMirrorAFileThatCannotBePutBackGoesToTheTrash() {
          "the new file keeps its name and the others are back");
   Expect(std::filesystem::exists(trash.files / "f0") && ReadFile(trash.files / "f0") == "x0",
          "the deleted file whose name was taken is in the desktop trash");
+}
+
+void TestMirrorATransferThatWaitsIsLeftUntilItMayGo() {
+  MirrorSession session;
+  WriteFile(session.host / "small.txt", "tiny\n");
+  WriteFile(session.host / "big.bin", std::string(64, 'h'));
+  std::atomic<bool> waits{true};
+  remote::MirrorSyncEngine::Options options;
+  options.transfer_waits = [&waits](std::uint64_t bytes) { return waits.load() && bytes > 32; };
+  session.Connect(options);
+  session.Sync();
+  Expect(ReadFile(session.Tree("small.txt")) == "tiny\n", "a file under the limit is pulled");
+  Expect(!std::filesystem::exists(session.Tree("big.bin")), "a file over the limit is not pulled while it waits");
+  Expect(session.engine->status().error.empty() && !session.engine->status().Busy(),
+         "a pull that waits is no error and leaves the engine idle: " + session.engine->status().error);
+
+  WriteFile(session.Tree("small.txt"), "edited here\n");
+  session.engine->NotifyLocalWrite("small.txt");
+  WriteFile(session.Tree("mine.bin"), std::string(64, 'm'));
+  session.engine->RescanLocalAndSync();
+  session.Settle();
+  Expect(ReadFile(session.host / "small.txt") == "edited here\n", "an edit under the limit is pushed");
+  Expect(!std::filesystem::exists(session.host / "mine.bin"), "a file over the limit is not pushed while it waits");
+  auto status = session.engine->status();
+  Expect(status.pushes_held == 1 && status.dirty == 1,
+         "the push that waits is counted as held: " + std::to_string(status.pushes_held) + " of " +
+             std::to_string(status.dirty));
+  session.Sync();
+  Expect(!std::filesystem::exists(session.host / "mine.bin") && !std::filesystem::exists(session.Tree("big.bin")),
+         "another sync under the same rule moves neither");
+  Expect(session.engine->status().pushes_held == 1, "and counts the held push once");
+
+  waits = false;
+  session.Sync();
+  session.Settle();
+  Expect(ReadFile(session.Tree("big.bin")) == std::string(64, 'h'), "once it may go, the held pull arrives");
+  Expect(ReadFile(session.host / "mine.bin") == std::string(64, 'm'), "and the held push reaches the host");
+  status = session.engine->status();
+  Expect(status.pushes_held == 0 && status.dirty == 0, "nothing is held any more");
 }
 
 void TestMirrorAPullOfAFileTheHostDeletedDropsTheRow() {
@@ -3170,9 +3350,11 @@ class HeldGate final : public project::FileWriteGate {
  public:
   std::promise<void> entered;
   std::promise<void> let_go;
+  std::atomic_bool left{false};
   Result WriteText(const std::filesystem::path&, std::string_view, const project::WriteExpectation&, Signature) override {
     entered.set_value();
     let_go.get_future().wait();
+    left.store(true);
     Result result;
     result.ok = true;
     return result;
@@ -3195,13 +3377,17 @@ void TestMirrorRoutingChangesHandsWithoutWaitingForAWriter() {
   project::remote::MirrorRoutingWriteGate::AwaitWriters await_writers = router.Unregister(mirror);
   router.Register(mirror, reopened);
   const bool new_gate_writes = router.WriteText(mirror / "b.c", "x", project::WriteExpectation::Anything()).ok && reopened.written.size() == 1;
-  std::future<void> writers_done = std::async(std::launch::async, std::move(await_writers));
-  const bool waited = writers_done.wait_for(std::chrono::milliseconds(200)) == std::future_status::timeout;
+  std::promise<void> about_to_wait;
+  std::future<bool> writer_had_left = std::async(std::launch::async, [&] {
+    about_to_wait.set_value();
+    await_writers();
+    return closing.left.load();
+  });
+  about_to_wait.get_future().wait();
   closing.let_go.set_value();
   Expect(new_gate_writes, "the reopened project's gate takes the next write meanwhile");
-  Expect(waited, "the old gate is not given up while its writer is in it");
+  Expect(writer_had_left.get(), "the old gate is given up only once its writer has left it");
   Expect(writer.get(), "the write under way finishes through the old gate");
-  writers_done.get();
 }
 
 void TestMirrorAHostChangeDoesNotRewriteTheWholeState() {
@@ -3339,7 +3525,7 @@ void TestMirrorWithAnUnreadableStateSyncsNothingAndKeepsIt() {
   engine.Flush();
   const remote::MirrorSyncEngine::Status status = engine.status();
   Expect(status.error.find("unreadable") != std::string::npos, "the damage is reported: " + status.error);
-  Expect(!status.syncing && !status.synced_once && status.files == 0, "nothing is synced over it");
+  Expect(!status.syncing && !status.synced_once() && status.files == 0, "nothing is synced over it");
   Expect(!std::filesystem::exists(session.Tree("a.txt")), "nothing is pulled");
   Expect(!std::filesystem::exists(session.host / "mine.txt"), "nothing is pushed");
   engine.PersistNow().wait();
@@ -3381,6 +3567,12 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
           TestMirrorIgnoresAWatchRowOlderThanItsFolderDelete);
   AddTest(tests, "MirrorSyncEngine/IgnoresAWatchRowOlderThanItsKeepLocal",
           TestMirrorIgnoresAWatchRowOlderThanItsKeepLocal);
+  AddTest(tests, "MirrorSyncEngine/AFileMadeAgainWhileTheLinkWasDownComesWithTheReconnect",
+          TestMirrorAFileMadeAgainWhileTheLinkWasDownComesWithTheReconnect);
+  AddTest(tests, "MirrorSyncEngine/APushedFileDeletedWhileTheLinkWasDownGoesWithTheReconnect",
+          TestMirrorAPushedFileDeletedWhileTheLinkWasDownGoesWithTheReconnect);
+  AddTest(tests, "MirrorSyncEngine/AFileMadeHereThatTheHostIgnoresStaysHere",
+          TestMirrorAFileMadeHereThatTheHostIgnoresStaysHere);
   AddTest(tests, "MirrorSyncEngine/ReconnectToANewServerFlushesTheJournal",
           TestMirrorReconnectToANewServerFlushesTheJournal);
   AddTest(tests, "MirrorSyncEngine/AClosedConnectionGivesAQueuedJobNoClient",
@@ -3495,9 +3687,17 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MirrorSyncEngine/ASyncThatFailsDoesNotWalkTheTreeAgain",
           TestMirrorASyncThatFailsDoesNotWalkTheTreeAgain);
   AddTest(tests, "MirrorSyncEngine/WriteGateReachesTheHost", TestMirrorWriteGateReachesTheHost);
+  AddTest(tests, "MirrorSyncEngine/ATransferThatWaitsIsLeftUntilItMayGo",
+          TestMirrorATransferThatWaitsIsLeftUntilItMayGo);
   AddTest(tests, "MirrorSyncEngine/TreeOpsMadeOfflineReplay", TestMirrorTreeOpsMadeOfflineReplay);
   AddTest(tests, "MirrorSyncEngine/FollowsTheHostWatch", TestMirrorFollowsTheHostWatch);
   AddTest(tests, "MirrorSyncEngine/IsBusyWhileAWatchedDeleteApplies", TestMirrorIsBusyWhileAWatchedDeleteApplies);
+  AddTest(tests, "MirrorSyncEngine/ADeletedFileIsInTheTrashTheMomentItLeavesTheTree",
+          TestMirrorADeletedFileIsInTheTrashTheMomentItLeavesTheTree);
+  AddTest(tests, "MirrorSyncEngine/ADeleteCutShortOnItsWayToAnotherDiskIsFinishedUnderItsName",
+          TestMirrorADeleteCutShortOnItsWayToAnotherDiskIsFinishedUnderItsName);
+  AddTest(tests, "MirrorSyncEngine/ADeleteToATrashOnAnotherFilesystemIsFinishedUnderItsName",
+          TestMirrorADeleteToATrashOnAnotherFilesystemIsFinishedUnderItsName);
   AddTest(tests, "MirrorSyncEngine/IsBusyWhileAnApprovedMassDeleteApplies",
           TestMirrorIsBusyWhileAnApprovedMassDeleteApplies);
   AddTest(tests, "MirrorSyncEngine/RecordsWatchedPullsBeforeAQuit", TestMirrorRecordsWatchedPullsBeforeAQuit);
@@ -3505,6 +3705,8 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
           TestMirrorKeepLocalRestoresAFileTheHostMovedAway);
   AddTest(tests, "MirrorSyncEngine/ASettlementForTheHostWaitsUntilAVersionIsKept",
           TestMirrorASettlementForTheHostWaitsUntilAVersionIsKept);
+  AddTest(tests, "MirrorSyncEngine/ASettlementDoesNotReplaceAFileTheHostMadeAgain",
+          TestMirrorASettlementDoesNotReplaceAFileTheHostMadeAgain);
   AddTest(tests, "MirrorSyncEngine/TakeRemoteFollowsAFileTheHostMovedAway",
           TestMirrorTakeRemoteFollowsAFileTheHostMovedAway);
   AddTest(tests, "MirrorSyncEngine/ASaveIntoADirectoryTheHostMovedAwayIsAConflict",

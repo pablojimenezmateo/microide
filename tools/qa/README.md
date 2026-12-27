@@ -153,6 +153,7 @@ session is touched.
 | ux | `nav-history`, `caret-motion`, `indentation`, `find-options`, `git-discard`, `git-discard-all`, `git-commit-body`, `terminal-clipboard`, `notifications`, `tree-keys`, `quick-open`, `undo-semantics`, `mouse-and-wrap`, `search-options`, `groups-keyboard`, `settings-keyboard`, `completion-keys`, `debug-keys`, `terminal-keys`, `recents-and-autosave`, `plugins-ui`, `git-remote`, `compare-keys` | Go Back / Go Forward through files and far jumps (menu state, a closed file reopened, the terminal keeping Alt+Left), Home/End/word/page/document motion, Ctrl+Down scrolling, Ctrl+L and Expand/Shrink Selection, Tab/Shift+Tab over lines, Enter after a brace, Backspace in an indent, whole word/regex by chord and click, Ctrl+H from the find field, a `$1` replace, the query seeded from the word under the caret; untracked files, Stage/Unstage, Discard with Cancel and confirm (disk and open editor), Stage All; Discard All refused (by name) while an affected tab is unsaved, Cancel, then the tracked file restored in its open tab and the untracked and added files trashed with the folder they emptied; a commit body typed over lines with Enter, Backspace and the arrows, committed as subject, blank line and body; editor to shell by Ctrl+Shift+V and the context menu, a terminal row dragged and Ctrl+Shift+C'd into an editor; toasts named, clicked away, stacked, and reached by Focus Notifications; the tree following the active file, type-to-select, F2 rename, Delete with confirm, New Folder, Collapse All; Ctrl+P `file:line`, `>` and `:` prefixes, click to open; undo restoring the replaced selection, one step per multi-caret edit, paste and line move, the caret brought back, redo dropped by a new edit; Shift+wheel sideways, Alt+Z wrap with Down and a double End, a double-click on the tab strip's empty space; Find in Files seeded from the selection, its case/regex toggles, include/exclude globs, Enter on a result; editor groups by keyboard: Ctrl+\\, Ctrl+1/2, the Ctrl+K Ctrl+arrow focus and Ctrl+K Ctrl+Shift+arrow move chords, Ctrl+K Ctrl+0/J, a group closing with its last editor; Settings by keyboard: Space toggles the selected row, Reset, a category jump, Escape, reopening unfiltered; completion by keyboard: Down/Up, Tab to accept, a second Ctrl+Space, the list closing when the caret leaves the word; the debugger by keyboard: F9 on the caret's line, F5 from a plugin's launch configuration and to continue, Ctrl+Shift+F5, Delete in the Breakpoints pane, Shift+F5; the terminal by keyboard: Ctrl+Shift+`, Ctrl+PageUp/PageDown, Shift+PageUp scrollback and the snap back, Alt+Left/Right between split panes, Enter relaunching an exited shell; recent files leading an empty Quick Open, both auto-save modes; the demo plugins' status item (clicked until it updates), decorations, panel surface and colour scheme; Publish Branch, Sync pushing (its label counting what is ahead), Fetch and Pull from another clone through a local bare `origin`, the open editor reloading; a diff by keyboard: opening on its first change, Alt+] / Alt+[, an edit on the working side saved by Ctrl+S, Alt+O to the working file |
 | notes | `notes-lifecycle`, `notes-quick-terminal`, `notes-drop-image`, `notes-delete`, `notes-reminder` | a note made from the Notes place's header and its name prompt, typed into, closed without a prompt and reopened from its row, then written by a pause alone; Ctrl+Shift+B from a focused terminal opening the quick note with the caret at its end, twice; an image dropped on a note copied into `attachments/` and linked at the caret, the dropped file left in place; Delete from a row's menu moving the note to the desktop trash with its last text and closing its tab; `notes-remind 3s` drawing a clock and time on the row, then firing one desktop notification (recorded by `desktopbin/notify-send`), a sticky toast with Snooze and Open Note, the row's attention dot and the rail's badge (the `ui` query's row and rail `detail`), all cleared by Open Note, and a reminder due while the app was closed firing once at launch worded as overdue -- each against the exact bytes in `XDG_DATA_HOME/microide/notes` (the buffer's `note` and `writeFailed` let the tab/buffer oracle know a note is not unsaved work) |
 | markdown-view | `markdown-view-toggle-type`, `markdown-view-follows`, `markdown-view-image`, `markdown-view-links` | Ctrl+K V opening the reading view beside its source with the keyboard left there, unsaved typing shown in it, and Ctrl+K V closing it; the view following the source to the document's end, a wheel over the view leaving the source's caret; a local PNG drawn rather than its placeholder and a web image left a link; a hovered link's destination in the status bar, a web link to the desktop opener, a heading link scrolling the view, a PDF to the desktop's program, a link out of the project refused with a message, a file link opening its tab at the line -- each read back from the `ui` query's `row:markdown/` and `link:markdown/` elements |
+| cli | `cli-modes` | the binary's command-line modes that print and exit, each run as from a shell beside the scenario's app and judged by exit code, stream and the shape of the text: `control-help` (the reference, then every runnable command), `control-commands` (the same list, names the app has), `control-man` (a manual page roff reads), `control-list` (this instance), `dump-state` of a record the app wrote, of a damaged one and of none, `--version`, `--help`, and every refused command line (exit 2, why on stderr, no window). `monkey --profile cli` plays this group alone; it is the soak's `cli` job |
 
 The flows live in `flows_*.py`, one module per group; `scenarios.py` holds the
 chrome scenarios and the registry. Each module exports `FLOWS` (`{name: f(app)}`)
@@ -432,6 +433,43 @@ data-only plugins: their commands, surfaces and reloads), and the former command
 fuzzer's `commands` and `editor`. The chord source presses two-stroke bindings
 (`Ctrl+K Ctrl+O`) as two strokes.
 
+**Two fixtures the sources draw from.** The terminal source types the lines of
+`TERMINAL_SCREEN` at the shell: what a full-screen program does and no prompt
+does (scroll margins, insert and delete, tab stops, the caret's shape, the
+pointer's shape, both palettes), and the kitty keyboard protocol as such a
+program uses it -- flags pushed, asked for with the answer read, set, added to
+and taken from, popped once more than were pushed, and twenty pushes against
+the stack's depth -- so the keys the run types next are encoded under those
+flags. The reading view's file (`MARKDOWN_BLOCKS`, seeded with the pictures of
+`seed_markdown_images`) names five pictures that `png_bytes` writes: two that
+draw (one wider than any pane, in a subfolder), one cut short in its pixels,
+one that is a header and nothing else, and one whose header claims 70000 x
+70000. The decoder must draw the first two and show the others as broken
+without a texture of the claimed size; the standing oracles judge it (memory,
+stall, crash, stale paint).
+
+**Five sources that work a surface the random draws only brush.** Each exists
+because a coverage build showed the surface's code entered but its branches
+never taken: the right keys in the right state are a sequence, and independent
+draws do not make it. `merge` (profile `diff`) writes the four files of a
+three-way merge (`merge_set`: two to five conflicts, one a delete against a
+change, rows to scroll and a line wider than a pane), opens them with `merge`,
+and then plays one row of `MERGE_STEPS` a step while the merge is in front --
+the conflict keys (Alt+[ ] i c b m 1 2 r o), the merge commands, typing in the
+result, Mark Resolved with conflicts open and with none. `find` (profile
+`editing`) opens the find widget on a source file with a needle the file holds
+(`FIND_NEEDLES`, among them patterns that match the empty string), then
+toggles, walks the matches, selects them all (Alt+Enter) and presses the
+widget's own buttons, Replace All among them. `complete` types a line into the
+command palette up to a point (`PALETTE_PREFIXES`: every argument kind the
+palette completes, with a prefix, with none, with one nothing starts with) and
+presses Tab one to three times. `drag` takes a scrollbar's thumb (any element
+of kind `scrollbar` with a thumb) and lets it go along its track or past
+either end. And the scripted language server of `qa-lsp` answers call
+hierarchy, which the `plugin` and `tooling` sources now ask for
+(`call-hierarchy incoming|outgoing`). None has an oracle of its own: the
+standing ones judge what they reach.
+
 **Kills at a named boundary.** Half of the `kill9` source's kills are the app's
 own: after the crash-safety flush has staged everything, the oracle picks a
 durable-write boundary the app has passed (the `crash-points` query: by site and
@@ -473,9 +511,32 @@ file, a line is typed and saved in the editor; the user must be told which file
 the host did not take (the notice and the project's `blocked` count), the typed
 text must be in the mirror, the host's file must be what it was, and once the
 host takes writes again the save must arrive (by itself, or at the latest by
-the row's Retry) and no longer count as blocked. Both are real faults of the
-host, not fault points in the app, and both are recorded
-(`{"external": "remote-fault", "target": "stall" | "refuse:<file>"}`).
+the row's Retry) and no longer count as blocked. **A pull is cut inside a
+file's transfer** (`PullCut`, `pullcut`): the host rewrites `qa-pull-cut.bin`
+(24 MiB, every 64 KiB block naming the fault's number and its own), and once
+the project owes the download the host's server is stopped where it stands
+and killed; the mirror's file must be the old content or the new, whole, at
+the cut and at every look after it -- never a part or a mix, which the
+verdict locates by byte -- and the new content must arrive once the link is
+back. **A conflict is settled by its rows** (`ConflictRows`,
+`conflict:<local|remote|merge>:<file>`): while the two are apart the file is
+rewritten on the host and typed into and saved in the editor; once they meet
+the app must raise the conflict (a side taken silently is a data finding),
+and the oracle then does what a person does in the Host Conflicts section -- ticks
+the file's row and presses Keep Local, Take Remote or Merge. Both sides must
+end with the chosen text and the conflict gone; Merge must open the merge and
+take neither side before anything is resolved. **A host terminal's history
+is paged back** (`HostHistory`, `history`): a program in a new host terminal
+prints 1500 numbered lines, the app is killed once its session is written and
+started again on its saved workspace (a connection
+that only broke resumes where it was and has nothing to page; a terminal
+attached afresh is given the last 500 rows), and the terminal is wheeled up
+until its first line is there or nothing more
+comes; it must then hold every line once, in order. The last two work by the
+pointer, so they are left while a question, an overlay or a menu is in front.
+All five are made on the
+real host, not at fault points in the app, and all are recorded
+(`{"external": "remote-fault", "target": "stall" | "refuse:<file>" | "pullcut" | "conflict:<way>:<file>" | "history"}`).
 
 **The notes hub** (`NotesConvergence`). The `remote` profile also links the
 app's notes to its host (`notes.sync_host`), so the host is the notes hub. A

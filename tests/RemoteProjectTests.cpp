@@ -46,14 +46,14 @@ void TestRemoteProjectOpensAMirrorOverSsh() {
   Expect(project.Open(&error), "the project opens: " + error);
   Expect(project.tree().filename() == "app", "the mirror's tree is named after the host root");
 
-  const bool synced = WaitUntil(
+  Await(
       [&] {
         project.engine().Flush();
-        return project.engine().status().synced_once;
+        return project.engine().status().synced_once();
       },
-      std::chrono::seconds(20), std::chrono::milliseconds(20));
-  Expect(synced, "it connects and syncs: " + project.engine().status().error + " / " +
-                     project.session().status().error);
+      [&] {
+        return "it connects and syncs: " + project.engine().status().error + " / " + project.session().status().error;
+      });
   Expect(project.watch_native() == std::optional(true),
          "the host reports how it watches the tree (natively, here)");
   Expect(ReadFile(project.tree() / "main.c") == "int main(void) { return 0; }\n" &&
@@ -81,9 +81,8 @@ void TestRemoteProjectOpensAMirrorOverSsh() {
          "an ordinary folder is not");
 
   project.session().Disconnect();
-  Expect(WaitUntil([&] { return project.session().status().state == remote::RemoteHostSession::State::Disconnected; },
-                   std::chrono::seconds(10), std::chrono::milliseconds(10)),
-         [&] { return std::string("Disconnect takes the project offline: ") +
+  Await([&] { return project.session().status().state == remote::RemoteHostSession::State::Disconnected; },
+        [&] { return std::string("Disconnect takes the project offline: ") +
              std::string(remote::RemoteHostSession::StateName(project.session().status().state)); });
 }
 
@@ -110,22 +109,19 @@ void TestRemoteProjectReopensWithTheTableItSaved() {
     remote::RemoteProject project(config, {});
     std::string error;
     Expect(project.Open(&error), "the project opens: " + error);
-    Expect(WaitUntil(
-               [&] {
+    Await([&] {
                  project.engine().Flush();
-                 return project.engine().status().synced_once;
+                 return project.engine().status().synced_once();
                },
-               std::chrono::seconds(20), std::chrono::milliseconds(20)),
-           [&] { return "it syncs: " + project.engine().status().error; });
+          [&] { return "it syncs: " + project.engine().status().error; });
     WriteFile(project.tree() / "main.c", "int edited;\n");
   }
   config.session.ssh = {"/bin/false"};
   remote::RemoteProject offline(config, {});
   std::string error;
   Expect(offline.Open(&error), "it reopens with the host out of reach: " + error);
-  Expect(WaitUntil([&] { return !offline.engine().loading(); }, std::chrono::seconds(10),
-                   std::chrono::milliseconds(5)),
-         "the table loads without the host");
+  Await([&] { return !offline.engine().loading(); },
+        "the table loads without the host");
   using ContentState = remote::MirrorSyncEngine::ContentState;
   const remote::MirrorSyncEngine::Status status = offline.engine().status();
   Expect(status.files == 2 && status.absent == 0 && status.error.empty(),
@@ -144,9 +140,8 @@ void TestASecondWindowOpensTheMirrorOnlyOnceTheFirstCloses() {
   auto first = std::make_unique<remote::RemoteProject>(config, nullptr);
   std::string error;
   Expect(first->Open(&error), "the first window opens the project: " + error);
-  Expect(WaitUntil([&] { return first->engine().status().synced_once; }, std::chrono::seconds(20),
-                   std::chrono::milliseconds(10)),
-         "and syncs");
+  Await([&] { return first->engine().status().synced_once(); },
+        "and syncs");
   const std::filesystem::path in_flight = config.mirror_directory / "meta" / "incoming" / "pull-in-flight";
   WriteFile(in_flight, "half a fetch");
   {
@@ -222,9 +217,8 @@ void TestReleasingTheMirrorDoesNotWaitForAHungConnect() {
   auto first = std::make_unique<remote::RemoteProject>(hung, nullptr);
   std::string error;
   Expect(first->Open(&error), "the first window opens the project: " + error);
-  Expect(WaitUntil([&] { return std::filesystem::exists(hold.string() + ".waiting"); }, std::chrono::seconds(20),
-                   std::chrono::milliseconds(10)),
-         "its ssh hangs");
+  Await([&] { return std::filesystem::exists(hold.string() + ".waiting"); },
+        "its ssh hangs");
   first->session().Disconnect();
   first->ReleaseMirror();
   {
@@ -245,26 +239,23 @@ void TestReleasingTheMirrorKeepsASaveASilentHostNeverTook() {
   auto first = std::make_unique<remote::RemoteProject>(patient, nullptr);
   std::string error;
   Expect(first->Open(&error), "the project opens: " + error);
-  Expect(WaitUntil([&] { return first->engine().status().synced_once; }, std::chrono::seconds(20),
-                   std::chrono::milliseconds(10)),
-         "and syncs");
+  Await([&] { return first->engine().status().synced_once(); },
+        "and syncs");
   const std::optional<remote::ServerStatus> status = first->session().connection()->client()->Status(&error);
   const pid_t server = static_cast<pid_t>(status.has_value() ? status->pid.value_or(0) : 0);
   Expect(server > 0, "the server's pid is known: " + error);
   ::kill(server, SIGSTOP);
   const CounterDelta sent(util::PerfCounterId::RemoteFramesSent);
   const bool saved = first->locality().write_gate->WriteText(first->tree() / "main.c", "int y;\n", project::WriteExpectation::Anything()).ok;
-  const bool pushing = WaitUntil([&] { return sent() > 0; }, std::chrono::seconds(20), std::chrono::milliseconds(10));
+  Expect(saved, "a save lands locally");
+  Await([&] { return sent() > 0; }, "its push is on its way when the mirror is let go");
   first->ReleaseMirror();
   ::kill(server, SIGCONT);
-  Expect(saved, "a save lands locally");
-  Expect(pushing, "its push is on its way when the mirror is let go");
   first.reset();
   remote::RemoteProject again(config, nullptr);
   Expect(again.Open(&error), "it opens again: " + error);
-  Expect(WaitUntil([&] { return ReadFile(host_root / "main.c") == "int y;\n"; }, std::chrono::seconds(20),
-                   std::chrono::milliseconds(10)),
-         [&] { return "and sends the save: '" + ReadFile(host_root / "main.c") + "'"; });
+  Await([&] { return ReadFile(host_root / "main.c") == "int y;\n"; },
+        [&] { return "and sends the save: '" + ReadFile(host_root / "main.c") + "'"; });
 }
 
 void TestAReopenTouchesTheTableOnlyOnceTheOldOwnerLetGo() {
@@ -276,9 +267,8 @@ void TestAReopenTouchesTheTableOnlyOnceTheOldOwnerLetGo() {
   {
     remote::RemoteProject first(config, nullptr);
     Expect(first.Open(&error), "the project opens: " + error);
-    Expect(WaitUntil([&] { return first.engine().status().synced_once; }, std::chrono::seconds(20),
-                     std::chrono::milliseconds(10)),
-           "and syncs");
+    Await([&] { return first.engine().status().synced_once(); },
+          "and syncs");
   }
   const std::filesystem::path meta = config.mirror_directory / "meta";
   const auto table = [&] {
@@ -300,9 +290,8 @@ void TestAReopenTouchesTheTableOnlyOnceTheOldOwnerLetGo() {
   Expect(reopened->Open(&error), "the same window opens it again at once: " + error);
   lock->Release();
   Expect(reopened->locality().write_gate->WriteText(reopened->tree() / "main.c", "int y;\n", project::WriteExpectation::Anything()).ok, "a save lands");
-  Expect(WaitUntil([&] { return reopened->session().status().state == remote::RemoteHostSession::State::Ready; },
-                   std::chrono::seconds(20), std::chrono::milliseconds(10)),
-         "it is connected");
+  Await([&] { return reopened->session().status().state == remote::RemoteHostSession::State::Ready; },
+        "it is connected");
   Expect(reopened->engine().loading() && table() == saved, "while the old owner lives, it neither loads nor saves the table");
   Expect(ReadFile(host_root / "main.c") == "int x;\n", "nor pushes");
   {
@@ -311,9 +300,8 @@ void TestAReopenTouchesTheTableOnlyOnceTheOldOwnerLetGo() {
            "another window is refused during the handover: '" + error + "'");
   }
   old_owner.reset();
-  Expect(WaitUntil([&] { return ReadFile(host_root / "main.c") == "int y;\n"; }, std::chrono::seconds(20),
-                   std::chrono::milliseconds(10)),
-         "an old owner that ended without a word does not hold it for good: the save goes out");
+  Await([&] { return ReadFile(host_root / "main.c") == "int y;\n"; },
+        "an old owner that ended without a word does not hold it for good: the save goes out");
   reopened.reset();
   remote::RemoteProject other_window(config, nullptr);
   Expect(other_window.Open(&error), "and the other window opens it when it tries again: " + error);
@@ -353,10 +341,8 @@ void TestRemoteProjectBenchFirstSync() {
     remote::RemoteProject project(config, {});
     std::string error;
     Expect(project.Open(&error), "opens: " + error);
-    const bool synced = WaitUntil(
-        [&] { return project.engine().status().synced_once; }, std::chrono::seconds(120),
-        std::chrono::milliseconds(2));
-    Expect(synced, "synced: " + project.engine().status().error);
+    Await([&] { return project.engine().status().synced_once(); },
+          [&] { return "synced: " + project.engine().status().error; });
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start)
         .count();
   };

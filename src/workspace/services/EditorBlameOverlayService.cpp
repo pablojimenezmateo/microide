@@ -168,7 +168,7 @@ std::optional<EditorBlameOverlayService::EditorPlacement> EditorBlameOverlayServ
                               .published_revision = git_blame_service.PublishedRevision(),
                               .font_generation = text_renderer.MetricsGeneration(),
                               .char_width = std::max(1.0f, text_renderer.CharWidth()),
-                              .right_limit = rect.x + rect.w - 12.0f,
+                              .right_limit = rect.x + rect.w - editor::kEditorInlineTextRightInset,
                               .text_x = metrics.text_x,
                               .first_line_y = metrics.first_line_y,
                               .line_height = metrics.line_height,
@@ -263,7 +263,7 @@ std::optional<editor::EditorBlameOverlay> EditorBlameOverlayService::BuildCompar
 
   const float char_width = std::max(1.0f, text_renderer.CharWidth());
   const float inline_gap = static_cast<float>(kInlineBlameGapColumns) * char_width;
-  const float right_limit = layout.right_x + layout.gutter_width + layout.right_width - 12.0f;
+  const float right_limit = layout.right_x + layout.gutter_width + layout.right_width - editor::kEditorInlineTextRightInset;
   const std::size_t scroll_row = static_cast<std::size_t>(std::max(0, compare_tab.scroll_row));
 
   editor::EditorBlameOverlay overlay;

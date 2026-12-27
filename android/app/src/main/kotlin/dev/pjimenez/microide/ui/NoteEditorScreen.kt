@@ -14,6 +14,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.lifecycle.Lifecycle
@@ -29,6 +31,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 
 private const val SAVE_AFTER_MILLIS = 800L
+const val NOTE_TEXT = "Note text"
 
 private fun TextFieldState.shape(act: (String, Int, Int) -> Shaped) = edit {
     val shaped = act(toString(), selection.min, selection.max)
@@ -66,7 +69,11 @@ fun NoteEditorScreen(notes: NotesPlace, editor: NoteEditor) {
             val palette = LocalPalette.current
             BasicTextField(
                 state = editor.content,
-                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = GapL, vertical = GapM),
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .semantics { contentDescription = NOTE_TEXT }
+                    .padding(horizontal = GapL, vertical = GapM),
                 textStyle = Type.Body.copy(color = palette.textPrimary),
                 cursorBrush = SolidColor(palette.accent),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),

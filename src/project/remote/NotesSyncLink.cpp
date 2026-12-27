@@ -12,6 +12,8 @@
 #include "project/remote/NotesHubRecord.h"
 #include "project/remote/RemoteManifest.h"
 #include "project/remote/RemoteProtocol.h"
+#include "util/CrashPoint.h"
+#include "util/InvokeIfSet.h"
 #include "util/PerformanceCounters.h"
 
 namespace microide::project::remote {
@@ -121,7 +123,13 @@ void NotesSyncLink::Departure::Mark() {
 
 bool NotesSyncLink::Departure::AwaitUnless(const std::stop_token& stop) {
   std::unique_lock lock(mutex_);
+  awaited_ = true;
   return departed_.wait(lock, stop, [this] { return gone_; });
+}
+
+bool NotesSyncLink::Departure::Awaited() const {
+  std::lock_guard lock(mutex_);
+  return awaited_;
 }
 
 NotesSyncLink::~NotesSyncLink() {
@@ -176,6 +184,7 @@ void NotesSyncLink::Quit() {
     closing_ = true;
   }
   worker_.request_stop();
+  util::CrashPoint("notes-link.quitting");
   if (worker_.joinable()) {
     worker_.join();
   }
@@ -207,7 +216,7 @@ bool NotesSyncLink::Closing() const {
 
 std::optional<bool> NotesSyncLink::HubLists(std::string_view path) const {
   const std::shared_ptr<Engine> engine = CurrentEngine();
-  if (engine == nullptr || !engine->engine->status().synced_once) {
+  if (engine == nullptr || !engine->engine->status().synced_once()) {
     return std::nullopt;
   }
   const MirrorSyncEngine::ContentState state = engine->engine->StateOf(path);
@@ -225,8 +234,10 @@ std::shared_ptr<NotesSyncLink::Engine> NotesSyncLink::OpenEngine(std::string* er
   if (!engine->store.EnsureDirectories(error)) {
     return nullptr;
   }
+  MirrorSyncEngine::Options options = notes::NotesSyncOptions(config_.machine_name, config_.notes, config_.trash);
+  options.transfer_waits = config_.transfer_waits;
   engine->engine = std::make_unique<MirrorSyncEngine>(
-      *workspace_, engine->store, notes::NotesSyncOptions(config_.machine_name, config_.notes, config_.trash),
+      *workspace_, engine->store, std::move(options),
       MirrorSyncEngine::Callbacks{
           .changed = [this]() { OnEngineChanged(); },
           .materialized =
@@ -237,9 +248,7 @@ std::shared_ptr<NotesSyncLink::Engine> NotesSyncLink::OpenEngine(std::string* er
               },
           .kept_twice =
               [this](const std::string& path, const std::string& copy) {
-                if (!Closing() && callbacks_.kept_twice) {
-                  callbacks_.kept_twice(path, copy);
-                }
+                util::InvokeIfSet(callbacks_.kept_twice, path, copy);
               },
           .save_waits =
               [this](const std::string& path) {
@@ -377,13 +386,15 @@ std::shared_ptr<NotesSyncLink::Engine> NotesSyncLink::EngineFor(const NamedRoot&
   const HubIdentity hub{.machine_id = named.machine_id, .path = named.path};
   const std::optional<HubIdentity> recorded = ReadHubRecord(config_.notes);
   std::shared_ptr<Engine> engine = CurrentEngine();
-  if (engine != nullptr && recorded.has_value() && *recorded != hub) {
+  if (recorded.has_value() && *recorded != hub) {
     {
       std::lock_guard lock(mutex_);
       engine_.reset();
     }
-    engine->engine->Flush();
-    engine.reset();
+    if (engine != nullptr) {
+      engine->engine->Flush();
+      engine.reset();
+    }
     MirrorStore previous(MirrorStore::UserTree{.tree = config_.notes, .meta = config_.notes / notes::kSyncFolderName});
     const std::optional<std::filesystem::path> aside = previous.SetStateAside(MirrorStore::AsideReason::OtherHub, error);
     if (!aside.has_value()) {
@@ -531,7 +542,11 @@ bool NotesSyncLink::HoldSyncLock() {
 }
 
 void NotesSyncLink::WatchSyncLock() {
+  if (Closing()) {
+    return;
+  }
   if (sync_lock_watch_ == nullptr) {
+    util::CrashPoint("notes-link.sync-lock-watched");
     sync_lock_watch_ = std::make_unique<platform::OpenFileWatcher>(
         [this](const std::vector<std::filesystem::path>&) { Post([this]() { RetrySyncLock(); }); });
     sync_lock_watch_->SetFiles(1, {sync_lock_->path()});
@@ -610,7 +625,7 @@ bool NotesSyncLink::SettleBlockedSaves(std::string_view relative, bool replace) 
     }
     any = true;
     if (replace) {
-      engine->engine->ResolveConflict(save.path, MirrorSyncEngine::Resolution::KeepLocal);
+      engine->engine->ResolveConflict(save.path, Resolution::KeepLocal);
     } else {
       engine->engine->RetryBlocked(save.path);
     }
@@ -685,13 +700,13 @@ NotesSyncLink::Status NotesSyncLink::status() const {
     out.reason = std::move(held_offline);
     out.held = true;
   } else if (hub == NotesHubConnection::State::Ready) {
-    if (synced.Busy() || !synced.synced_once) {
+    if (synced.Busy() || !synced.synced_once()) {
       out.state = State::Syncing;
     } else if (!synced.error.empty()) {
       out.state = State::Stopped;
       out.reason = synced.error;
     } else {
-      out.state = out.waiting == 0 ? State::Synced : State::Syncing;
+      out.state = out.waiting <= synced.pushes_held ? State::Synced : State::Syncing;
     }
   } else if (hub == NotesHubConnection::State::Connecting) {
     out.state = State::Syncing;

@@ -21,6 +21,17 @@ struct TestCase {
 
 void AddTest(std::vector<TestCase>& tests, std::string_view name, std::function<void()> run);
 void Expect(bool condition, std::string_view message);
+void SkipHere(std::string_view reason);
+std::vector<std::string> TakeSkips();
+std::optional<std::filesystem::path> DirectoryOnAnotherFilesystem(const std::filesystem::path& than);
+
+struct RemovedAtTheEnd {
+  std::filesystem::path path;
+  ~RemovedAtTheEnd() {
+    std::error_code ignored;
+    std::filesystem::remove_all(path, ignored);
+  }
+};
 template <typename Describe>
   requires std::invocable<Describe&> &&
            std::convertible_to<std::invoke_result_t<Describe&>, std::string>
@@ -62,6 +73,10 @@ class CpuTimingWindow {
  private:
   std::chrono::nanoseconds start_{};
 };
+
+void Await(const std::function<bool()>& met, std::string_view what);
+void Await(const std::function<bool()>& met, const std::function<std::string()>& describe);
+std::string WhatTheTestAwaits();
 
 bool WaitUntil(const std::function<bool()>& predicate,
                std::chrono::milliseconds timeout = std::chrono::seconds(2),

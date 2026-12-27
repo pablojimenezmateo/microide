@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "platform/ProcessLauncher.h"
+#include "plugin/PluginInstallRoot.h"
 #include "project/FileWriteGate.h"
 #include "util/PathMatch.h"
 
@@ -32,6 +33,7 @@ struct PluginFsContext {
   const PluginCapabilities& caps;
   const platform::ProcessLauncher& project_launcher;
   project::FileWriteGate& project_write_gate;
+  const PluginUserEnvironment& user_environment;
 
   [[nodiscard]] bool InProjectTree(const std::filesystem::path& path) const {
     return !project_root.empty() && util::NormalizedPathEqualsOrWithin(path, project_root);

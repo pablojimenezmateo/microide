@@ -2,6 +2,7 @@
 everything the driver reads from the repository has to be in it. The TSan
 suppressions were not: every TSan job died at startup, silently, for four days."""
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -29,8 +30,23 @@ class SnapshotTests(unittest.TestCase):
             self.assertTrue(path.is_file(), f"{path} does not exist")
             self.assertTrue(covered(path), f"{path} is not under soak.DRIVER_PATHS")
 
-    def test_the_driver_and_what_it_loads_are_in_the_snapshot(self):
-        for path in (q.CAPTURE, q.REPO / "plugins", Path(q.__file__), HERE / "minimize.py"):
+    def test_every_repository_path_the_driver_names_is_in_the_snapshot(self):
+        """Read from the driver's sources, not listed here: a listed path is one
+        somebody remembered, and assets/themes was not (soak a9c535284267)."""
+        named = {}
+        for source in [*sorted((q.REPO / "tools/qa").glob("*.py")), HERE / "minimize.py"]:
+            if source.name.startswith("test_"):
+                continue
+            for chain in re.findall(r"\bREPO((?: / (?:\"[^\"]+\"|'[^']+'))+)", source.read_text()):
+                relative = "/".join(re.findall(r"[\"']([^\"']+)[\"']", chain))
+                if not relative.startswith("build"):
+                    named[relative] = source.name
+        self.assertIn("plugins", named, "the driver's paths are written another way: update this test")
+        missing = {path: source for path, source in named.items() if not covered(q.REPO / path)}
+        self.assertEqual(missing, {}, "the driver reads these and soak.DRIVER_PATHS does not copy them")
+
+    def test_the_driver_itself_is_in_the_snapshot(self):
+        for path in (q.CAPTURE, Path(q.__file__), HERE / "minimize.py"):
             self.assertTrue(covered(path), f"{path} is not under soak.DRIVER_PATHS")
 
     def test_a_snapshot_holds_files_and_an_older_one_is_filled_in(self):

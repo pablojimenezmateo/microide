@@ -1170,7 +1170,7 @@ void TextViewport::ResetState(std::vector<std::string> lines,
   ResetMetadataAfterContent(path, line_ending, mixed_line_endings, encoding, placeholder, dirty);
 }
 
-void TextViewport::ResetStateFromText(std::string text,
+void TextViewport::ResetStateFromText(util::OwnedText text,
                                       const std::filesystem::path& path,
                                       LineEnding line_ending,
                                       bool mixed_line_endings,

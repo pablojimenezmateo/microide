@@ -1,4 +1,5 @@
 #include "workspace/services/LiveDockService.h"
+#include "util/TraceFlags.h"
 #include "workspace/markdown/MarkdownViewService.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/ProjectRootPresence.h"
@@ -191,8 +192,7 @@ WorkspaceShell::RenderInvalidation WorkspaceShell::ConsumePendingRenderInvalidat
 namespace {
 
 void TraceDamageRequest(const SDL_FRect* rect) {
-  static const bool enabled = util::PerformanceTrace::FlagEnabled("MICROIDE_TRACE_DAMAGE");
-  if (!enabled) {
+  if (!util::trace_flags::kDamage) {
     return;
   }
   std::string report = rect == nullptr
@@ -376,61 +376,6 @@ util::InlineVector<SDL_FRect, 8> WorkspaceShell::FloatingChromeRects(FloatingSur
     rects.push_back(*toasts);
   }
   return rects;
-}
-
-std::optional<SDL_FRect> WorkspaceShell::CurrentEditorLineRangeRect(std::size_t start_line,
-                                                                    std::size_t end_line) const {
-  if (!ActiveTabIsEditor()) {
-    return std::nullopt;
-  }
-
-  const auto layout = CurrentWorkspaceLayout();
-  if (!layout.has_value()) {
-    return std::nullopt;
-  }
-
-  const auto panes = ComputeEditorPaneLayouts(*layout);
-  const auto active_pane =
-      std::find_if(panes.begin(), panes.end(), [](const EditorPaneLayout& pane) { return pane.active; });
-  const SDL_FRect pane_rect =
-      active_pane != panes.end() ? active_pane->rect : layout->editor_surface;
-  const editor::TextViewport* viewport = ActiveEditorViewport();
-  if (viewport == nullptr) {
-    return std::nullopt;
-  }
-  const editor::EditorViewMetrics metrics = editor::EditorViewRenderer::ComputeMetrics(
-      editor_text_renderer_, *viewport, pane_rect, viewport->sticky_band_rows(), LineNumbersEnabled());
-  const std::size_t visible_start_row = viewport->scroll_line();
-  const std::size_t visible_end_row = visible_start_row + metrics.visible_rows;
-  const std::size_t start_row = viewport->VisualRowForLine(start_line);
-  const std::size_t end_row =
-      end_line == 0 ? start_row + 1
-      : end_line >= viewport->line_count()
-          ? viewport->visual_line_count()
-          : std::max(viewport->VisualRowForLine(end_line),
-                     viewport->VisualRowForLine(end_line - 1) + 1);
-  if (end_row <= visible_start_row || start_row >= visible_end_row) {
-    return std::nullopt;
-  }
-  const std::size_t clipped_start = std::max(start_row, visible_start_row);
-  const std::size_t clipped_end = std::min(end_row, visible_end_row);
-  if (context_.current_project_state.plugin_presentation_if_present() != nullptr) {
-    std::vector<float> row_tops;
-    VisibleRowTops(context_.current_project_state, *viewport, metrics,
-                   [this](std::string_view id) { return GetSettingValue(id); }, row_tops);
-    const std::size_t first = clipped_start - visible_start_row;
-    const std::size_t last = clipped_end - 1 - visible_start_row;
-    if (last < row_tops.size()) {
-      const float top = row_tops[first];
-      return DirtyRectWithHalo(
-          MakeRect(pane_rect.x, top, pane_rect.w, row_tops[last] + metrics.line_height - top));
-    }
-  }
-  return DirtyRectWithHalo(MakeRect(
-      pane_rect.x,
-      metrics.first_line_y +
-          static_cast<float>(clipped_start - visible_start_row) * metrics.line_height,
-      pane_rect.w, static_cast<float>(clipped_end - clipped_start) * metrics.line_height));
 }
 
 std::optional<Uint32> WorkspaceShell::NextTabSlideDelayMs() const {

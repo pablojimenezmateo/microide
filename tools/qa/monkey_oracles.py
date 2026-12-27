@@ -28,7 +28,7 @@ import re
 import shutil
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import microide_qa as q
 import thread_cost
@@ -114,6 +114,20 @@ def _doc_key(doc: dict[str, Any]) -> tuple[str, str]:
     """A document across a relaunch: its path, or an untitled buffer's title --
     within its project, since each project numbers its own Untitled-N."""
     return (str(doc.get("project") or ""), str(doc.get("path") or doc.get("title")))  # pragma: no mutate
+
+def _buffer_key(doc: dict[str, Any]) -> tuple[tuple[str, str], bool]:
+    """A buffer across a relaunch: a merge's result and its file's own buffer
+    are two texts on one path."""
+    return _doc_key(doc), doc.get("surface") == "merge"
+
+
+def _back_of(doc: dict[str, Any], docs: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """What `doc` came back as among `docs`: itself, or, for a merge's result
+    whose merge is not kept, its file's buffer."""
+    by_buffer = {_buffer_key(d): d for d in docs}
+    key, merge = _buffer_key(doc)
+    return by_buffer.get((key, merge)) or by_buffer.get((key, False))
+
 
 def _logged_history(app: Any, prefix: str, path: str, keep: int = 200) -> list[str]:
     """The app log's `prefix` lines about `path` (a ` path=<path> ` field), across
@@ -575,9 +589,9 @@ class DataOracle:
             died, after_trigger, saved_path = self._kill_at(point)
             for doc in after_trigger:
                 newer[_doc_key(doc)].add(str(doc.get("sha256")))
-            was = {_doc_key(doc): doc.get("sha256") for doc in before}
+            was = {_buffer_key(doc): doc.get("sha256") for doc in before}
             touched = {str(doc["path"]) for doc in after_trigger
-                       if doc.get("path") and was.get(_doc_key(doc)) != doc.get("sha256")}
+                       if doc.get("path") and was.get(_buffer_key(doc)) != doc.get("sha256")}
             if saved_path is not None:
                 touched.add(saved_path)
             killed_at = f" (killed at {point.partition('|')[0].split(':', 1)[-1]})" if died else ""
@@ -605,10 +619,10 @@ class DataOracle:
         # what the one it left had).
         saving = self._load_restored_projects(dirty)
         after = self._wait_restored(dirty) if saving is not None else restored  # pragma: no mutate
-        by_first = {_doc_key(d): d for d in restored}
-        after_lap = {_doc_key(d): d for d in after}
-        after = [by_first.get(_doc_key(d), d) for d in after] + \
-                [d for d in restored if _doc_key(d) not in {_doc_key(a) for a in after}]
+        by_first = {_buffer_key(d): d for d in restored}
+        lapped = after
+        after = [by_first.get(_buffer_key(d), d) for d in after] + \
+                [d for d in restored if _buffer_key(d) not in {_buffer_key(a) for a in after}]
         self.last_kill = {"before": before, "after": after, "staging": self.last_staging}
         # The files a dirty buffer was saved to before the kill, by the file they
         # resolve to: back clean, and its file holds what it came back with. An
@@ -638,7 +652,6 @@ class DataOracle:
             return out
         saved_before_kill: set[str] = {os.path.realpath(path) for path in logged_saves}
         if waited:
-            by_key = {_doc_key(d): d for d in after}
             for doc in dirty:
                 key = doc.get("path") or doc.get("title")
                 beside_the_buffer = _result_beside_its_files_buffer(doc, dirty)
@@ -646,7 +659,8 @@ class DataOracle:
                     # Not the file's text until it is kept: it comes back in an
                     # Untitled tab, and the file's own buffer on the file. With
                     # no unsaved buffer of the file, one of several merges'
-                    # results comes back on the file and the others Untitled.
+                    # results comes back on the file and the others Untitled. A
+                    # merge the session keeps comes back as the merge it was.
                     # Unless a save before the kill kept it: the killed process
                     # logged writing the result and its file holds it (an
                     # autosave writes both buffers, the last one stays; soak
@@ -657,14 +671,15 @@ class DataOracle:
                     shas = {doc.get("sha256"), *newer.get(_doc_key(doc), ())}
                     if not any(d.get("dirty") and d.get("sha256") in shas and
                                d.get("project") == doc.get("project") and
-                               (not d.get("path") or (not beside_the_buffer and _doc_key(d) == _doc_key(doc)))
+                               (not d.get("path") or (_doc_key(d) == _doc_key(doc) and
+                                                      (not beside_the_buffer or d.get("surface") == "merge")))
                                for d in after):
                         beside = "its file's own buffer holds other unsaved text" if beside_the_buffer else \
                             "another merge of the file holds another unsaved result"
                         out.append(("data", f"the unsaved merge result for {Path(str(key)).name} did not come back "
                                             f"after a kill -9 ({beside}){killed_at}"))
                     continue
-                back = by_key.get(_doc_key(doc))
+                back = _back_of(doc, after)
                 if back is None and doc.get("path") and doc.get("sha256") and \
                         _sha256_file(Path(doc["path"])) == doc["sha256"]:
                     # Saved before the kill -- an autosave the kill landed in or after
@@ -684,7 +699,7 @@ class DataOracle:
                                         f"(the crash-safety flush had {CRASH_SAFETY_QUIET_S:.1f}s of quiet)"
                                         f"{killed_at}"))
                 elif not back.get("dirty") and saving and doc.get("project") in saving and \
-                        _doc_key(doc) not in by_first:
+                        _back_of(doc, restored) is None:
                     continue  # back, then saved by the lap's own project switch, as configured
                 elif doc.get("path") in touched and not back.get("dirty"):
                     # A buffer the trigger changed, back clean: a save -- the
@@ -722,8 +737,8 @@ class DataOracle:
         # and a second project's clean tab on the same file "changed on disk").
         saved_files = {os.path.realpath(doc["path"]) for doc in dirty
                        if doc.get("path") and saving and doc.get("project") in saving
-                       and ((first := by_first.get(_doc_key(doc))) is None or first.get("dirty"))
-                       and (last := after_lap.get(_doc_key(doc))) is not None
+                       and ((first := _back_of(doc, restored)) is None or first.get("dirty"))
+                       and (last := _back_of(doc, lapped)) is not None
                        and not last.get("dirty")} | saved_before_kill
         for path, sha in disk_before.items():
             if os.path.realpath(path) in saved_files:
@@ -740,8 +755,7 @@ class DataOracle:
         deadline = time.monotonic() + 10 * q.SLOW_FACTOR
         after = self.documents(all_projects=True)
         while not _past(deadline):
-            keys = {_doc_key(d) for d in after}
-            if all(_doc_key(d) in keys for d in dirty):
+            if all(_back_of(d, after) is not None for d in dirty):
                 break
             time.sleep(0.2)
             after = self.documents(all_projects=True)
@@ -2946,6 +2960,404 @@ class PushRefused:
                     return True
                 time.sleep(0.2)  # pragma: no mutate
         return False
+
+
+CONFLICT_WAYS = ("local", "remote", "merge")
+CONFLICT_ROWS = {"local": "Keep Local", "remote": "Take Remote", "merge": "Merge"}
+
+
+class ConflictRows:
+    """A conflict settled in the Host Conflicts section: the file is changed on the
+    host and typed into and saved in the editor while the two are apart, and once they meet the
+    conflict's row is ticked and one of Keep Local, Take Remote and Merge is
+    pressed -- the rows a person uses, which no command of the run reaches.
+
+    What the app owes: it raises the conflict (neither side's line is taken
+    over the other's silently); Keep Local leaves both sides with this
+    machine's text, Take Remote with the host's, and the conflict is gone;
+    Merge opens the merge of the two and takes neither side until it is
+    resolved (the run then keeps this machine's, so it ends settled)."""
+
+    RAISE_SECONDS = 60.0
+    SETTLE_SECONDS = 60.0
+    ROW_SECONDS = 10.0
+
+    def __init__(self, app: q.App, mirror: Path, host_root: Path):
+        self.app = app
+        self.mirror = mirror
+        self.host_root = host_root
+        self.outcomes: collections.Counter[str] = collections.Counter()
+
+    def _remote(self) -> dict[str, Any]:
+        return _remote_of(self.app, self.mirror)
+
+    def _until(self, seconds: float, done: Callable[[], bool]) -> bool:
+        end = time.monotonic() + seconds * q.SLOW_FACTOR
+        while True:
+            if done():
+                return True
+            if _past(end) or not self.app.alive():
+                return False
+            time.sleep(0.2)  # pragma: no mutate
+
+    def _press(self, label: str) -> bool:
+        """Clicks the Host Conflicts row called `label` once two looks find it in
+        one place: the save that made the conflict also refreshes the lists above
+        it, and a click where the row was opens another. False when it is not shown."""
+        name = f"row:git/{label}"
+        place: list[float] = []
+
+        def still() -> bool:
+            was = list(place)
+            place[:] = next((e["rect"] for e in self.app.elements("row", prefix="row:git/") if e.get("name") == name), [])
+            return bool(place) and place == was
+        if not self._until(self.ROW_SECONDS, still):
+            return False
+        x, y, w, h = place
+        self.app.send_line(f"pointer click {x + w / 2:.1f} {y + h / 2:.1f}", record=False)
+        return True
+
+    def run(self, name: str, how: str, marker: str) -> list[tuple[str, str]]:
+        remote = self._remote()
+        if not RemoteConvergence.settled(remote) or remote.get("blocked") or remote.get("conflicts"):
+            self.outcomes["not settled"] += 1
+            return []
+        host_file, mirror_file = self.host_root / name, self.mirror / name
+        before = host_file.read_text()
+        theirs, typed = f"{marker} on the host\n" + before, f"{marker} on this machine "
+        try:
+            self.app.send_line("remote-disconnect", record=False)
+            host_file.write_text(theirs)
+            self.app.send_line(f"open {q.quote_arg(str(mirror_file))}", record=False)
+            self.app.send_line("goto 1:1", record=False)
+            self.app.send_line("type " + q.quote_arg(typed), record=False)
+            self.app.send_line("save", record=False)
+            if not self._until(self.ROW_SECONDS, lambda: _text_or_blank(mirror_file).startswith(typed)):
+                self.outcomes["not made"] += 1
+                return []
+            ours = _text_or_blank(mirror_file)
+            self.app.send_line("remote-reconnect", record=False)
+            return self._judge(name, how, theirs, ours)
+        except q.QaFailure as error:
+            self.outcomes["not made"] += 1
+            return [] if not self.app.alive() else [("remote", f"a conflict on {name} could not be made: {error}")]
+
+    def _judge(self, name: str, how: str, theirs: str, ours: str) -> list[tuple[str, str]]:
+        host_file, mirror_file = self.host_root / name, self.mirror / name
+
+        def sides() -> tuple[str, str]:
+            return _text_or_blank(mirror_file), _text_or_blank(host_file)
+        if not self._until(self.RAISE_SECONDS, lambda: bool(self._remote().get("conflicts")) or sides() != (ours, theirs)):
+            self.outcomes["nothing happened"] += 1
+            return [("remote", f"{name} was changed on both sides while apart and after "
+                               f"{self.RAISE_SECONDS * q.SLOW_FACTOR:.0f} s there is no conflict and neither moved")]
+        if not self._remote().get("conflicts"):
+            self.outcomes["taken silently"] += 1
+            return [("data", f"{name} was changed on both sides while apart and one side was taken without a "
+                             f"conflict: the mirror opens with {sides()[0].splitlines()[:1]}, the host's with "
+                             f"{sides()[1].splitlines()[:1]}")]
+        self.app.send_line("remote-conflicts", record=False)
+        if not self._press(f"[ ] {name}") or not self._until(
+                self.ROW_SECONDS, lambda: any(e.get("name") == f"row:git/[x] {name}"
+                                              for e in self.app.elements("row", prefix="row:git/"))):
+            self.outcomes["row not ticked"] += 1
+            return [("state", f"the conflict on {name} has no row in the Host Conflicts section that a click ticks")]
+        if not self._press(CONFLICT_ROWS[how]):
+            self.outcomes["no action row"] += 1
+            return [("state", f"the Host Conflicts section shows no {CONFLICT_ROWS[how]} row")]
+        if how == "merge":
+            return self._merged(name, theirs, ours, sides)
+        wanted = ours if how == "local" else theirs
+        if not self._until(self.SETTLE_SECONDS, lambda: sides() == (wanted, wanted) and not self._remote().get("conflicts")):
+            self.outcomes[f"{how}: not settled"] += 1
+            mirror, host = sides()
+            return [("data" if mirror != wanted else "remote",
+                     f"{CONFLICT_ROWS[how]} on the conflict of {name} did not leave both sides with "
+                     f"{'this machine' if how == 'local' else 'the host'}'s text: the mirror opens with "
+                     f"{mirror.splitlines()[:1]}, the host's with {host.splitlines()[:1]} "
+                     f"({self._remote().get('conflicts')} conflicts)")]
+        self.outcomes[f"{how}: settled"] += 1
+        return []
+
+    def _merged(self, name: str, theirs: str, ours: str, sides: Callable[[], tuple[str, str]]) -> list[tuple[str, str]]:
+        opened = self._until(self.ROW_SECONDS, lambda: (self.app.active_tab() or {}).get("kind") == "merge")
+        untouched = sides() == (ours, theirs)
+        self.app.send_line(f"remote-resolve {q.quote_arg(name)} local", record=False)
+        self._until(self.SETTLE_SECONDS, lambda: not self._remote().get("conflicts"))
+        if not opened:
+            self.outcomes["merge: not opened"] += 1
+            return [("state", f"Merge on the conflict of {name} opened no merge")]
+        if not untouched:
+            self.outcomes["merge: a side taken"] += 1
+            return [("data", f"Merge on the conflict of {name} changed a side before anything was resolved")]
+        self.outcomes["merge: opened"] += 1
+        return []
+
+
+def _text_or_blank(path: Path) -> str:
+    try:
+        return path.read_text(errors="replace")
+    except OSError:
+        return ""
+
+
+HOST_HISTORY_LINES = 1500
+
+
+def history_rows(text: str, tag: str) -> list[int]:
+    """The numbers of the tagged lines a terminal holds, in the order it holds them.
+
+    >>> history_rows("$ seq\\nQA-H7-1\\nQA-H7-2\\n(gap)\\nQA-H7-4\\nQA-H70-9\\n", "QA-H7-")
+    [1, 2, 4]
+    """
+    return [int(n) for n in re.findall(rf"^{re.escape(tag)}(\d+)\s*$", text, re.MULTILINE)]
+
+
+def history_verdict(rows: list[int], last: int) -> str | None:
+    """What is wrong with the lines 1..`last` a terminal paged back in, if anything.
+
+    >>> history_verdict([1, 2, 3, 4], 4), history_verdict([], 4)
+    (None, 'none of its 4 lines')
+    >>> history_verdict([3, 4], 4), history_verdict([1, 2, 4], 4)
+    ('only lines 3 to 4 of 4', 'line 3 missing between 2 and 4')
+    >>> history_verdict([1, 2, 2, 3, 4], 4), history_verdict([3, 1, 2, 4], 4), history_verdict([1, 2, 3], 4)
+    ('line 2 twice', 'line 1 after line 3', 'its last line is 3 of 4')
+    """
+    if not rows:
+        return f"none of its {last} lines"
+    for before, after in zip(rows, rows[1:]):
+        if after < before:
+            return f"line {after} after line {before}"
+        if after == before:
+            return f"line {after} twice"
+        if after != before + 1:
+            return f"line {before + 1} missing between {before} and {after}"
+    if rows[-1] != last:
+        return f"its last line is {rows[-1]} of {last}"
+    if rows[0] != 1:
+        return f"only lines {rows[0]} to {last} of {last}"
+    return None
+
+
+class HostHistory:
+    """A host terminal's history paged back in: a program on the host prints
+    numbered lines, far more than the host sends a terminal it attaches; the
+    app is killed and started again, so the terminal is attached afresh with the
+    tail of what the host holds (a connection that only broke resumes where it
+    was, and has nothing to page); then the terminal is scrolled up until it
+    stops growing.
+
+    What the app owes: every line the program printed, once, in order -- the
+    tail it was given, and above it the pages it fetches from the host as the
+    user scrolls to them."""
+
+    PRINT_SECONDS = 30.0
+    ATTACH_SECONDS = 60.0
+    PAGE_SECONDS = 60.0
+
+    def __init__(self, app: q.App, mirror: Path, wait_staged: Callable[[float], bool | None]):
+        self.app = app
+        self.mirror = mirror
+        self.wait_staged = wait_staged
+        self.outcomes: collections.Counter[str] = collections.Counter()
+
+    def _text(self) -> str:
+        try:
+            return str(self.app.query("terminal-output", {"lines": 20000})["text"])
+        except (q.QaFailure, KeyError):
+            return ""
+
+    def _until(self, seconds: float, done: Callable[[], bool]) -> bool:
+        end = time.monotonic() + seconds * q.SLOW_FACTOR
+        while True:
+            if done():
+                return True
+            if _past(end) or not self.app.alive():
+                return False
+            time.sleep(0.2)  # pragma: no mutate
+
+    def run(self, counter: int, lines: int = HOST_HISTORY_LINES) -> list[tuple[str, str]]:
+        if not RemoteConvergence.settled(_remote_of(self.app, self.mirror)):
+            self.outcomes["not settled"] += 1
+            return []
+        tag = f"QA-H{counter}-"
+        last = f"{tag}{lines}"
+        try:
+            self.app.send_line("set-setting terminal.restore_sessions true", record=False)
+            self.app.send_line("term sh -c " + q.quote_arg(f"seq 1 {lines} | sed s/^/{tag}/; exec sh"), record=False)
+            if not self._until(self.PRINT_SECONDS, lambda: last in self._text()):
+                self.outcomes["not printed"] += 1
+                return []
+            if self.wait_staged(CRASH_SAFETY_STAGED_LIMIT_S * q.SLOW_FACTOR) is False:
+                self.outcomes["session not written"] += 1
+                return []
+            self.app.crash_and_relaunch(restore_workspace=True)
+            if not self._until(self.ATTACH_SECONDS,
+                               lambda: _remote_of(self.app, self.mirror).get("state") == "ready"
+                               and last in self._text()):
+                self.outcomes["tail not back"] += 1
+                return [] if not self.app.alive() else [
+                    ("remote", f"a host terminal that printed {lines} lines did not show its last one again "
+                               f"{self.ATTACH_SECONDS * q.SLOW_FACTOR:.0f} s after the app was started again")]
+            held = len(history_rows(self._text(), tag))
+            self._page_up(tag)
+        except q.QaFailure as error:
+            self.outcomes["not made"] += 1
+            return [] if not self.app.alive() else [("remote", f"a host terminal's history could not be paged: {error}")]
+        if not self.app.alive():
+            self.outcomes["app died"] += 1
+            return []
+        wrong = history_verdict(history_rows(self._text(), tag), lines)
+        self.outcomes["paged" if held < lines else "held whole"] += 1
+        if wrong is None:
+            return []
+        self.outcomes["wrong"] += 1
+        return [("data", f"a host terminal that printed {lines} lines and was given {held} of them when the app "
+                         f"started again holds, scrolled to its top, {wrong}")]
+
+    def _page_up(self, tag: str) -> None:
+        """Wheels the terminal up until its first line is there, or until no
+        line has been gained for a whole page limit."""
+        geometry = self.app.ui().get("terminal")
+        if not geometry:
+            return
+        x, y, w, h = geometry["rect"]
+        rows = history_rows(self._text(), tag)
+        most = len(rows)
+        end = time.monotonic() + self.PAGE_SECONDS * q.SLOW_FACTOR
+        while self.app.alive():
+            if rows and min(rows) == 1:
+                return
+            if len(rows) > most:
+                most = len(rows)
+                end = time.monotonic() + self.PAGE_SECONDS * q.SLOW_FACTOR
+            elif _past(end):
+                return
+            self.app.send_line(f"pointer wheel {x + w / 2:.1f} {y + h / 2:.1f} -40", record=False)
+            time.sleep(0.2)  # pragma: no mutate
+            rows = history_rows(self._text(), tag)
+
+
+PULL_CUT_FILE = "qa-pull-cut.bin"
+PULL_CUT_BLOCK = 64 * 1024
+
+
+def pull_cut_bytes(counter: int, blocks: int = 384) -> bytes:
+    """The file a pull is cut on: `blocks` blocks of 64 KiB, each opening with
+    the fault's number and its own, so any two versions differ in every block
+    and a file mixed from two names the block where one ends.
+
+    >>> a, b = pull_cut_bytes(3, blocks=4), pull_cut_bytes(4, blocks=4)
+    >>> len(a) == len(b) == 4 * PULL_CUT_BLOCK, a[:16], a[PULL_CUT_BLOCK:PULL_CUT_BLOCK + 16]
+    (True, b'pull 3 block 0\\n.', b'pull 3 block 1\\n.')
+    >>> [a[i * PULL_CUT_BLOCK:(i + 1) * PULL_CUT_BLOCK] == b[i * PULL_CUT_BLOCK:(i + 1) * PULL_CUT_BLOCK] for i in range(4)]
+    [False, False, False, False]
+    """
+    return b"".join(f"pull {counter} block {block}\n".encode().ljust(PULL_CUT_BLOCK, b".")
+                    for block in range(blocks))
+
+
+def which_version(data: bytes | None, old: bytes | None, new: bytes) -> str:
+    """What a file cut in its transfer holds: "old", "new", or how it is neither.
+
+    >>> old, new = pull_cut_bytes(1, blocks=3), pull_cut_bytes(2, blocks=3)
+    >>> which_version(old, old, new), which_version(new, old, new), which_version(None, None, new)
+    ('old', 'new', 'old')
+    >>> which_version(new[:PULL_CUT_BLOCK] + old[PULL_CUT_BLOCK:], old, new)
+    'the new content up to byte 65541, then the old (196608 bytes)'
+    >>> which_version(new[:100], old, new), which_version(None, old, new), which_version(b"", None, new)
+    ('the first 100 bytes of the new content', 'no file, where the old content was', 'an empty file')
+    >>> which_version(old[:10] + b"x" + old[11:], old, new)
+    'neither content (196608 bytes, as the new up to byte 5)'
+    """
+    if data == old:
+        return "old"
+    if data == new:
+        return "new"
+    if data is None:
+        return "no file, where the old content was"
+    if not data:
+        return "an empty file"
+    if new.startswith(data):
+        return f"the first {len(data)} bytes of the new content"
+    same = next((at for at in range(min(len(data), len(new))) if data[at] != new[at]), min(len(data), len(new)))
+    if same and old is not None and data[same:] == old[same:]:
+        return f"the new content up to byte {same}, then the old ({len(data)} bytes)"
+    return f"neither content ({len(data)} bytes, as the new up to byte {same})"
+
+
+class PullCut:
+    """A pull cut mid-transfer: the host rewrites a large file, and once the
+    project owes its download the host's server is stopped where it stands
+    and then killed -- a link that dies inside one file's transfer, which a
+    cut between two steps of a run almost never is.
+
+    What the app owes: the file in the mirror is the old content or the new,
+    whole, at the cut and at every look until the new has arrived -- never a
+    part of one or a mix of the two -- and once the link is back the new
+    content arrives without anybody asking twice."""
+
+    START_SECONDS = 20.0
+    ARRIVE_SECONDS = 180.0
+
+    def __init__(self, app: q.App, host: Any, mirror: Path, host_root: Path):
+        self.app = app
+        self.host = host
+        self.mirror = mirror
+        self.host_root = host_root
+        self.outcomes: collections.Counter[str] = collections.Counter()
+
+    def _read(self) -> bytes | None:
+        try:
+            return (self.mirror / PULL_CUT_FILE).read_bytes()
+        except OSError:
+            return None
+
+    def run(self, counter: int) -> list[tuple[str, str]]:
+        remote = _remote_of(self.app, self.mirror)
+        if not RemoteConvergence.settled(remote):
+            self.outcomes["not settled"] += 1
+            return []
+        old = self._read()
+        new = pull_cut_bytes(counter)
+        (self.host_root / PULL_CUT_FILE).write_bytes(new)
+        self._owed(new)
+        self.host.fault("stall")
+        self.host.fault("server")
+        held = which_version(self._read(), old, new)
+        if held not in ("old", "new"):
+            self.outcomes["mixed at the cut"] += 1
+            return [("data", f"a pull cut mid-transfer left {PULL_CUT_FILE} in the mirror as {held}")]
+        self.app.send_line("remote-reconnect", record=False)
+        end = time.monotonic() + self.ARRIVE_SECONDS * q.SLOW_FACTOR
+        while True:
+            now = which_version(self._read(), old, new)
+            if now == "new":
+                self.outcomes[f"cut on the {held}, then whole"] += 1
+                return []
+            if now != "old":
+                self.outcomes["mixed after the cut"] += 1
+                return [("data", f"after a pull cut mid-transfer {PULL_CUT_FILE} was in the mirror as {now}")]
+            if not self.app.alive():
+                self.outcomes["app died"] += 1
+                return []
+            if _past(end):
+                self.outcomes["never arrived"] += 1
+                state = _remote_of(self.app, self.mirror)
+                return [("remote", f"a pull cut mid-transfer did not complete once the link was back: "
+                                   f"{PULL_CUT_FILE} is still the old content after "
+                                   f"{self.ARRIVE_SECONDS * q.SLOW_FACTOR:.0f} s (state {state.get('state')}, "
+                                   f"{state.get('filesPending')} pending)")]
+            time.sleep(0.2)  # pragma: no mutate
+
+    def _owed(self, new: bytes) -> None:
+        """Until the project owes a download or the file is already whole (a
+        fast link): the cut then falls inside the transfer or just past it."""
+        end = time.monotonic() + self.START_SECONDS * q.SLOW_FACTOR
+        while not _past(end):
+            if _remote_of(self.app, self.mirror).get("filesPending") or self._read() == new:
+                return
+            time.sleep(0.02)  # pragma: no mutate
 
 
 NOTES_HUB_OPS = ("create", "rewrite", "append", "delete", "folder", "rename")

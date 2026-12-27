@@ -921,10 +921,6 @@
   static int PendingSaveFormatterCount(const WorkspaceShell& shell) {
     return shell.save_formatter_service_.PendingCount();
   }
-  static const std::vector<plugin::PluginHost::ContributedAuthProvider>& ContributedAuthProviders(
-      const WorkspaceShell& shell) {
-    return shell.plugin_runtime_.Host().ContributedAuthProviders();
-  }
   static void ClearPluginMessages(WorkspaceShell& shell) {
     shell.plugin_runtime_.Host().ClearMessages();
   }
@@ -1101,7 +1097,7 @@
     const std::size_t line_count = entries != nullptr ? entries->size() : 0;
     const WorkspaceShell::LogSurfaceLayout panel_layout =
         shell.ComputeBottomPanelLogLayout(layout, line_count);
-    return SDL_FPoint{panel_layout.content_rect.x + 12.0f,
+    return SDL_FPoint{panel_layout.content_rect.x + ui::kGapL,
                       panel_layout.text_y + panel_layout.line_height * (static_cast<float>(row) + 0.5f)};
   }
   static std::vector<SDL_FRect> OutputBodyPaintedRects(const WorkspaceShell& shell) {

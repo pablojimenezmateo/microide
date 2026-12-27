@@ -2,6 +2,7 @@
 
 #include "platform/AppDirectories.h"
 #include "platform/FsOps.h"
+#include "util/DurableFile.h"
 #include "util/Hex.h"
 #include "util/StringUtil.h"
 #include "util/TextFileIO.h"
@@ -26,6 +27,7 @@ namespace microide::platform {
 namespace {
 
 constexpr std::string_view kInfoExtension = ".trashinfo";
+constexpr int kMoveAttempts = 16;
 constexpr std::size_t kMaxTrashedNameBytes = NAME_MAX - kInfoExtension.size();
 constexpr std::size_t kMaxExtensionBytes = 32;
 
@@ -98,8 +100,18 @@ std::filesystem::path TrashInfoPathFor(const std::filesystem::path& trashed_path
   return trashed_path.parent_path().parent_path() / "info" / (trashed_path.filename().string() + std::string(kInfoExtension));
 }
 
-TrashOperationResult ReserveAndMove(const std::filesystem::path& trash_root, const std::filesystem::path& source,
-                                    const std::filesystem::path& deleted_from) {
+std::optional<TrashedPath> RecordOf(const std::filesystem::path& place) {
+  const std::optional<std::string> info = util::ReadTextFile(TrashInfoPathFor(place));
+  const std::optional<std::string> from = info.has_value() ? InfoValue(*info, "Path=") : std::nullopt;
+  const std::optional<std::string> date = info.has_value() ? InfoValue(*info, "DeletionDate=") : std::nullopt;
+  const auto deleted_at = date.has_value() ? ParseDeletionTimestamp(*date) : std::nullopt;
+  if (!from.has_value() || !deleted_at.has_value()) {
+    return std::nullopt;
+  }
+  return TrashedPath{.trashed = place, .deleted_from = util::PercentDecode(*from), .deleted_at = *deleted_at};
+}
+
+TrashOperationResult ReservePlace(const std::filesystem::path& trash_root, const std::filesystem::path& deleted_from) {
   const std::filesystem::path trash_files = trash_root / "files";
   const std::filesystem::path trash_info = trash_root / "info";
 
@@ -123,8 +135,9 @@ TrashOperationResult ReserveAndMove(const std::filesystem::path& trash_root, con
   for (int attempt = 1; attempt < 10000; ++attempt) {
     const std::string number = attempt == 1 ? std::string() : " " + std::to_string(attempt);
     const std::string candidate_name = util::FileNameWithin(stem, number + extension, kMaxTrashedNameBytes);
-    std::error_code exists_error;
-    if (std::filesystem::exists(trash_files / candidate_name, exists_error)) {
+    std::error_code status_error;
+    if (std::filesystem::symlink_status(trash_files / candidate_name, status_error).type() !=
+        std::filesystem::file_type::not_found) {
       continue;
     }
     const std::filesystem::path candidate_info = trash_info / (candidate_name + std::string(kInfoExtension));
@@ -160,19 +173,23 @@ TrashOperationResult ReserveAndMove(const std::filesystem::path& trash_root, con
       return Failure("Failed to write trash metadata");
     }
 
-    const std::filesystem::path trashed_path = trash_files / candidate_name;
-    if (MovePathNoOverwrite(source, trashed_path)) {
-      return Success(trashed_path);
+    return Success(trash_files / candidate_name);
+  }
+  return Failure("Failed to reserve a trash slot");
+}
+
+TrashOperationResult ReserveAndMove(const std::filesystem::path& trash_root, const std::filesystem::path& source,
+                                    const std::filesystem::path& deleted_from) {
+  for (int attempt = 0; attempt < kMoveAttempts; ++attempt) {
+    TrashOperationResult place = ReservePlace(trash_root, deleted_from);
+    if (!place.ok || MovePathNoOverwrite(source, place.resulting_path)) {
+      return place;
     }
-    std::error_code dest_status_error;
-    const std::filesystem::file_status dest_status =
-        std::filesystem::symlink_status(trashed_path, dest_status_error);
-    if (dest_status.type() != std::filesystem::file_type::not_found) {
-      std::filesystem::remove(candidate_info, error);
-      continue;
+    ForgetTrashInfo(place.resulting_path);
+    std::error_code error;
+    if (std::filesystem::symlink_status(place.resulting_path, error).type() == std::filesystem::file_type::not_found) {
+      return Failure("Failed to move the path to trash");
     }
-    std::filesystem::remove(candidate_info, error);
-    return Failure("Failed to move the path to trash");
   }
   return Failure("Failed to reserve a trash slot");
 }
@@ -182,10 +199,6 @@ TrashOperationResult ReserveAndMove(const std::filesystem::path& trash_root, con
 std::filesystem::path SystemTrashFolder() {
   const std::filesystem::path data_home = ResolveUserDirectory(UserDirectoryKind::Data);
   return data_home.empty() ? std::filesystem::path() : data_home / "Trash";
-}
-
-TrashOperationResult MovePathToTrash(const std::filesystem::path& path) {
-  return MovePathToTrashFolder(SystemTrashFolder(), path, path);
 }
 
 TrashOperationResult MovePathToTrashFolder(const std::filesystem::path& trash, const std::filesystem::path& path,
@@ -210,20 +223,62 @@ TrashOperationResult MovePathToTrashFolder(const std::filesystem::path& trash, c
   return ReserveAndMove(trash, normalized_path, normalized_origin.empty() ? normalized_path : normalized_origin);
 }
 
+TrashOperationResult ReserveTrashPlace(const std::filesystem::path& trash, const std::filesystem::path& deleted_from) {
+  return trash.empty() ? Failure("Could not resolve the home directory for trash")
+                       : ReservePlace(trash, NormalizeAbsolutePath(deleted_from));
+}
+
+bool TrashPlaceIsReserved(const std::filesystem::path& place) {
+  std::error_code error;
+  return std::filesystem::exists(TrashInfoPathFor(place), error) &&
+         std::filesystem::symlink_status(place, error).type() == std::filesystem::file_type::not_found;
+}
+
 std::vector<TrashedPath> ListTrashFolder(const std::filesystem::path& trash) {
   std::vector<TrashedPath> items;
   std::error_code error;
   for (std::filesystem::directory_iterator it(trash / "files", error), end; !error && it != end; it.increment(error)) {
-    const std::optional<std::string> info = util::ReadTextFile(TrashInfoPathFor(it->path()));
-    const std::optional<std::string> from = info.has_value() ? InfoValue(*info, "Path=") : std::nullopt;
-    const std::optional<std::string> date = info.has_value() ? InfoValue(*info, "DeletionDate=") : std::nullopt;
-    const auto deleted_at = date.has_value() ? ParseDeletionTimestamp(*date) : std::nullopt;
-    if (from.has_value() && deleted_at.has_value()) {
-      items.push_back(
-          TrashedPath{.trashed = it->path(), .deleted_from = util::PercentDecode(*from), .deleted_at = *deleted_at});
+    if (std::optional<TrashedPath> item = RecordOf(it->path()); item.has_value()) {
+      items.push_back(std::move(*item));
     }
   }
   return items;
+}
+
+std::optional<TrashedPath> TrashRecordOf(const std::filesystem::path& place) { return RecordOf(place); }
+
+void RemoveAbandonedTrashStaging(const std::filesystem::path& trash) {
+  std::vector<std::filesystem::path> abandoned;
+  std::error_code error;
+  for (std::filesystem::directory_iterator it(trash / "files", error), end; !error && it != end; it.increment(error)) {
+    std::error_code ignored;
+    if (util::TemporaryStagingIsAbandoned(it->path().filename().native()) &&
+        !std::filesystem::exists(TrashInfoPathFor(it->path()), ignored)) {
+      abandoned.push_back(it->path());
+    }
+  }
+  for (const std::filesystem::path& staged : abandoned) {
+    RemovePath(staged);
+  }
+}
+
+std::vector<TrashedPath> ListTrashRecordsWithoutAFile(const std::filesystem::path& trash) {
+  std::vector<TrashedPath> records;
+  std::error_code error;
+  for (std::filesystem::directory_iterator it(trash / "info", error), end; !error && it != end; it.increment(error)) {
+    if (it->path().extension() != kInfoExtension) {
+      continue;
+    }
+    const std::filesystem::path place = trash / "files" / it->path().stem();
+    std::error_code status_error;
+    if (std::filesystem::symlink_status(place, status_error).type() != std::filesystem::file_type::not_found) {
+      continue;
+    }
+    if (std::optional<TrashedPath> record = RecordOf(place); record.has_value()) {
+      records.push_back(std::move(*record));
+    }
+  }
+  return records;
 }
 
 TrashOperationResult RestoreFromTrash(const TrashedPath& item, const std::filesystem::path& destination) {

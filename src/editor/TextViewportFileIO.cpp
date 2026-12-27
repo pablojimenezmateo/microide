@@ -3,6 +3,8 @@
 #include "project/FileWriteGate.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <cstring>
 #include <format>
 #include <string>
 #include <vector>
@@ -15,6 +17,7 @@
 #include "util/TextFileIO.h"
 #include "util/Log.h"
 #include "util/Sha256.h"
+#include "util/TraceFlags.h"
 
 namespace microide::editor {
 namespace {
@@ -62,36 +65,37 @@ LineEndingMetadata AnalyzeLineEndings(std::string_view content) {
   return metadata;
 }
 
-std::string CanonicalizeLineEndingsToLf(std::string_view content,
-                                        const LineEndingMetadata& metadata) {
-  if (!metadata.has_cr) {
-    return std::string(content);
+template <typename Bytes>
+void CanonicalizeLineEndingsInPlace(Bytes& bytes) {
+  char* const data = bytes.data();
+  const char* const end = data + bytes.size();
+  char* out = static_cast<char*>(std::memchr(data, '\r', bytes.size()));
+  if (out == nullptr) {
+    return;
   }
-  std::string normalized;
-  normalized.reserve(content.size());
-  std::size_t i = 0;
-  while (i < content.size()) {
-    const std::size_t next_cr = content.find('\r', i);
-    if (next_cr == std::string_view::npos) {
-      normalized.append(content.substr(i));
-      break;
+  const char* in = out;
+  while (in < end) {
+    *out++ = '\n';
+    ++in;
+    if (in < end && *in == '\n') {
+      ++in;
     }
-    normalized.append(content.substr(i, next_cr - i));
-    normalized.push_back('\n');
-    i = next_cr + 1;
-    if (i < content.size() && content[i] == '\n') {
-      ++i;
-    }
+    const void* const next = std::memchr(in, '\r', static_cast<std::size_t>(end - in));
+    const char* const stop = next != nullptr ? static_cast<const char*>(next) : end;
+    std::memmove(out, in, static_cast<std::size_t>(stop - in));
+    out += stop - in;
+    in = stop;
   }
-  return normalized;
+  bytes.resize(static_cast<std::size_t>(out - data));
 }
 
-std::string CanonicalizeLineEndingsToLf(std::string&& content,
-                                        const LineEndingMetadata& metadata) {
-  if (!metadata.has_cr) {
-    return std::move(content);
+template <typename Bytes>
+Bytes CanonicalLfCopy(std::string_view content, const LineEndingMetadata& metadata) {
+  Bytes canonical(content.begin(), content.end());
+  if (metadata.has_cr) {
+    CanonicalizeLineEndingsInPlace(canonical);
   }
-  return CanonicalizeLineEndingsToLf(std::string_view(content), metadata);
+  return canonical;
 }
 
 std::vector<std::string> SplitOnLineFeedOnly(std::string_view content) {
@@ -107,15 +111,6 @@ std::vector<std::string> SplitOnLineFeedOnly(std::string_view content) {
   return lines;
 }
 
-}
-
-bool TextViewport::StripUtf8Bom(std::string& content, TextEncoding& encoding) {
-  if (encoding == TextEncoding::Bytes || !util::HasUtf8Bom(content)) {
-    return false;
-  }
-  content.erase(0, util::kUtf8Bom.size());
-  encoding = DetectEncoding(content);
-  return true;
 }
 
 bool TextViewport::OpenFile(const std::filesystem::path& path) {
@@ -137,31 +132,48 @@ bool TextViewport::OpenFile(const std::filesystem::path& path) {
   return true;
 }
 
-TextViewport::ClassifiedContent TextViewport::ClassifyContent(std::string bytes) {
+template <typename Bytes>
+TextViewport::ClassifiedContent TextViewport::ClassifyBytes(Bytes bytes) {
   ClassifiedContent classified;
-  classified.raw_content_hash = util::QuickContentHash(bytes);
+  const auto view = [&bytes] { return std::string_view(bytes.data(), bytes.size()); };
+  classified.raw_content_hash = util::QuickContentHash(view());
   classified.raw_size = bytes.size();
 
   LineEndingMetadata metadata;
   {
     util::PerformanceTrace::Scope scope("TextViewport::ClassifyContent::Classify");
-    classified.encoding = DetectEncoding(bytes);
-    classified.utf8_bom = StripUtf8Bom(bytes, classified.encoding);
-    metadata = AnalyzeLineEndings(bytes);
+    classified.encoding = DetectEncoding(view());
+    if (classified.encoding != TextEncoding::Bytes && util::HasUtf8Bom(view())) {
+      bytes.erase(bytes.begin(), bytes.begin() + static_cast<std::ptrdiff_t>(util::kUtf8Bom.size()));
+      classified.encoding = DetectEncoding(view());
+      classified.utf8_bom = true;
+    }
+    metadata = AnalyzeLineEndings(view());
   }
   classified.line_ending = metadata.line_ending;
   classified.mixed_line_endings = metadata.mixed_line_endings;
   if (classified.encoding == TextEncoding::Bytes) {
-    classified.text = std::move(bytes);
+    classified.text = util::OwnedText(std::move(bytes));
     classified.line_ending = LineEnding::LF;
     classified.mixed_line_endings = false;
     return classified;
   }
   {
     util::PerformanceTrace::Scope scope("TextViewport::ClassifyContent::CanonicalizeLineEndings");
-    classified.text = CanonicalizeLineEndingsToLf(std::move(bytes), metadata);
+    if (metadata.has_cr) {
+      CanonicalizeLineEndingsInPlace(bytes);
+    }
+    classified.text = util::OwnedText(std::move(bytes));
   }
   return classified;
+}
+
+TextViewport::ClassifiedContent TextViewport::ClassifyContent(std::string bytes) {
+  return ClassifyBytes(std::move(bytes));
+}
+
+TextViewport::ClassifiedContent TextViewport::ClassifyContent(util::LargeVector<char> bytes) {
+  return ClassifyBytes(std::move(bytes));
 }
 
 bool TextViewport::AdoptClassifiedContent(const std::filesystem::path& path,
@@ -198,10 +210,7 @@ void TextViewport::RecordOpenedContentHash(std::size_t raw_content_hash, std::si
 
 namespace {
 
-bool BufferIoTraceEnabled() {
-  static const bool enabled = util::PerformanceTrace::FlagEnabled("MICROIDE_TRACE_BUFFER_IO");
-  return enabled;
-}
+bool BufferIoTraceEnabled() { return util::trace_flags::kBufferIo; }
 
 void TraceSaveWriting(const TextViewport::PreparedSave& prepared, const TextViewport::WrittenSave& written) {
   if (!BufferIoTraceEnabled()) {
@@ -545,7 +554,7 @@ void TextViewport::LoadContent(std::string_view content,
       encoding = DetectEncoding(content);
     }
     const LineEndingMetadata metadata = AnalyzeLineEndings(content);
-    ResetStateFromText(CanonicalizeLineEndingsToLf(content, metadata), path,
+    ResetStateFromText(util::OwnedText(CanonicalLfCopy<util::LargeVector<char>>(content, metadata)), path,
                        line_ending.value_or(metadata.line_ending),
                        line_ending.has_value() ? false : metadata.mixed_line_endings,
                        encoding, false, false);
@@ -569,7 +578,7 @@ bool TextViewport::ApplyFormattedText(std::string_view text) {
   if (utf8_bom) {
     text.remove_prefix(util::kUtf8Bom.size());
   }
-  const std::string canonical = CanonicalizeLineEndingsToLf(text, AnalyzeLineEndings(text));
+  const std::string canonical = CanonicalLfCopy<std::string>(text, AnalyzeLineEndings(text));
   std::vector<std::string_view> lines;
   for (std::size_t start = 0;;) {
     const std::size_t newline = canonical.find('\n', start);
@@ -622,11 +631,12 @@ std::string TextViewport::SerializeDocumentText(std::optional<LineEnding> line_e
   std::string text(document_->utf8_bom ? util::kUtf8Bom : std::string_view{});
   if (separator == "\n") {
     document_->lines.AppendWholeText(text);
-    return text;
+  } else {
+    std::string newline_joined;
+    document_->lines.AppendWholeText(newline_joined);
+    util::AppendWithNewlinesAs(newline_joined, separator, text);
   }
-  std::string newline_joined;
-  document_->lines.AppendWholeText(newline_joined);
-  util::AppendWithNewlinesAs(newline_joined, separator, text);
+  util::AddPerformanceCounter(util::PerfCounterId::EditorDocumentSerializedBytes, text.size());
   return text;
 }
 
@@ -771,18 +781,13 @@ TextViewport::TextEncoding TextViewport::DetectEncoding(LineSpan lines) {
   return ascii_only ? TextEncoding::ASCII : TextEncoding::UTF8;
 }
 
+void TextViewport::TextSnapshot::CountSerialized(std::size_t bytes) {
+  util::AddPerformanceCounter(util::PerfCounterId::EditorDocumentSerializedBytes, bytes);
+}
+
 std::string TextViewport::TextSnapshot::Serialize() const {
-  const std::string_view separator = util::LineEndingSeparator(line_ending);
   std::string text;
-  text.reserve(lines.ByteSize() + lines.LineCount() * separator.size());
-  bool first = true;
-  lines.ForEachLine([&](std::string_view line) {
-    if (!first) {
-      text += separator;
-    }
-    first = false;
-    text += line;
-  });
+  AppendTo(text);
   return text;
 }
 

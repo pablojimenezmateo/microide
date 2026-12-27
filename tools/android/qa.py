@@ -8,7 +8,7 @@ emulator reaches it as 10.0.2.2) with the real microide-server installed in its
 HOME, and a second sshd as a jump host to it. Whatever happens, the emulator and
 the sshds it started are stopped.
 
-    tools/android/qa.py --server PATH --sshd PATH [--out DIR] [--serial SERIAL]
+    tools/android/qa.py --server PATH --sshd PATH --desktop PATH [--out DIR] [--serial SERIAL]
 
 --serial drives an emulator that is already running and leaves it running; it
 skips the boot and the instrumentation tests, for working on the flows.
@@ -32,7 +32,9 @@ import time
 from pathlib import Path
 
 from device import ADB, Device, Emulator, Failure, PIN, log, run
+from pc_client import PcClient
 from stall import TestEvents, unlocked_within
+from two_machines import two_machine_flows
 
 PACKAGE = "dev.pjimenez.microide"
 UNLOCK_WINDOW_SECONDS = 60
@@ -122,6 +124,16 @@ class Sshd:
                 pending.append(child)
         return found
 
+    def background_links(self):
+        found = 0
+        for pid in self.sessions():
+            try:
+                arguments = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+            except OSError:
+                continue
+            found += arguments[:1] != [b"sh"] and b"--scope" in arguments and b"background" in arguments
+        return found
+
     def drop_connections(self):
         for pid in self.sessions():
             try:
@@ -132,6 +144,9 @@ class Sshd:
     def pause(self):
         os.kill(self.process.pid, signal.SIGSTOP)
         self.drop_connections()
+
+    def resume(self):
+        os.kill(self.process.pid, signal.SIGCONT)
 
     def installed_server(self):
         return self.home / ".local/share/microide/server/microide-server"
@@ -410,16 +425,20 @@ def refused_save_flow(device, work):
     device.shell(f"run-as {PACKAGE} chmod 700 files/notes/Work")
     device.shell(f"run-as {PACKAGE} sh -c 'echo theirs > files/notes/Work/kept.md'")
     device.shell(f"am start -W -n {PACKAGE}/.MainActivity")
-    device.wait("Hosts")
+    device.wait_start("This note changed elsewhere in the same place.")
+    device.wait("theirs")
     wait_for_file(work / "kept.md", "theirs\n", timeout=60)
     deadline = time.monotonic() + 60
     while [copy.read_text() for copy in work.glob("kept (conflict*.md")] != ["mine"]:
         if time.monotonic() > deadline:
             raise Failure(f"the text typed before the app ended is not kept: {sorted(work.iterdir())}")
         time.sleep(0.2)
+    for _ in ("the folder", "the notes", "the hosts"):
+        device.tap("Back")
+    device.wait("Hosts")
 
 
-def notes_flows(device, sshd):
+def notes_flows(device, sshd, pc):
     log("notes: sync with the hub")
     work = sshd.home / ".local/share/microide/notes/Work"
     folder = sshd.home
@@ -442,6 +461,8 @@ def notes_flows(device, sshd):
     notes_list_flows(device, work.parent)
     device.tap("Back")
     refused_save_flow(device, work)
+    with pc:
+        two_machine_flows(device, sshd, pc, PACKAGE, end_in_background)
 
     log("notes: no hub")
     toggle_notes_hub(device)
@@ -632,6 +653,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--server", required=True, type=Path, help="the microide-server the private host runs")
     parser.add_argument("--sshd", required=True, type=Path, help="the sshd binary for the private host")
+    parser.add_argument("--desktop", required=True, type=Path, help="the microide binary of the PC on the same hub")
     parser.add_argument("--out", type=Path, default=ROOT / "build/android-qa", help="screenshots of failures")
     parser.add_argument("--serial", help="drive this running emulator; skip the boot and the instrumentation tests")
     parser.add_argument("--only-tests", action="store_true", help="run the instrumentation tests and none of the flows")
@@ -669,7 +691,7 @@ def main():
         host_flows(device, sshd)
         window_flows(device)
         device.tap("Back")
-        notes_flows(device, sshd)
+        notes_flows(device, sshd, PcClient(args.desktop.resolve(), sshd, args.out))
         device.tap("qa")
         connection_flows(device, sshd)
         jump_flows(device, sshd, jump)

@@ -9,30 +9,43 @@ class ControlsAreTouchTargetsTest {
     private val ui = File("src/main/kotlin/dev/pjimenez/microide/ui")
     private val controls = File(ui, "theme/Controls.kt").readText()
     private val sources = ui.walkTopDown().filter { it.extension == "kt" }.toList()
-    private val tapped = Regex("""\.(clickable|toggleable|selectable)\s*\(""")
+    private val tapped = Regex("""\.(clickable|combinedClickable|toggleable|selectable|pointerInput)\s*\(""")
+    private val linked = Regex("""\bLinkAnnotation\.""")
     private val tall = Regex("""\.heightIn\s*\(\s*min\s*=\s*TouchHeight\s*\)""")
+    private val tallAndWide = Regex("""\.sizeIn\s*\(\s*minWidth\s*=\s*TouchHeight\s*,\s*minHeight\s*=\s*TouchHeight\s*\)""")
+    private val narrowByDesign = mapOf("terminal/KeyRow.kt: Modifier" to "the adjacent keys of a keyboard row")
+    private val linksInText = setOf("NoteScreen.kt")
 
-    private fun functions(source: String): Map<String, String> {
-        val starts = Regex("""(?m)^(?:private\s+|internal\s+)?fun\s+(?:<[^>]+>\s+)?(\w+)""").findAll(source).toList()
-        return starts.mapIndexed { at, start ->
-            start.groupValues[1] to source.substring(start.range.first, starts.getOrNull(at + 1)?.range?.first ?: source.length)
-        }.toMap()
-    }
+    private fun tappedIn(source: String): Map<String, String> = functionsOf(source).filter { (_, body) -> tapped.containsMatchIn(body) }
 
     private fun shortTargets(source: String): List<String> =
-        functions(source).filter { (_, body) -> tapped.containsMatchIn(body) && !tall.containsMatchIn(body) }.keys.toList()
+        tappedIn(source).filter { (_, body) -> !tall.containsMatchIn(body) && !tallAndWide.containsMatchIn(body) }.keys.toList()
+
+    private fun narrowTargets(source: String): List<String> =
+        tappedIn(source).filter { (_, body) -> !tallAndWide.containsMatchIn(body) }.keys.toList()
+
+    private fun inEverySource(found: (String) -> List<String>): List<String> =
+        sources.flatMap { file -> found(file.readText()).map { "${file.relativeTo(ui)}: $it" } }
 
     @Test
     fun theControlsAreFound() {
-        val tappedControls = functions(controls).filter { (_, body) -> tapped.containsMatchIn(body) }.keys
-        assertTrue("the tapped controls are where this test looks: $tappedControls", tappedControls.containsAll(listOf("PrimaryAction", "TextAction", "TextToggle", "PickOne", "ListRow")))
+        assertTrue("the tapped controls are where this test looks: ${tappedIn(controls).keys}", tappedIn(controls).keys.containsAll(listOf("PrimaryAction", "TextAction", "TextToggle", "PickOne", "ListRow")))
+    }
+
+    @Test
+    fun theKeyRowIsFound() {
+        val keyRow = tappedIn(File(ui, "terminal/KeyRow.kt").readText()).keys
+        assertEquals("the key row's keys take their presses in one place", setOf("Modifier"), keyRow)
     }
 
     @Test
     fun theRuleSeesATargetWithoutTheMinimum() {
         val short = "fun Short() {\n    Box(Modifier.clickable(onClick = {}).padding(GapM))\n}\n"
         val tall = "fun Tall() {\n    Box(Modifier.heightIn(min = TouchHeight).toggleable(on, onValueChange = {}))\n}\n"
-        assertEquals(listOf("Short"), shortTargets(short + tall))
+        val pressed = "fun Pressed() {\n    Box(Modifier.pointerInput(Unit) { awaitEachGesture {} })\n}\n"
+        val whole = "fun Whole() {\n    Box(Modifier.sizeIn(minWidth = TouchHeight, minHeight = TouchHeight).clickable(onClick = {}))\n}\n"
+        assertEquals(listOf("Short", "Pressed"), shortTargets(short + tall + pressed + whole))
+        assertEquals(listOf("Short", "Tall", "Pressed"), narrowTargets(short + tall + pressed + whole))
     }
 
     @Test
@@ -42,7 +55,21 @@ class ControlsAreTouchTargetsTest {
 
     @Test
     fun everythingTappedIsAtLeastATouchHigh() {
-        val found = sources.flatMap { file -> shortTargets(file.readText()).map { "${file.relativeTo(ui)}: $it" } }
-        assertEquals("what is tapped declares heightIn(min = TouchHeight), or is a control of ui/theme that does", emptyList<String>(), found)
+        assertEquals("what is tapped declares the TouchHeight minimum, or is a control of ui/theme that does", emptyList<String>(), inEverySource(::shortTargets))
+    }
+
+    @Test
+    fun everythingTappedIsAtLeastATouchWideButWhatIsNarrowByDesign() {
+        assertEquals(
+            "what is tapped declares sizeIn(minWidth = TouchHeight, minHeight = TouchHeight); what the guideline exempts is listed here with its reason",
+            narrowByDesign.keys.toList(),
+            inEverySource(::narrowTargets),
+        )
+    }
+
+    @Test
+    fun aLinkInsideTextIsOnlyANotesOwn() {
+        val files = sources.filter { linked.containsMatchIn(it.readText()) }.map { it.name }.toSet()
+        assertEquals("a link in running text is as small as its text; only a note's text has them", linksInText, files)
     }
 }

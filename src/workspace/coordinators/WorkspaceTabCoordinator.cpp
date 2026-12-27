@@ -689,11 +689,9 @@ void TabCoordinator::CloseInFocusedGroup(std::size_t index) {
   MaybeNotifyLspClose(closing_tab);
   CancelPendingAsyncRead(closing_tab);
   RememberClosedEditor(closing_tab);
-  const std::uint64_t closed_id = closing_tab.stable_id;
-  const std::uint64_t closed_bytes = TabContentBytes(closing_tab);
-
+  TabEntry closed = std::move(state_.focused_group().open_tabs[index]);
   state_.focused_group().open_tabs.erase(state_.focused_group().open_tabs.begin() + static_cast<std::ptrdiff_t>(index));
-  util::InvokeIfSet(operations_.tab_closed, closed_id, closed_bytes);
+  util::InvokeIfSet(operations_.tab_closed, closed);
 
   if (state_.focused_group().open_tabs.empty()) {
     if (state_.editor_groups.size() >= 2) {

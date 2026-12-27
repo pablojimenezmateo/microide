@@ -84,6 +84,28 @@ void EncodeManifestRows(const ManifestRow* rows, std::size_t count, std::string&
   EncodeRows(count, [rows](std::size_t i) -> const ManifestRow& { return rows[i]; }, out);
 }
 
+bool LinkTargetStaysInRoot(std::string_view link_path, std::string_view target) {
+  if (target.empty() || target.front() == '/' || target.find('\0') != std::string_view::npos) {
+    return false;
+  }
+  auto folders_above = std::count(link_path.begin(), link_path.end(), '/');
+  bool entered_a_folder = false;
+  while (!target.empty()) {
+    const std::size_t slash = target.find('/');
+    const std::string_view component = target.substr(0, slash);
+    target = slash == std::string_view::npos ? std::string_view() : target.substr(slash + 1);
+    if (component == "..") {
+      if (entered_a_folder || folders_above == 0) {
+        return false;
+      }
+      --folders_above;
+    } else if (!component.empty() && component != ".") {
+      entered_a_folder = true;
+    }
+  }
+  return true;
+}
+
 bool DecodeManifestRows(std::string_view bytes, std::vector<ManifestRow>& rows, bool* path_outside_root) {
   const std::size_t original = rows.size();
   ByteReader in(bytes);
@@ -136,6 +158,12 @@ bool DecodeManifestRows(std::string_view bytes, std::vector<ManifestRow>& rows, 
       row.link_target = std::string(in.Bytes(kMaxManifestPathBytes));
       if (in.failed() || row.link_target.empty() ||
           row.link_target.find('\0') != std::string::npos) {
+        return fail();
+      }
+      if (!LinkTargetStaysInRoot(row.path, row.link_target)) {
+        if (path_outside_root != nullptr) {
+          *path_outside_root = true;
+        }
         return fail();
       }
     }

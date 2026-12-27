@@ -31,6 +31,10 @@
 
 namespace microide::editor {
 
+inline constexpr float kEditorTextTopInset = 8.0f;
+inline constexpr float kEditorVerticalReserve = 12.0f;
+inline constexpr float kEditorInlineTextRightInset = 12.0f;
+
 struct EditorViewMetrics {
   float gutter_width = 56.0f;
   float text_x = 0.0f;

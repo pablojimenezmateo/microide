@@ -6,6 +6,7 @@
 
 #include "util/PerformanceCounters.h"
 #include "workspace/SidebarMetrics.h"
+#include "editor/EditorViewRenderer.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/state/WorkspaceInteractionState.h"
 
@@ -414,18 +415,6 @@ std::size_t AdjacentEditorGroup(const EditorGroupRectsLayout& rects,
   return best;
 }
 
-std::optional<SDL_FRect> UnionOptionalRects(std::optional<SDL_FRect> lhs,
-                                            const SDL_FRect& rhs) {
-  if (!lhs.has_value()) {
-    return rhs;
-  }
-  const float x = std::min(lhs->x, rhs.x);
-  const float y = std::min(lhs->y, rhs.y);
-  const float right = std::max(lhs->x + lhs->w, rhs.x + rhs.w);
-  const float bottom = std::max(lhs->y + lhs->h, rhs.y + rhs.h);
-  return MakeRect(x, y, right - x, bottom - y);
-}
-
 namespace {
 constexpr float kSideSurfaceMinWidth = 120.0f;
 constexpr float kSidebarMinWidth = kSideSurfaceMinWidth + ui::kRailWidth;
@@ -461,14 +450,14 @@ float ClampRightPaneWidth(float width, float window_width, float sidebar_width, 
 float ClampBottomPanelHeight(float height, float window_height, float editor_area_min_height) {
   const float content_height =
       std::max(0.0f, window_height - ui::kHeaderHeight - ui::kTabStripHeight - ui::kTabStripHeight);
-  const float viable_min_height = ui::kHeaderHeight + kScrollbarThickness + 14.0f;
+  const float viable_min_height = ui::kHeaderHeight + kScrollbarThickness + ui::kGapS + ui::kGapL;
   const float min_height = std::min(viable_min_height, content_height);
   const float max_height = std::max(min_height, content_height - editor_area_min_height);
   return std::clamp(height, min_height, max_height);
 }
 
 int BottomPanelVisibleRowsForHeight(float panel_height, float line_height) {
-  const float available_height = panel_height - ui::kHeaderHeight - 18.0f;
+  const float available_height = panel_height - ui::kHeaderHeight - (editor::kEditorTextTopInset + ui::kGapL);
   if (line_height <= 0.0f) {
     return 1;
   }
@@ -659,7 +648,7 @@ std::optional<std::size_t> BottomPanelLineIndexAtY(float text_y,
 
 SDL_FRect ComputeMenuOverflowPopupRect(const SDL_FRect& chevron_rect, std::size_t item_count) {
   const float resolved_count = std::max<std::size_t>(1, item_count);
-  const float height = 8.0f + kWorkspaceMenuPopupItemHeight * static_cast<float>(resolved_count);
+  const float height = 2.0f * ui::kGapS + kWorkspaceMenuPopupItemHeight * static_cast<float>(resolved_count);
   const float width = std::max(160.0f, chevron_rect.w + 132.0f);
   const float leftward = chevron_rect.x + chevron_rect.w - width;
   return MakeRect(leftward < 0.0f ? chevron_rect.x : leftward, chevron_rect.y + chevron_rect.h, width, height);
@@ -668,7 +657,7 @@ SDL_FRect ComputeMenuOverflowPopupRect(const SDL_FRect& chevron_rect, std::size_
 SDL_FRect MenuOverflowPopupRowRect(const SDL_FRect& popup, std::size_t index) {
   return MakeRect(popup.x + 4.0f,
                   popup.y + 4.0f + static_cast<float>(index) * kWorkspaceMenuPopupItemHeight,
-                  popup.w - 8.0f, kWorkspaceMenuPopupItemHeight);
+                  popup.w - 2.0f * ui::kGapS, kWorkspaceMenuPopupItemHeight);
 }
 
 std::optional<std::size_t> MenuOverflowPopupRowAt(const SDL_FRect& popup,
@@ -806,7 +795,7 @@ PromptSurfaceGeometry PromptGeometryOfDialog(const SDL_FRect& dialog, int button
   PromptSurfaceGeometry geometry;
   geometry.dialog = dialog;
   geometry.input =
-      MakeRect(geometry.dialog.x + 16.0f, geometry.dialog.y + 98.0f, geometry.dialog.w - 32.0f, kPromptSurfaceInputHeight);
+      MakeRect(geometry.dialog.x + kPromptDialogInset, geometry.dialog.y + 98.0f, geometry.dialog.w - 2.0f * kPromptDialogInset, kPromptSurfaceInputHeight);
   const int resolved_count = std::max(1, button_count);
   geometry.buttons.reserve(static_cast<std::size_t>(resolved_count));
   LayOutDialogFooter(geometry.dialog, resolved_count, kPromptSurfaceButtonWidth, kPromptSurfaceButtonHeight,

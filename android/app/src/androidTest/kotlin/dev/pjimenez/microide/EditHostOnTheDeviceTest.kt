@@ -34,6 +34,7 @@ class EditHostOnTheDeviceTest {
 
     @Before
     fun freshBridge() {
+        compose.awaitOffScreenWork()
         val root = File(compose.activity.cacheDir, "edit-host-test").apply {
             deleteRecursively()
             mkdirs()

@@ -1,10 +1,10 @@
 diff --git a/src/workspace/CompareInput.h b/src/workspace/CompareInput.h
-index 3bae11a65..9f9a2f4db 100644
+index f01b8f486..39bc4a0b5 100644
 --- a/src/workspace/CompareInput.h
 +++ b/src/workspace/CompareInput.h
-@@ -4,12 +4,17 @@
- #include <optional>
- #include <string>
+@@ -7,12 +7,17 @@
+ 
+ #include "util/OwnedText.h"
  
 +namespace microide::editor {
 +class DiagnosticsStore;

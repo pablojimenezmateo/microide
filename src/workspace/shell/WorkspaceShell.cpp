@@ -510,10 +510,8 @@ void WorkspaceShell::NormalizeSidebarViewSelection() {
 
 std::vector<WorkspaceShell::VisibleStatusItem> WorkspaceShell::ComputeVisibleStatusItems(
     const SDL_FRect& breadcrumb) const {
-  static constexpr float kItemPadding = ui::kGapM;
   static constexpr float kItemGap = ui::kGapM;
   static constexpr float kInset = ui::kGapL;
-  static constexpr float kIconSlot = 16.0f;
   static constexpr float kProgressSlot = 34.0f;
   static const StatusItemView kLspActivity{.id = "lsp-activity",
                                            .text = "LSP: Working…",
@@ -529,9 +527,9 @@ std::vector<WorkspaceShell::VisibleStatusItem> WorkspaceShell::ComputeVisibleSta
   visible.reserve(items.size() + 1);
 
   const auto item_width = [&](const StatusItemView& item) {
-    float width = text_renderer_.MeasureWidth(item.text) + kItemPadding * 2.0f;
+    float width = text_renderer_.MeasureWidth(item.text) + ui::kStatusItemPadding * 2.0f;
     if (!item.icon.empty() && editor::GutterIconRegistry::ResolveShape(item.icon)) {
-      width += kIconSlot;
+      width += ui::kStatusItemIconSlot;
     }
     if (item.progress >= 0.0f) {
       width += kProgressSlot;

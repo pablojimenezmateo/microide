@@ -71,7 +71,7 @@ std::optional<editor::EditorViewMetrics> FastEditorPointerMetricsFromViewportSta
   util::PerformanceTrace::Scope perf_scope("EditorMouseCoordinator::FastPointerMetrics");
   const float line_height = std::max(1.0f, text_renderer.LineHeight());
   const int max_total_rows =
-      std::max(1, static_cast<int>(std::floor((editor_rect.h - 12.0f) / line_height)));
+      std::max(1, static_cast<int>(std::floor((editor_rect.h - editor::kEditorVerticalReserve) / line_height)));
   const std::size_t visible_rows = viewport.visible_lines();
   if (visible_rows == 0 || visible_rows > static_cast<std::size_t>(max_total_rows)) {
     return std::nullopt;

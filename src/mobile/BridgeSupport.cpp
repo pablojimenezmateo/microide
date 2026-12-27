@@ -25,7 +25,9 @@ char* Done(util::JsonObject fields) {
   return Emit(fields);
 }
 
-std::string_view Text(const char* text) { return text != nullptr ? std::string_view(text) : std::string_view(); }
+std::string_view Text(MiText text) {
+  return text.bytes != nullptr ? std::string_view(text.bytes, text.size) : std::string_view();
+}
 
 std::optional<SecretBytes> Transform(MiTransform transform, void* context, std::string_view input) {
   if (transform == nullptr) {

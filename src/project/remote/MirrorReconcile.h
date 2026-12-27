@@ -32,6 +32,7 @@ struct ReconcileInputs {
   bool synced_once = false;
   std::function<bool(const std::string&)> change_underway;
   std::function<bool(const std::string&)> save_waits;
+  std::function<bool(std::uint64_t bytes)> pull_waits;
 };
 
 struct Reconciled {
@@ -72,8 +73,7 @@ struct ListingDiff {
   std::vector<std::string> acknowledged;
   std::vector<Unlisted> unlisted;
 };
-[[nodiscard]] ListingDiff AgainstListing(const MirrorStore& store, const std::vector<ManifestRow>& rows,
-                                         std::uint64_t manifest_id);
+[[nodiscard]] ListingDiff AgainstListing(const MirrorStore& store, const std::vector<ManifestRow>& rows);
 [[nodiscard]] std::vector<Unlisted> UnlistedByDelta(const MirrorStore& store, const std::vector<std::string>& deleted,
                                                     std::uint64_t manifest_id);
 

@@ -178,7 +178,6 @@
   using VisibleStripTab = workspace::VisibleStripTab;
   using TabStripOverflowControls = workspace::TabStripOverflowControls;
 
-
   struct VisibleWindowControlButton {
     WindowControlButtonId id = WindowControlButtonId::Minimize;
     SDL_FRect rect{};
@@ -203,7 +202,6 @@
   };
 
   using EditorPaneLayouts = util::InlineVector<EditorPaneLayout, kMaxEditorGroups>;
-
 
  private:
 
@@ -281,7 +279,6 @@
   std::vector<std::string> OrderedSidebarViewIds() const;
   void NormalizeSidebarViewSelection();
   void RebuildPhase3Registries(bool reconcile_language_servers = true);
-  void RebuildPhase4Registries();
   void RebuildPresentationRegistries();
   std::vector<VisibleStatusItem> ComputeVisibleStatusItems(const SDL_FRect& breadcrumb) const;
   std::optional<SDL_FRect> ActiveSubmenuRect(const SDL_FRect& menu_bar) const;
@@ -1076,11 +1073,8 @@
     if (damage_generation_ == since) request_redraw();
   }
   void QueueEditorHoverRefresh();
-  std::optional<SDL_FRect> CurrentEditorLineRangeRect(std::size_t start_line,
-                                                      std::size_t end_line) const;
   std::optional<SDL_FRect> CurrentCompareRowRangeRect(std::size_t start_row,
                                                       std::size_t end_row) const;
-  std::optional<SDL_FRect> CurrentMergeConflictRect(std::size_t conflict_index) const;
   std::optional<Uint32> NextCaretBlinkDelayMs() const;
   Uint64 AutosaveDelayMs() const;
   void MaybeArmAutosaveTimer();
@@ -1207,10 +1201,7 @@
   SaveParticipantRegistry save_participant_registry_;
   CompletionRegistry completion_registry_;
   CodeActionRegistry code_action_registry_;
-  ToolRegistry tool_registry_;
   TestController test_controller_;
-  ScmRegistry scm_registry_;
-  AnnotationRegistry annotation_registry_;
   WorkspaceFileIconRegistry file_icon_registry_;
   VirtualDocumentRegistry virtual_document_registry_;
   PersistenceService persistence_service_;

@@ -97,27 +97,16 @@ struct MirrorSession {
   }
 
   void Settle() {
-    Expect(WaitUntil([&]() {
-             engine->Flush();
-             return !engine->status().Busy();
-           }, std::chrono::seconds(30)),
-           "the engine finishes what it was asked and what followed from it");
+    Await([&]() {
+            engine->Flush();
+            return !engine->status().Busy();
+          },
+          "the engine finishes what it was asked and what followed from it");
   }
 
   std::filesystem::path Tree(std::string_view path) const {
     return mirror_dir / "tree" / std::string(path);
   }
 };
-
-inline bool WaitFor(const std::function<bool()>& done, std::chrono::milliseconds timeout) {
-  const auto deadline = std::chrono::steady_clock::now() + timeout;
-  while (std::chrono::steady_clock::now() < deadline) {
-    if (done()) {
-      return true;
-    }
-    std::this_thread::sleep_for(std::chrono::milliseconds(20));
-  }
-  return done();
-}
 
 }

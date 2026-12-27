@@ -72,7 +72,8 @@ std::optional<CompareSideTexts> ReadCompareSides(const std::filesystem::path& ro
     const std::optional<bool> exists =
         left_loaded ? loaded->built_options.left_exists : compare_tab.build_options.left_exists;
     sides.left_exists = exists.value_or(false);
-    sides.left = sides.left_exists ? *(left_loaded ? loaded->left : compare_tab.left_content) : std::string();
+    sides.left = sides.left_exists ? std::string((left_loaded ? loaded->left : compare_tab.left_content)->view())
+                                   : std::string();
   } else if (!read_commit(left_path, compare_tab.commit_hash, sides.left, sides.left_exists)) {
     return std::nullopt;
   }
@@ -265,7 +266,7 @@ workspace::CompareSurfaceLayout WorkspaceShell::ComputeCompareSurfaceLayout(cons
         editor_text_renderer_.MeasureWidth(std::string_view{
             line_count_buf.data(),
             static_cast<std::size_t>(line_count_end - line_count_buf.data())}) +
-            12.0f);
+            2.0f * ui::kGapM);
     layout.divider_width = std::max(1.0f, std::ceil(editor_text_renderer_.CharWidth()));
     layout.header_y = rect.y + std::min(ui::kHeaderHeight, std::max(0.0f, rect.h));
     layout.rows_y = layout.header_y + layout.line_height + 6.0f;
@@ -275,9 +276,9 @@ workspace::CompareSurfaceLayout WorkspaceShell::ComputeCompareSurfaceLayout(cons
     const float reserved_height =
         reserve_horizontal ? (kWorkspaceScrollbarThickness + kWorkspaceScrollbarInset) : 0.0f;
     const float char_width = std::max(1.0f, editor_text_renderer_.CharWidth());
-    const float min_pane_width = 8.0f + char_width;
+    const float min_pane_width = kDiffPaneInset + char_width;
     layout.divider_width = std::min(layout.divider_width, std::max(1.0f, rect.w - reserved_width));
-    const float margin = std::clamp((rect.w - reserved_width - layout.divider_width) * 0.5f, 0.0f, 8.0f);
+    const float margin = std::clamp((rect.w - reserved_width - layout.divider_width) * 0.5f, 0.0f, kDiffPaneInset);
     layout.left_x = rect.x + margin;
     const float fixed_width = reserved_width + layout.divider_width + margin * 2.0f;
     layout.gutter_width = std::min(layout.gutter_width, std::max(0.0f, (rect.w - fixed_width) * 0.5f));
@@ -293,12 +294,12 @@ workspace::CompareSurfaceLayout WorkspaceShell::ComputeCompareSurfaceLayout(cons
     layout.center_x = layout.left_x + layout.gutter_width + layout.left_width;
     layout.right_x = layout.center_x + layout.divider_width;
 
-    const float row_region_height = rect.h - reserved_height - (layout.rows_y - rect.y) - 8.0f;
+    const float row_region_height = rect.h - reserved_height - (layout.rows_y - rect.y) - kDiffPaneInset;
     layout.visible_rows = std::max(
         1, static_cast<int>(row_region_height / std::max(1.0f, layout.line_height)));
 
-    const float left_pane_text_width = std::max(0.0f, layout.left_width - 8.0f);
-    const float right_pane_text_width = std::max(0.0f, layout.right_width - 8.0f);
+    const float left_pane_text_width = std::max(0.0f, layout.left_width - kDiffPaneInset);
+    const float right_pane_text_width = std::max(0.0f, layout.right_width - kDiffPaneInset);
     layout.left_visible_columns = std::max<std::size_t>(
         1, static_cast<std::size_t>(std::floor(left_pane_text_width / char_width)));
     layout.right_visible_columns = std::max<std::size_t>(
@@ -566,7 +567,9 @@ void WorkspaceShell::RefreshCompareTabDerivedState(CompareTabState& compare_tab)
   if (model_stale) {
     util::PerformanceTrace::Scope rebuild_scope(
         "WorkspaceShell::RefreshCompareTabDerivedState::RebuildModel");
-    std::string right_content = compare_tab.right_viewport.SerializeDocumentText(right_line_ending);
+    compare::CompareTextBuffer right_text =
+        PooledCompareText(compare_tab.right_viewport.SnapshotDocumentText(right_line_ending));
+    const std::string_view right_content = *right_text;
     const bool windows_describe_model =
         !compare_tab.token_windows_stale && compare_tab.derived_fingerprint_valid &&
         compare_tab.derived_syntax == compare_tab.build_options.syntax;
@@ -575,7 +578,7 @@ void WorkspaceShell::RefreshCompareTabDerivedState(CompareTabState& compare_tab)
             ? std::numeric_limits<std::size_t>::max()
             : 0;
     if (windows_describe_model) {
-      const std::string& before = *compare_tab.model.right_source;
+      const std::string_view before = *compare_tab.model.right_source;
       const std::size_t shared = util::CommonPrefixBytes(before, right_content);
       right_first_changed_line =
           shared == before.size() && shared == right_content.size()
@@ -584,8 +587,7 @@ void WorkspaceShell::RefreshCompareTabDerivedState(CompareTabState& compare_tab)
                                                     right_content.begin() + static_cast<std::ptrdiff_t>(shared), '\n'));
     }
     compare::BuildCompareModelInto(compare_tab.model, compare_tab.left_content,
-                                   compare::MakeCompareText(std::move(right_content)),
-                                   compare_tab.build_options);
+                                   std::move(right_text), compare_tab.build_options);
     const std::size_t left_line_count =
         compare_tab.derived_fingerprint_valid &&
                 compare_tab.derived_left_content == compare_tab.left_content

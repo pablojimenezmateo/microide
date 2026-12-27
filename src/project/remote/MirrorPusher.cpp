@@ -26,6 +26,9 @@ std::optional<MirrorPush> MirrorPusher::ReadPush(const std::string& path) {
   if (held == nullptr || !held->push_pending) {
     return std::nullopt;
   }
+  if (engine_.push_waits(path, SizeHere(store_.tree() / path))) {
+    return std::nullopt;
+  }
   MirrorPush push{.path = path, .entry = *held, .content = {}, .sent = {}};
   const FileOpResult read = ReadTreeFile(store_.tree(), path, kMaxPushBytes,
                                          [&](std::string_view chunk) { push.content.append(chunk); });

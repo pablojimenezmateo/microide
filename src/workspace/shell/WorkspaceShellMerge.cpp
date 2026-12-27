@@ -54,17 +54,17 @@ workspace::MergeSurfaceLayout WorkspaceShell::ComputeMergeSurfaceLayout(const SD
                  editor_text_renderer_.MeasureWidth(std::string_view{
                      line_count_buf.data(),
                      static_cast<std::size_t>(line_count_end - line_count_buf.data())}) +
-                     12.0f);
+                     2.0f * ui::kGapM);
     layout.divider_width = 16.0f;
     layout.base_band_y = rect.y + std::min(ui::kHeaderHeight, rect.h) + kMergeHeaderRowGap;
     const float base_band_height =
         merge_tab.base_pane_visible && !merge_tab.model.base_lines.empty()
             ? layout.line_height *
                       static_cast<float>(std::min<std::size_t>(4, merge_tab.model.base_lines.size()) + 1) +
-                  8.0f
+                  ui::kGapXs + ui::kGapM
             : 0.0f;
     layout.header_y = layout.base_band_y + base_band_height;
-    layout.rows_y = layout.header_y + layout.line_height + 8.0f;
+    layout.rows_y = layout.header_y + layout.line_height + editor::kEditorTextTopInset;
 
     const float reserved_width = reserve_vertical
                                      ? (kWorkspaceScrollbarThickness +
@@ -75,10 +75,10 @@ workspace::MergeSurfaceLayout WorkspaceShell::ComputeMergeSurfaceLayout(const SD
                                          kWorkspaceScrollbarInset)
                                       : 0.0f;
     const float char_width = std::max(1.0f, editor_text_renderer_.CharWidth());
-    const float min_pane_width = 8.0f + char_width;
+    const float min_pane_width = kDiffPaneInset + char_width;
     layout.divider_width = std::min(layout.divider_width, std::max(1.0f, (rect.w - reserved_width) * 0.5f));
     const float margin =
-        std::clamp((rect.w - reserved_width - layout.divider_width * 2.0f) * 0.5f, 0.0f, 8.0f);
+        std::clamp((rect.w - reserved_width - layout.divider_width * 2.0f) * 0.5f, 0.0f, kDiffPaneInset);
     layout.left_x = rect.x + margin;
     const float fixed_width = reserved_width + layout.divider_width * 2.0f + margin * 2.0f;
     layout.gutter_width = std::min(layout.gutter_width, std::max(0.0f, (rect.w - fixed_width) / 3.0f));
@@ -101,12 +101,12 @@ workspace::MergeSurfaceLayout WorkspaceShell::ComputeMergeSurfaceLayout(const SD
     layout.right_x =
         layout.center_x + layout.gutter_width + layout.center_width + layout.divider_width;
 
-    const float row_region_height = rect.h - reserved_height - (layout.rows_y - rect.y) - 8.0f;
+    const float row_region_height = rect.h - reserved_height - (layout.rows_y - rect.y) - kDiffPaneInset;
     layout.visible_rows = std::max(
         1, static_cast<int>(row_region_height / std::max(1.0f, layout.line_height)));
 
     const float pane_text_width = std::max(
-        0.0f, std::min({layout.left_width, layout.center_width, layout.right_width}) - 8.0f);
+        0.0f, std::min({layout.left_width, layout.center_width, layout.right_width}) - kDiffPaneInset);
     layout.visible_columns = std::max<std::size_t>(
         1, static_cast<std::size_t>(
                std::floor(pane_text_width / std::max(1.0f, editor_text_renderer_.CharWidth()))));
@@ -217,57 +217,6 @@ workspace::MergeInteractionLayout WorkspaceShell::BuildMergeInteractionLayout(co
           ComputeChromeButtonWidth(editor_text_renderer_.MeasureWidth("Both")),
       },
   };
-}
-
-std::optional<SDL_FRect> WorkspaceShell::CurrentMergeConflictRect(std::size_t conflict_index) const {
-  const auto layout = CurrentWorkspaceLayout();
-  MergeTabState* merge_tab = const_cast<WorkspaceShell*>(this)->ActiveMergeTab();
-  if (!layout.has_value() || merge_tab == nullptr || conflict_index >= merge_tab->conflicts.size()) {
-    return std::nullopt;
-  }
-
-  const SDL_FRect surface = ActiveTabSurface(*layout);
-  const MergeSurfaceLayout surface_layout = ComputeMergeSurfaceLayout(surface, *merge_tab);
-  const MergeInteractionLayout interaction =
-      BuildMergeInteractionLayout(surface, surface_layout, *merge_tab);
-  const MergeTrackedConflict& conflict = MergeVisualConflicts(*merge_tab)[conflict_index];
-  const VisibleLineRangeLayout source_lines = {
-      .first_line_y = surface_layout.rows_y,
-      .line_height = surface_layout.line_height,
-      .scroll_line = static_cast<std::size_t>(std::max(0, merge_tab->scroll_row)),
-      .visible_rows = static_cast<std::size_t>(surface_layout.visible_rows),
-  };
-  const TextGridInteractionLayout incoming_layout =
-      BuildMergeSourceInteractionLayout(surface_layout, *merge_tab, true);
-  const TextGridInteractionLayout current_layout =
-      BuildMergeSourceInteractionLayout(surface_layout, *merge_tab, false);
-
-  std::optional<SDL_FRect> rect = ComputeVisibleLineRangeRect(
-      incoming_layout.rect, source_lines, conflict.incoming_start_line,
-      std::max(conflict.incoming_end_line, conflict.incoming_start_line + std::size_t{1}));
-  if (const auto current_rect = ComputeVisibleLineRangeRect(
-          current_layout.rect, source_lines, conflict.current_start_line,
-          std::max(conflict.current_end_line, conflict.current_start_line + std::size_t{1}));
-      current_rect.has_value()) {
-    rect = UnionOptionalRects(rect, *current_rect);
-  }
-  if (const auto result_rect = ComputeVisibleLineRangeRect(
-          interaction.result.rect, interaction.result.lines, conflict.start_line,
-          std::max(conflict.end_line, conflict.start_line + std::size_t{1}));
-      result_rect.has_value()) {
-    rect = UnionOptionalRects(rect, *result_rect);
-  }
-  rect = UnionOptionalRects(rect,
-                            BuildMergeSourceActionButtonRect(surface_layout, interaction, conflict, true));
-  rect = UnionOptionalRects(rect,
-                            BuildMergeSourceActionButtonRect(surface_layout, interaction, conflict, false));
-  if (conflict.valid) {
-    for (const SDL_FRect action_rect :
-         BuildMergeResultActionButtonRects(surface_layout, interaction, conflict)) {
-      rect = UnionOptionalRects(rect, action_rect);
-    }
-  }
-  return rect;
 }
 
 SDL_FRect WorkspaceShell::BuildMergeSourceActionButtonRect(

@@ -1,14 +1,17 @@
 package dev.pjimenez.microide.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
 import dev.pjimenez.microide.bridge.KeptTwice
 import dev.pjimenez.microide.bridge.NotesState
 import dev.pjimenez.microide.bridge.NotesStatus
+import dev.pjimenez.microide.sync.PeriodicSync
 import dev.pjimenez.microide.ui.theme.Line
 import dev.pjimenez.microide.ui.theme.Page
 import dev.pjimenez.microide.ui.theme.Question
 import dev.pjimenez.microide.ui.theme.SectionTitle
 import dev.pjimenez.microide.ui.theme.TextAction
+import dev.pjimenez.microide.ui.theme.TextToggle
 import dev.pjimenez.microide.ui.theme.Tone
 
 internal fun count(number: Int, one: String, many: String): String = "$number ${if (number == 1) one else many}"
@@ -58,16 +61,24 @@ class NotesActions(val sync: () -> Unit, val relink: () -> Unit, val deleteHeld:
 
 @Composable
 fun NotesSyncScreen(notes: NotesPlace, relink: () -> Unit) {
+    val context = LocalContext.current
     NotesSyncPage(
         notes.sync,
         notes.syncProblem,
         notes.keptTwice,
         NotesActions(notes::syncNow, relink, notes::approveHeldDeletes, notes::keepHeldDeletes, notes::forgetCopies),
+        WhileClosed(PeriodicSync.isOn(context)) { PeriodicSync.setOn(context, it) },
     )
 }
 
+class WhileClosed(val on: Boolean, val onChange: (Boolean) -> Unit)
+
+const val WHILE_CLOSED = "Sync while closed"
+const val WHILE_CLOSED_MEANS =
+    "About hourly, on any network. With the app closed an attachment over 5 MB waits for Wi-Fi."
+
 @Composable
-fun NotesSyncPage(status: NotesStatus?, problem: String?, keptTwice: List<KeptTwice>, actions: NotesActions) {
+fun NotesSyncPage(status: NotesStatus?, problem: String?, keptTwice: List<KeptTwice>, actions: NotesActions, whileClosed: WhileClosed) {
     Page {
         when {
             problem != null -> {
@@ -89,6 +100,8 @@ fun NotesSyncPage(status: NotesStatus?, problem: String?, keptTwice: List<KeptTw
             keptTwice.forEach { Line(it.message(), Tone.Warning) }
             TextAction("Got it", onClick = actions.forgetCopies)
         }
+        TextToggle(WHILE_CLOSED, whileClosed.on, whileClosed.onChange)
+        Line(WHILE_CLOSED_MEANS, Tone.Muted, small = true)
     }
 }
 

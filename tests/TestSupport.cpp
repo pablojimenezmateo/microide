@@ -22,6 +22,7 @@
 
 #include <signal.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace microide::tests {
@@ -34,6 +35,40 @@ void Expect(bool condition, std::string_view message) {
   if (!condition) {
     throw std::runtime_error(std::string(message));
   }
+}
+
+namespace {
+
+std::mutex g_skips_mutex;
+std::vector<std::string> g_skips;
+
+}
+
+void SkipHere(std::string_view reason) {
+  const std::lock_guard lock(g_skips_mutex);
+  g_skips.emplace_back(reason);
+}
+
+std::optional<std::filesystem::path> DirectoryOnAnotherFilesystem(const std::filesystem::path& than) {
+  struct stat here {};
+  if (::stat(than.c_str(), &here) != 0) {
+    return std::nullopt;
+  }
+  const char* runtime = std::getenv("XDG_RUNTIME_DIR");
+  for (const std::filesystem::path& candidate :
+       {std::filesystem::path("/dev/shm"), std::filesystem::path(runtime != nullptr ? runtime : "")}) {
+    struct stat there {};
+    if (!candidate.empty() && ::stat(candidate.c_str(), &there) == 0 && there.st_dev != here.st_dev &&
+        ::access(candidate.c_str(), W_OK | X_OK) == 0) {
+      return candidate;
+    }
+  }
+  return std::nullopt;
+}
+
+std::vector<std::string> TakeSkips() {
+  const std::lock_guard lock(g_skips_mutex);
+  return std::exchange(g_skips, {});
 }
 
 namespace {
@@ -164,6 +199,42 @@ bool CpuTimingWindow::Within(std::chrono::nanoseconds measured, std::chrono::mil
 std::string CpuTimingWindow::Describe() const {
   return "used " + std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(Elapsed()).count()) +
          " ms of the thread's CPU";
+}
+
+namespace {
+
+std::mutex g_awaited_mutex;
+std::string g_awaited;
+
+void SetAwaited(std::string_view what) {
+  std::lock_guard lock(g_awaited_mutex);
+  g_awaited = what;
+}
+
+}
+
+void Await(const std::function<bool()>& met, std::string_view what) {
+  SetAwaited(what);
+  while (!met()) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  SetAwaited({});
+}
+
+void Await(const std::function<bool()>& met, const std::function<std::string()>& describe) {
+  constexpr int kPollsBetweenDescriptions = 200;
+  for (int polls = 0; !met(); ++polls) {
+    if (polls % kPollsBetweenDescriptions == 0) {
+      SetAwaited(describe());
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  SetAwaited({});
+}
+
+std::string WhatTheTestAwaits() {
+  std::lock_guard lock(g_awaited_mutex);
+  return g_awaited;
 }
 
 bool WaitUntil(const std::function<bool()>& predicate,

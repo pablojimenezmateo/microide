@@ -93,8 +93,8 @@ class Bridge(private val filesDir: File, noBackupDir: File) {
         answer(NativeBridge.notesLink(notes.handle, hostsPath, keysDir, keystore.key))
     }
 
-    fun checkKey(id: String, kind: KeyKind, keystore: NamedKey): KeyCheck =
-        keyCheckFrom(answer(NativeBridge.keyCheck(hostsPath, keysDir, id, kind.wire, keystore.key)))
+    suspend fun checkKey(id: String, kind: KeyKind, keystore: NamedKey): KeyCheck =
+        untilLeft { cancel -> keyCheckFrom(answer(NativeBridge.keyCheck(hostsPath, keysDir, id, kind.wire, keystore.key, cancel))) }
 
     private fun endpointJson(endpoint: Endpoint, into: JSONObject = JSONObject()): JSONObject =
         into.put("address", endpoint.address).put("port", endpoint.port).put("user", endpoint.user)

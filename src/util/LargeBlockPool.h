@@ -147,7 +147,7 @@ class LargeBlockAllocator {
     if (LargeBlockPool::Serves(bytes)) {
       LargeBlockPool::Process().Release(block, bytes);
     } else {
-      ::operator delete(block, bytes);
+      ::operator delete(block);
     }
   }
 

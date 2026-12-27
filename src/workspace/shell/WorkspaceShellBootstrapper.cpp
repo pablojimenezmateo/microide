@@ -9,6 +9,7 @@
 #include "project/NoteReminders.h"
 #include "project/NotesLibrary.h"
 #include "util/Log.h"
+#include "util/TraceFlags.h"
 #include "workspace/WorkspaceProjectPresentation.h"
 #include "util/TextFileIO.h"
 #include "workspace/NativeDialogTestMode.h"
@@ -36,7 +37,6 @@
 #include "workspace/WorkspaceFileDrop.h"
 #include "workspace/coordinators/WorkspaceTextInputCoordinator.h"
 #include "workspace/control/ControlUiQuery.h"
-#include "util/PerformanceTrace.h"
 #include "workspace/WorkspaceCommandParsing.h"
 #include "workspace/shell/ShellGlueCache.h"
 #include <algorithm>
@@ -90,10 +90,7 @@ bool IsVirtualDocumentUri(std::string_view text) {
 
 namespace {
 
-bool InputTraceEnabled() {
-  static const bool enabled = util::PerformanceTrace::FlagEnabled("MICROIDE_TRACE_INPUT");
-  return enabled;
-}
+bool InputTraceEnabled() { return util::trace_flags::kInput; }
 
 void TraceTypedEvent(const SDL_Event& event, FocusTarget before, FocusTarget after, bool handled) {
   if (!InputTraceEnabled()) {
@@ -999,7 +996,7 @@ void WorkspaceShell::Bootstrapper::WireControlChannel() const {
                   case State::Reconnecting: state = "reconnecting"; break;
                   case State::Offline: state = "offline"; break;
                   case State::Ready:
-                    state = (sync.Busy() || !sync.synced_once) ? "syncing" : "ready";
+                    state = (sync.Busy() || !sync.synced_once()) ? "syncing" : "ready";
                     break;
                 }
                 const auto count = [](std::size_t n) { return static_cast<std::int64_t>(n); };

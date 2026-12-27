@@ -400,10 +400,27 @@
     viewport->SetViewportSize(metrics.visible_rows, metrics.visible_columns);
     return metrics;
   }
-  static std::optional<SDL_FRect> ActiveEditorLineRangeRect(WorkspaceShell& shell,
-                                                            std::size_t start_line,
-                                                            std::size_t end_line) {
-    return shell.CurrentEditorLineRangeRect(start_line, end_line);
+  static std::optional<SDL_FRect> ActiveEditorLineRect(WorkspaceShell& shell, std::size_t line) {
+    const SDL_FRect pane = ActiveEditorPaneRect(shell);
+    const editor::TextViewport* viewport = shell.ActiveEditorViewport();
+    if (viewport == nullptr || line >= viewport->line_count()) {
+      return std::nullopt;
+    }
+    const editor::EditorViewMetrics metrics = ActiveEditorRenderMetrics(shell);
+    const std::size_t scroll = viewport->scroll_line();
+    const std::size_t first = std::max(viewport->VisualRowForLine(line), scroll);
+    const std::size_t end = std::min(line + 1 >= viewport->line_count() ? viewport->visual_line_count()
+                                                                         : viewport->VisualRowForLine(line + 1),
+                                     scroll + metrics.visible_rows);
+    if (end <= first) {
+      return std::nullopt;
+    }
+    const auto row_top = [&](std::size_t row) {
+      return ShownRowTop(shell.context_.current_project_state, *viewport, metrics,
+                         [&shell](std::string_view id) { return shell.GetSettingValue(id); }, row - scroll);
+    };
+    const float top = row_top(first);
+    return MakeRect(pane.x, top, pane.w, row_top(end - 1) + metrics.line_height - top);
   }
   static EditorBarsPaint PreparedEditorBars(WorkspaceShell& shell, std::size_t group) {
     return shell.frame_state_.editor_pane_paint[group].bars;
@@ -422,10 +439,6 @@
                                                             std::size_t start_row,
                                                             std::size_t end_row) {
     return shell.CurrentCompareRowRangeRect(start_row, end_row);
-  }
-  static std::optional<SDL_FRect> ActiveMergeConflictRect(WorkspaceShell& shell,
-                                                          std::size_t conflict_index) {
-    return shell.CurrentMergeConflictRect(conflict_index);
   }
   static float TextCharWidth(WorkspaceShell& shell) { return shell.editor_text_renderer_.CharWidth(); }
   static float TextLineHeight(WorkspaceShell& shell) { return shell.editor_text_renderer_.LineHeight(); }
@@ -567,20 +580,7 @@
     return popup.has_value() ? std::make_optional(popup->copy_sha_rect) : std::nullopt;
   }
   static SDL_FRect ActiveTerminalTabRect(WorkspaceShell& shell) {
-    const WorkspaceLayout layout = CurrentLayout(shell);
-    const SDL_FRect panel_header =
-        MakeRect(layout.bottom_panel.x, layout.bottom_panel.y, layout.bottom_panel.w, 28.0f);
-    const std::vector<WorkspaceShell::VisibleStripTab> visible_tabs =
-        shell.tab_strip_service_.ComputeVisibleTerminalTabs(
-            shell.context_.current_project_state, panel_header,
-            shell.layout_mode_service_.CurrentMode(),
-            [&shell](std::string_view text) { return shell.text_renderer_.MeasureWidth(text); });
-    for (const WorkspaceShell::VisibleStripTab& tab : visible_tabs) {
-      if (tab.index == shell.context_.current_project_state.active_terminal_tab_index) {
-        return tab.rect;
-      }
-    }
-    return {};
+    return TerminalTabRect(shell, shell.context_.current_project_state.active_terminal_tab_index);
   }
   static std::vector<std::string> BottomPanelTerminalLabels(WorkspaceShell& shell) {
     std::vector<std::string> labels;
@@ -758,16 +758,11 @@
     return *shell.clip_cached_overlay_vm_;
   }
   static SDL_FRect TerminalTabRect(WorkspaceShell& shell, std::size_t index) {
-    const WorkspaceLayout layout = CurrentLayout(shell);
-    const SDL_FRect panel_header =
-        MakeRect(layout.bottom_panel.x, layout.bottom_panel.y, layout.bottom_panel.w, 28.0f);
-    const std::vector<WorkspaceShell::VisibleStripTab> visible_tabs =
-        shell.tab_strip_service_.ComputeVisibleTerminalTabs(
-            shell.context_.current_project_state, panel_header,
-            shell.layout_mode_service_.CurrentMode(),
-            [&shell](std::string_view text) { return shell.text_renderer_.MeasureWidth(text); });
-    for (const WorkspaceShell::VisibleStripTab& tab : visible_tabs) {
-      if (tab.index == index) {
+    const auto& models = shell.tab_strip_service_.BuildBottomPanelTabs(shell.context_.current_project_state,
+                                                                       shell.output_channels_.Channels());
+    for (const WorkspaceShell::VisibleStripTab& tab : VisibleBottomPanelTabs(shell)) {
+      if (tab.index < models.size() && models[tab.index].kind == BottomPanelTabKind::Terminal &&
+          models[tab.index].terminal_index == index) {
         return tab.rect;
       }
     }

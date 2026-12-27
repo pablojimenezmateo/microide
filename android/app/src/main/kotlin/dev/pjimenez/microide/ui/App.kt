@@ -156,7 +156,15 @@ fun App(state: AppState, bridge: Bridge, keys: KeyRing, device: String, unlock: 
                 Screen.ShareTo -> ShareToScreen(state.notes, state.shared, onDone = { state.sharedInto(it) })
                 Screen.DeletedNotes -> DeletedNotesScreen(state.notes)
                 is Screen.Note -> NoteScreen(state.notes, current.path)
-                is Screen.NoteEditor -> NoteEditorScreen(state.notes, state.notes.editors.open(current.path))
+                is Screen.NoteEditor -> {
+                    val editor = state.notes.editors.shown(current.path)
+                    LaunchedEffect(current.path, editor) {
+                        if (editor == null) {
+                            state.notes.editors.open(current.path)
+                        }
+                    }
+                    editor?.let { NoteEditorScreen(state.notes, it) }
+                }
                 is Screen.NotesEntry -> NotesEntryScreen(state.notes, current.path, current.folder, onGone = { state.leave(current.path) })
                 is Screen.EditHost -> EditHostScreen(bridge, current.id, onDone = { moved ->
                     state.notes.relink(linkNotes)

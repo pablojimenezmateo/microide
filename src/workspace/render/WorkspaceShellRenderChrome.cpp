@@ -168,16 +168,16 @@ void WorkspaceShell::RenderWindowChrome(SDL_Renderer* renderer,
                                                                     tone_fill, 0.28f)
                                                       : theme_.chrome_background);
 
-    float text_x = item.rect.x + 8.0f;
+    float text_x = item.rect.x + ui::kStatusItemPadding;
     if (!item.icon.empty()) {
       if (const auto shape = editor::GutterIconRegistry::ResolveShape(item.icon)) {
         const SDL_Color icon_color = has_tone ? tone_fill : theme_.accent;
-        editor::GutterIconRegistry::Draw(renderer, *shape, icon_color, text_x, item.rect.y, 14.0f,
+        editor::GutterIconRegistry::Draw(renderer, *shape, icon_color, text_x, item.rect.y, ui::kStatusItemIconSize,
                                          item.rect.h);
-        text_x += 16.0f;
+        text_x += ui::kStatusItemIconSlot;
       }
     }
-    float text_right = item.rect.x + item.rect.w - 8.0f;
+    float text_right = item.rect.x + item.rect.w - ui::kStatusItemPadding;
     if (item.progress >= 0.0f) {
       constexpr float kBarW = 28.0f;
       const float bar_x = item.rect.x + item.rect.w - kBarW - 6.0f;

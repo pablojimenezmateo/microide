@@ -882,7 +882,7 @@ class ListOverlayBuilder {
 
   void EmitRow(std::string_view label, bool stable) {
     OverlayRowRef row_ref;
-    row_ref.primary = AddTruncatedLabel(tr_, blob_, label, row_width_ - 16.0f, stable);
+    row_ref.primary = AddTruncatedLabel(tr_, blob_, label, row_width_ - (ui::kGapL + ui::kGapM), stable);
     row_refs_.push_back(row_ref);
   }
 
@@ -893,13 +893,13 @@ class ListOverlayBuilder {
       OverlayRowRef row_ref;
       if (!text.secondary.empty()) {
         const float primary_room = std::min(tr_.MeasureWidth(text.primary) + 22.0f, row_width_ * 0.5f);
-        const float secondary_room = std::max(0.0f, row_width_ - primary_room - 12.0f);
+        const float secondary_room = std::max(0.0f, row_width_ - primary_room - ui::kGapL);
         row_ref.secondary = AddTruncatedLabel(tr_, blob_, text.secondary, secondary_room, true);
         const std::string_view shown = row_ref.secondary.Resolve(blob_);
-        row_ref.secondary_width = shown.empty() ? 0.0f : tr_.MeasureWidth(shown) + 12.0f;
+        row_ref.secondary_width = shown.empty() ? 0.0f : tr_.MeasureWidth(shown) + ui::kGapL;
       }
       row_ref.kind = text.kind;
-      const float label_width = std::max(20.0f, row_width_ - 12.0f - row_ref.secondary_width - out_.kind_width);
+      const float label_width = std::max(20.0f, row_width_ - (ui::kGapL + ui::kGapXs) - row_ref.secondary_width - out_.kind_width);
       row_ref.primary = AddTruncatedLabel(tr_, blob_, text.primary, label_width, true);
       const std::string_view shown = row_ref.primary.Resolve(blob_);
       AddMatchSpans(row_ref, text.primary, shown, match);

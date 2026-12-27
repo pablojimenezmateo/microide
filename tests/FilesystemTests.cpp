@@ -4,6 +4,7 @@
 #include "platform/FileWatcher.h"
 #include "platform/Filesystem.h"
 #include "platform/FsOps.h"
+#include "util/CrashPoint.h"
 #include "platform/HostIntegration.h"
 #include "platform/TransientFileStore.h"
 #include "platform/Trash.h"
@@ -383,19 +384,11 @@ void TestTrashAcceptsDanglingSymlink() {
   Expect(fs::is_symlink(fs::symlink_status(link)), "fixture should be a symlink");
   Expect(!fs::exists(link), "the symlink target should be absent (dangling)");
 
-  const microide::platform::TrashOperationResult result = microide::platform::MovePathToTrash(link);
+  const microide::platform::TrashOperationResult result = microide::platform::MovePathToTrashFolder(microide::platform::SystemTrashFolder(), link, link);
   Expect(result.ok, "a dangling symlink should be accepted for trashing, not rejected as absent");
   Expect(!fs::is_symlink(fs::symlink_status(link)),
          "the dangling symlink should be removed from its original location");
 }
-
-struct RemoveTreeOnExit {
-  std::filesystem::path path;
-  ~RemoveTreeOnExit() {
-    std::error_code ec;
-    std::filesystem::remove_all(path, ec);
-  }
-};
 
 void TestTrashOfAnUncopyableFolderAcrossDevicesFailsOnce() {
   namespace fs = std::filesystem;
@@ -406,11 +399,11 @@ void TestTrashOfAnUncopyableFolderAcrossDevicesFailsOnce() {
   struct stat shm_stat {};
   if (::stat(temp_dir.path().c_str(), &temp_stat) != 0 || ::stat(shm.c_str(), &shm_stat) != 0 ||
       temp_stat.st_dev == shm_stat.st_dev) {
-    std::cerr << "skipped: no second filesystem at /dev/shm\n";
+    SkipHere("no second filesystem at /dev/shm");
     return;
   }
   const fs::path data_home = shm / ("microide-trash-test-" + std::to_string(::getpid()));
-  const RemoveTreeOnExit remove_data_home{data_home};
+  const RemovedAtTheEnd remove_data_home{data_home};
   fs::create_directories(data_home, ec);
   Expect(!ec, "the data home on the second filesystem should be created");
   ScopedEnvVar data_home_env("XDG_DATA_HOME", data_home.string());
@@ -424,12 +417,12 @@ void TestTrashOfAnUncopyableFolderAcrossDevicesFailsOnce() {
   fs::permissions(unreadable, fs::perms::none, ec);
   if (std::FILE* probe = std::fopen(unreadable.c_str(), "rb"); probe != nullptr) {
     std::fclose(probe);
-    std::cerr << "skipped: an unreadable file is readable here\n";
+    SkipHere("an unreadable file is readable here");
     return;
   }
 
   const microide::platform::TrashOperationResult result =
-      microide::platform::MovePathToTrash(folder);
+      microide::platform::MovePathToTrashFolder(microide::platform::SystemTrashFolder(), folder, folder);
   Expect(!result.ok, "a folder the trash cannot copy is not trashed");
   Expect(result.error_message == "Failed to move the path to trash",
          "the trash fails on its first attempt, not after exhausting its slots: " +
@@ -455,7 +448,7 @@ void TestMovePathOfAnUncopyableFolderAcrossDevicesLeavesNoCopy() {
   struct stat shm_stat {};
   if (::stat(temp_dir.path().c_str(), &temp_stat) != 0 || ::stat(shm.c_str(), &shm_stat) != 0 ||
       temp_stat.st_dev == shm_stat.st_dev) {
-    std::cerr << "skipped: no second filesystem at /dev/shm\n";
+    SkipHere("no second filesystem at /dev/shm");
     return;
   }
   const fs::path folder = temp_dir.path() / "folder";
@@ -467,11 +460,11 @@ void TestMovePathOfAnUncopyableFolderAcrossDevicesLeavesNoCopy() {
   fs::permissions(unreadable, fs::perms::none, ec);
   if (std::FILE* probe = std::fopen(unreadable.c_str(), "rb"); probe != nullptr) {
     std::fclose(probe);
-    std::cerr << "skipped: an unreadable file is readable here\n";
+    SkipHere("an unreadable file is readable here");
     return;
   }
   const fs::path destination = shm / ("microide-move-test-" + std::to_string(::getpid()));
-  const RemoveTreeOnExit remove_destination{destination};
+  const RemovedAtTheEnd remove_destination{destination};
   fs::remove_all(destination, ec);
   Expect(!microide::platform::MovePathNoOverwrite(folder, destination),
          "a folder that cannot be copied is not moved");
@@ -489,7 +482,7 @@ void TestAMoveToAnotherDiskThatCannotDeleteTheOriginalLosesNothing() {
   struct stat shm_stat {};
   if (::geteuid() == 0 || ::stat(temp_dir.path().c_str(), &temp_stat) != 0 ||
       ::stat(shm.c_str(), &shm_stat) != 0 || temp_stat.st_dev == shm_stat.st_dev) {
-    std::cerr << "skipped: running as root, or no second filesystem at /dev/shm\n";
+    SkipHere("running as root, or no second filesystem at /dev/shm");
     return;
   }
   const fs::path locked = temp_dir.path() / "locked";
@@ -498,12 +491,65 @@ void TestAMoveToAnotherDiskThatCannotDeleteTheOriginalLosesNothing() {
   WriteFile(folder / "a.txt", "a");
   fs::permissions(locked, fs::perms::owner_read | fs::perms::owner_exec, ec);
   const fs::path destination = shm / ("microide-locked-move-test-" + std::to_string(::getpid()));
-  const RemoveTreeOnExit remove_destination{destination};
+  const RemovedAtTheEnd remove_destination{destination};
   const bool moved = microide::platform::MovePathNoOverwrite(folder, destination);
   fs::permissions(locked, fs::perms::owner_all, ec);
   Expect(!moved, "a folder whose parent lets nothing go is not moved");
   Expect(fs::exists(folder / "a.txt"), "and its files are still there");
   Expect(!fs::exists(destination), "with no second copy left behind");
+}
+
+struct CopySync {
+  std::filesystem::path original;
+  std::filesystem::path destination;
+  bool fails = false;
+  bool original_was_there = false;
+  bool destination_was_there = true;
+};
+
+CopySync* g_copy_sync = nullptr;
+
+int WatchACopySync(const char* site, std::string_view) {
+  if (std::string_view(site) != "fs.copy-syncing") {
+    return 0;
+  }
+  CopySync& sync = *g_copy_sync;
+  std::error_code ignored;
+  sync.original_was_there = std::filesystem::exists(sync.original, ignored);
+  sync.destination_was_there = std::filesystem::exists(sync.destination, ignored);
+  return sync.fails ? EIO : 0;
+}
+
+void TestAMoveToAnotherFilesystemGivesUpTheOriginalOnlyOnceTheCopyIsOnDisk() {
+  namespace fs = std::filesystem;
+  const TemporaryDirectory here;
+  const std::optional<fs::path> elsewhere = DirectoryOnAnotherFilesystem(here.path());
+  if (!elsewhere.has_value()) {
+    SkipHere("no writable directory on a second filesystem (/dev/shm, XDG_RUNTIME_DIR)");
+    return;
+  }
+  const RemovedAtTheEnd other{*elsewhere / here.path().filename()};
+  fs::create_directories(other.path);
+  CopySync sync{.original = here.path() / "plan.md", .destination = other.path / "plan.md", .fails = true};
+  WriteFile(sync.original, "the plan");
+  g_copy_sync = &sync;
+  microide::util::SetCrashPointHook(&WatchACopySync);
+  const bool moved_unsynced = microide::platform::MovePathNoOverwrite(sync.original, sync.destination);
+  const bool nothing_left = fs::is_empty(other.path);
+  sync.fails = false;
+  const bool moved = microide::platform::MovePathNoOverwrite(sync.original, sync.destination);
+  microide::util::SetCrashPointHook(nullptr);
+  g_copy_sync = nullptr;
+  Expect(!moved_unsynced && nothing_left, "a copy that cannot be put on disk is no move, and is taken away");
+  Expect(sync.original_was_there && !sync.destination_was_there,
+         "until the copy is on disk the original is there and nothing has its name on the other side");
+  Expect(moved && !fs::exists(sync.original) && ReadFile(sync.destination) == "the plan",
+         "then it is put under its name whole, and the original goes");
+  std::size_t entries = 0;
+  for (const auto& entry : fs::directory_iterator(other.path)) {
+    entries += entry.exists() ? 1 : 0;
+  }
+  Expect(entries == 1, "with nothing else left beside it");
 }
 
 void TestOpenUrlRejectsUnsafeSchemesAndOverlongInput() {
@@ -617,6 +663,8 @@ void RegisterFilesystemTests(std::vector<TestCase>& tests) {
           TestCopyPathPreservesSymlinksAndDoesNotThrow);
   AddTest(tests, "Filesystem/CopyPathPreservesTopLevelFileSymlink",
           TestCopyPathPreservesTopLevelFileSymlink);
+  AddTest(tests, "Filesystem/AMoveToAnotherFilesystemGivesUpTheOriginalOnlyOnceTheCopyIsOnDisk",
+          TestAMoveToAnotherFilesystemGivesUpTheOriginalOnlyOnceTheCopyIsOnDisk);
   AddTest(tests, "Filesystem/AMoveToAnotherDiskThatCannotDeleteTheOriginalLosesNothing",
           TestAMoveToAnotherDiskThatCannotDeleteTheOriginalLosesNothing);
   AddTest(tests, "Filesystem/MovePathNoOverwriteRefusesDanglingDestinationSymlink",

@@ -133,9 +133,9 @@ TabCoordinator WorkspaceShell::MakeTabCoordinator() {
           .request_automatic_git_sidebar_refresh =
               [this]() { RequestAutomaticGitSidebarRefresh(); },
           .tab_closed =
-              [this](std::uint64_t stable_id, std::uint64_t content_bytes) {
-                MakePromptSurfaceService().OnTabClosed(stable_id);
-                ReleaseHeapAfterClosedContent(glue_->closed_tab_heap, media_background_executor_, content_bytes);
+              [this](TabEntry& closed) {
+                MakePromptSurfaceService().OnTabClosed(closed.stable_id);
+                ReleaseClosedContent(glue_->closed_tab_heap, media_background_executor_, closed);
               },
           .request_external_change_banner =
               [this](const std::filesystem::path& path) {

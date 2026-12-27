@@ -87,6 +87,8 @@ class RemoteServerClient {
   std::optional<ServerStatus> Status(std::string* error, bool activity = false);
   std::optional<ServerTerminals> Terminals(std::string* error);
   std::optional<std::vector<std::string>> Folders(std::string* error);
+  static std::optional<ServerTerminals> TerminalsIn(const util::JsonValue& reply, std::string* error);
+  static std::optional<std::vector<std::string>> FoldersIn(const util::JsonValue& reply, std::string* error);
   using ActivityHandler = std::function<void(const ServerStatus& status)>;
   std::optional<ServerStatus> SubscribeActivity(ActivityHandler changed, std::string* error);
   void UnsubscribeActivity();

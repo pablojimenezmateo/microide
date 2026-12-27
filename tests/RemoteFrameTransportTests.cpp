@@ -17,6 +17,7 @@
 
 #include <fcntl.h>
 #include <poll.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -524,6 +525,59 @@ void TestFlushWaitsForQueuedFrames() {
   ::close(pair.b);
 }
 
+void TestAPeerThatOnlyWritesIsOwedOneAck() {
+  SocketPair pair;
+  Inbox inbox;
+  RemoteFrameTransport transport;
+  Expect(transport.Start(pair.a, pair.a, inbox.Callbacks()), "start");
+  Expect(transport.Send(FrameType::ProcStdout, Lane::Interactive, 1, std::string(4 * 1024 * 1024, 'f')),
+         "more than the socket holds is queued for a peer that reads nothing");
+  Await(
+      [&] {
+        int arrived = 0;
+        return ::ioctl(pair.b, FIONREAD, &arrived) == 0 && arrived > 0;
+      },
+      "it is being written, so no ack goes ahead of it");
+  constexpr std::size_t kBursts = 50;
+  std::string burst;
+  Expect(AppendFrame(burst, FrameType::WriteData, Lane::Bulk, 7, "bulk"), "a bulk frame");
+  for (std::size_t sent = 1; sent <= kBursts; ++sent) {
+    WriteAll(pair.b, burst);
+    Await([&] { return inbox.Count() == sent; }, "the burst is received");
+  }
+  WriteAll(pair.b, [] {
+    std::string last;
+    AppendFrame(last, FrameType::Notification, Lane::Interactive, 0, "{}");
+    return last;
+  }());
+  Await([&] { return inbox.Count() == kBursts + 1; }, "the frame behind the bursts is received");
+  FrameDecoder decoder;
+  std::vector<std::string> acks;
+  bool whole = false;
+  while (!whole || acks.empty()) {
+    for (const Frame& frame : ReadRawFrames(pair.b, decoder, 1)) {
+      whole = whole || frame.type == FrameType::ProcStdout;
+      if (frame.type == FrameType::Ack) {
+        acks.push_back(frame.payload);
+      }
+    }
+  }
+  Expect(transport.Send(FrameType::Notification, Lane::Interactive, 0, "{}"), "a frame behind every ack owed");
+  for (bool seen = false; !seen;) {
+    for (const Frame& frame : ReadRawFrames(pair.b, decoder, 1)) {
+      seen = seen || frame.type == FrameType::Notification;
+      if (frame.type == FrameType::Ack) {
+        acks.push_back(frame.payload);
+      }
+    }
+  }
+  Expect(acks.size() == 1, "acks are cumulative, so one is kept for a peer that does not read, not one per burst: " +
+                               std::to_string(acks.size()));
+  Expect(acks.front().substr(0, 8) == AckPayload(kBursts * 4, 0).substr(0, 8), "and it covers everything received");
+  transport.Stop();
+  ::close(pair.b);
+}
+
 void TestAFlushWaitsForASlowReaderUpToItsLimit() {
   using project::remote::FlushPatience;
   using std::chrono::milliseconds;
@@ -564,6 +618,7 @@ void RegisterRemoteFrameTransportTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteFrameTransport/WhatAPeerSentBeforeItLeftIsHeard", TestWhatAPeerSentBeforeItLeftIsHeard);
   AddTest(tests, "RemoteFrameTransport/WedgedPeerIsTornDown", TestWedgedPeerIsTornDown);
   AddTest(tests, "RemoteFrameTransport/FlushWaitsForQueuedFrames", TestFlushWaitsForQueuedFrames);
+  AddTest(tests, "RemoteFrameTransport/APeerThatOnlyWritesIsOwedOneAck", TestAPeerThatOnlyWritesIsOwedOneAck);
   AddTest(tests, "RemoteFrameTransport/AFlushWaitsForASlowReaderUpToItsLimit",
           TestAFlushWaitsForASlowReaderUpToItsLimit);
   AddTest(tests, "RemoteFrameTransport/LyingAckCloses", TestLyingAckCloses);

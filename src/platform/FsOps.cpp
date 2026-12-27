@@ -7,9 +7,12 @@
 #include <unistd.h>
 
 #include <cerrno>
+#include <cstdint>
 #include <cstdio>
 
+#include "util/CrashPoint.h"
 #include "util/DurableFile.h"
+#include "util/PosixFd.h"
 
 #ifndef RENAME_NOREPLACE
 #define RENAME_NOREPLACE (1 << 0)
@@ -98,37 +101,63 @@ bool ReleaseCopiedOriginal(const std::filesystem::path& original, const std::fil
 
 }
 
-bool MovePathNoOverwrite(const std::filesystem::path& source,
-                         const std::filesystem::path& destination) {
-  if (::syscall(SYS_renameat2, AT_FDCWD, source.c_str(), AT_FDCWD, destination.c_str(),
-                RENAME_NOREPLACE) == 0) {
-    return true;
+namespace {
+
+enum class Renamed : std::uint8_t { Yes, Refused, AnotherFilesystem };
+
+Renamed RenameNoOverwrite(const std::filesystem::path& source, const std::filesystem::path& destination) {
+  if (::syscall(SYS_renameat2, AT_FDCWD, source.c_str(), AT_FDCWD, destination.c_str(), RENAME_NOREPLACE) == 0) {
+    return Renamed::Yes;
   }
   const int err = errno;
-  if (err == EEXIST || err == ENOTEMPTY) {
-    return false;
-  }
   if (err != EXDEV && err != EINVAL && err != ENOSYS) {
+    return Renamed::Refused;
+  }
+  std::error_code error;
+  if (std::filesystem::symlink_status(destination, error).type() != std::filesystem::file_type::not_found) {
+    return Renamed::Refused;
+  }
+  if (err == EXDEV) {
+    return Renamed::AnotherFilesystem;
+  }
+  if (::rename(source.c_str(), destination.c_str()) == 0) {
+    return Renamed::Yes;
+  }
+  return errno == EXDEV ? Renamed::AnotherFilesystem : Renamed::Refused;
+}
+
+bool CopyIsOnDisk(const std::filesystem::path& copy) {
+  if (util::FaultPoint("fs.copy-syncing", copy.native()) != 0) {
     return false;
   }
   std::error_code error;
-  const std::filesystem::file_status destination_status =
-      std::filesystem::symlink_status(destination, error);
-  if (destination_status.type() != std::filesystem::file_type::not_found) {
+  const bool one_file = std::filesystem::is_regular_file(std::filesystem::symlink_status(copy, error));
+  const util::UniqueFd opened(one_file ? ::open(copy.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+                                       : ::open(copy.parent_path().c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+  return opened.IsValid() && (one_file ? ::fsync(opened.Get()) : ::syncfs(opened.Get())) == 0;
+}
+
+void SyncFolder(const std::filesystem::path& folder) {
+  const util::UniqueFd opened(::open(folder.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+  if (opened.IsValid()) {
+    (void)::fsync(opened.Get());
+  }
+}
+
+}
+
+bool MovePathNoOverwrite(const std::filesystem::path& source,
+                         const std::filesystem::path& destination) {
+  const Renamed renamed = RenameNoOverwrite(source, destination);
+  if (renamed != Renamed::AnotherFilesystem) {
+    return renamed == Renamed::Yes;
+  }
+  const std::filesystem::path staged = util::UniqueTemporaryPath(destination);
+  if (!CopyPath(source, staged) || !CopyIsOnDisk(staged) || RenameNoOverwrite(staged, destination) != Renamed::Yes) {
+    RemovePath(staged);
     return false;
   }
-  if (err != EXDEV) {
-    if (::rename(source.c_str(), destination.c_str()) == 0) {
-      return true;
-    }
-    if (errno != EXDEV) {
-      return false;
-    }
-  }
-  if (!CopyPath(source, destination)) {
-    RemovePath(destination);
-    return false;
-  }
+  SyncFolder(destination.parent_path());
   return ReleaseCopiedOriginal(source, destination);
 }
 

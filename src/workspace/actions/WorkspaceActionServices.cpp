@@ -1,3 +1,4 @@
+#include "compare/CompareModel.h"
 #include "workspace/services/ThemeService.h"
 #include "workspace/git/GitSidebarCommandCenter.h"
 #include "workspace/services/AgentStatusService.h"
@@ -1293,7 +1294,7 @@ std::optional<CompareInput> WorkspaceActionContext::ResolveCurrentCompareInput(
         viewport != nullptr && !viewport->is_placeholder() && !stands_in_for_unread_content) {
       const std::filesystem::path path = viewport->path().lexically_normal();
       CompareInput input;
-      input.content = viewport->SerializeDocumentText();
+      input.content = compare::MakeCompareText(viewport->SerializeDocumentText());
       input.path = path;
       input.label = path.empty() ? std::string("Untitled") : path.filename().string();
       input.editable = !path.empty();
@@ -1379,7 +1380,7 @@ std::string WorkspaceActionContext::CompareWithClipboard(ActionSource source) {
     return "Clipboard is empty";
   }
   CompareInput clipboard_input{
-      .content = std::move(*clip),
+      .content = compare::MakeCompareText(std::move(*clip)),
       .label = "Clipboard",
       .path = {},
       .editable = false,

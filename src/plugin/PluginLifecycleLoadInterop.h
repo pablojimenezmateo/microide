@@ -24,7 +24,8 @@ bool InitializeState(runtime_types::PluginInstance* plugin,
                      lua_CFunction open_microide,
                      std::string* error_message);
 
-bool LoadPluginDescriptor(runtime_types::PluginInstance* plugin, std::string* error_message);
+bool LoadPluginDescriptor(runtime_types::PluginInstance* plugin, const std::filesystem::path& data_root,
+                          std::string* error_message);
 #endif
 
 }

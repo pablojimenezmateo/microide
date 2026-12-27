@@ -280,6 +280,17 @@ TERMINAL_SCREEN = [
     "read -rs -t 1 -d u at; echo",
 ]
 TERMINAL_LINES += [line + "\n" for line in TERMINAL_SCREEN]
+# A program in a host's terminal that asks for the user's editor or browser: the
+# host's server sets EDITOR and BROWSER to its own helpers, which hand the file
+# (as a tab that the program waits on) and the address to the app on this
+# machine. In a terminal of this machine neither is the helper, and the line
+# does nothing: a run never starts whatever editor the machine has.
+TERMINAL_HOST_HELPERS = [
+    'case "$EDITOR" in */microide-edit) "$EDITOR" +3 README.md;; esac',
+    'case "$EDITOR" in */microide-edit) "$EDITOR" --wait qa-host-edit-$RANDOM.txt;; esac',
+    'case "$BROWSER" in */microide-browser) "$BROWSER" http://127.0.0.1:9/qa;; esac',
+]
+TERMINAL_LINES += [line + "\n" for line in TERMINAL_HOST_HELPERS]
 # A program that asks for the mouse: each reporting mode with each encoding, held
 # for as long as `cat` reads (MOUSE_HOLD_S), then given back. What the pointer
 # does over the terminal meanwhile goes to the program as escape sequences
@@ -706,6 +717,91 @@ def seed_user_themes(folder: Path) -> None:
     (folder / "qa-bad.theme").write_text("qa-bad Sideways\nwindow_background #zzzzzz\nno_such_role #000000\n")
 
 
+# A three-way merge to work through (merge_action): the base, the two sides and
+# the output with its conflict markers, as a merge tool is handed them. Enough
+# rows to scroll, one line wider than a pane, and between two and five conflicts
+# -- one of them a side that deleted what the other changed.
+MERGE_DIR = "qa-merge"
+MERGE_NAMES = ("base.txt", "remote.txt", "local.txt", "out.txt")
+
+
+def merge_set(counter: int) -> dict[str, str]:
+    r"""The four files of merge number `counter`, by name.
+
+    >>> files = merge_set(3)
+    >>> sorted(files) == sorted(MERGE_NAMES), files["out.txt"].count("<<<<<<< ours"), files["out.txt"].count(">>>>>>> theirs")
+    (True, 5, 5)
+    >>> merge_set(4)["out.txt"].count("=======\n"), merge_set(3) == merge_set(3), merge_set(3) == merge_set(9)
+    (2, True, False)
+    >>> "local 3.0\n" in files["local.txt"], "remote 3.0\n" in files["remote.txt"], "local 3.1" in files["local.txt"]
+    (True, True, False)
+    """
+    conflicts = 2 + counter % 4
+    base, remote, local, out = [], [], [], []
+    for block in range(conflicts):
+        shared = [f"shared {counter}.{block}.{row}" + (" wide" * 60 if row == 3 else "") for row in range(24)]
+        for side in (base, remote, local, out):
+            side += shared
+        base.append(f"base {counter}.{block}")
+        remote.append(f"remote {counter}.{block}")
+        ours = [] if block == 1 else [f"local {counter}.{block}"]
+        local += ours
+        out += ["<<<<<<< ours", *ours, "=======", f"remote {counter}.{block}", ">>>>>>> theirs"]
+    return {name: "\n".join(lines) + "\n"
+            for name, lines in zip(MERGE_NAMES, (base, remote, local, out))}
+
+
+# What a person does in a merge (WorkspaceKeyInputCoordinatorEditor's merge keys
+# and the merge commands): walk the conflicts, take a side, both in either
+# order or the base, undo a choice, hide the base, reload, type in the result,
+# and mark it resolved -- with conflicts open (it asks) and with none.
+MERGE_STEPS: dict[str, tuple[str, ...]] = {
+    "next": ("key:alt+bracketright",),
+    "previous": ("key:alt+bracketleft",),
+    "take-remote": ("key:alt+i",),
+    "take-local": ("key:alt+c",),
+    "take-base": ("key:alt+b",),
+    "both": ("key:alt+m",),
+    "both-local-first": ("key:alt+1",),
+    "both-remote-first": ("key:alt+2",),
+    "reset": ("key:alt+r",),
+    "next-unresolved": ("line:merge-next-unresolved",),
+    "copy-remote": ("line:merge-copy-remote",),
+    "copy-local": ("line:merge-copy-local",),
+    "toggle-base": ("line:merge-toggle-base",),
+    "reload": ("line:merge-reload",),
+    "keep-my-edits": ("line:merge-keep-my-edits",),
+    "type": ("type:merged by hand\n",),
+    "save": ("line:save",),
+    "mark-with-conflicts-open": ("line:merge-mark-resolved", "key:Return"),
+    "resolve-all-and-mark": (*("key:alt+i", "line:merge-next-unresolved") * 5, "line:merge-mark-resolved"),
+    "open-result": ("key:alt+o",),
+}
+
+# The find widget worked as a search (find_action): needles that match the
+# fixture's sources, among them patterns that match the empty string and a
+# class, the four toggles, the walk through the matches, every match selected
+# at once, and the replace field with Replace and Replace All pressed.
+FIND_NEEDLES = ("the", "int", "e", "return", "a", "x*", "^", "$", "[a-z]+", "\\bint\\b", "(", "std::", "no such text")
+FIND_TOGGLES = ("alt+c", "alt+w", "alt+r", "alt+l")
+FIND_KEYS = ("Return", "Return", "shift+Return", "Down", "Up", "alt+Return", "Escape")
+FIND_BUTTONS = ("find/replace-all", "find/replace", "find/next", "find/previous", "find/toggle-replace")
+
+
+# What is typed into the command palette before Tab (complete_action): a
+# command's name cut short, and each argument the palette completes -- a theme,
+# a focus target, a path (files, folders, one with a space, one in quotes), an
+# open tab by number or name, a sidebar, a host, a toggle, a scale -- with a
+# prefix, with none, and with one nothing starts with. And a line that ends in
+# an escape, which completion must refuse rather than guess at.
+PALETTE_PREFIXES = (
+    "sav", "colorscheme d", "colorscheme l", "colorscheme ", "focus ", "focus e", "focus zz", "open src/",
+    "open READ", "open qa-con", "open \"src/sch", "tab src/s", "compare src/m", "term sr", "split-right in",
+    "split-down ", "tabswitch ", "tabswitch 1", "tabswitch sch", "tree s", "files ", "project-open ",
+    "sidebar-show ", "sidebar-show g", "sidebar-show tree s", "sidebar-toggle n", "remote-open q", "remote-open u@",
+    "remote-open host:", "soft-tabs o", "wrap ", "ui-scale ", "ui-scale r", "open nosuch", "open a\\", "")
+
+
 def seed_plugin_files(project: Path) -> None:
     for name, text in PLUGIN_FILES.items():
         path = project / name
@@ -926,6 +1022,11 @@ def apply_external(project: Path, op: str, target: str, counter: int) -> None:
             folder.mkdir(parents=True, exist_ok=True)
             (folder / chaos_file(counter)).write_text(
                 "".join(f"def chaos_{counter}_{row}(a, b)\n    use chaos_{counter}_{row - 1}\n" for row in range(12)))
+        elif op == "merge-set":
+            folder = project / MERGE_DIR
+            folder.mkdir(parents=True, exist_ok=True)
+            for name, text in merge_set(counter).items():
+                (folder / name).write_text(text)
         elif op == "diff-variant":
             # Two versions of one generated source, for compare-files: the
             # structural diff's paths (diff_variants.py). Six slots, reused.
@@ -1176,7 +1277,8 @@ PROFILES: dict[str, dict[str, float]] = {
                 "external": 2, "kill9": 0.4, "ime": 1.5, "project": 0.6, "content": 1.5},
     # Editing: text, keys, typing and saves; the data-loss oracles get the most to check.
     "editing": {"element": 8, "text": 20, "chord": 20, "type": 22, "burst": 10, "command": 6, "file": 4,
-                "wheel": 3, "external": 3, "kill9": 0.6, "setting": 2, "ime": 4, "content": 3},
+                "wheel": 3, "external": 3, "kill9": 0.6, "setting": 2, "ime": 4, "content": 3, "find": 6,
+                "complete": 3},
     # Layout and painting: splits, drags, resizes, zoom and fractional scales (W7).
     "layout": {"element": 20, "drag": 12, "window": 8, "setting": 10, "wheel": 8, "command": 8,
                "chord": 8, "text": 6, "type": 4, "point": 4, "burst": 4},
@@ -1210,8 +1312,8 @@ PROFILES: dict[str, dict[str, float]] = {
     # Diffs: structural refinement over generated code, typed into on the editable side
     # -- and killed there: text typed only into a diff was staged nowhere, and no
     # profile both typed into one and killed (TD-2026-11-19-453).
-    "diff": {"diff": 14, "type": 16, "text": 10, "chord": 12, "element": 14, "burst": 6, "wheel": 6,
-             "command": 4, "setting": 2, "window": 2, "kill9": 1.5},
+    "diff": {"diff": 14, "merge": 12, "type": 16, "text": 10, "chord": 12, "element": 14, "burst": 6, "wheel": 6,
+             "drag": 4, "command": 4, "setting": 2, "window": 2, "kill9": 1.5},
     # The scaling oracle alone (scaling.py): each step times one operation at N
     # and 2N. A dozen steps is every probe once and then some.
     "scaling": {"scale": 1},
@@ -1243,7 +1345,8 @@ CHAOS_FILES = 3
 CHAOS_SETTLE_SHARE = 0.25
 LSP_COMMANDS = ("goto-definition", "goto-declaration", "goto-type-definition", "goto-implementation",
                 "find-references", "completion", "signature-help", "show-hover", "code-actions",
-                "format-document", "next-problem", "goto-symbol")
+                "format-document", "next-problem", "goto-symbol", "call-hierarchy incoming",
+                "call-hierarchy outgoing")
 DEBUG_COMMANDS = ("debug-continue", "debug-step-over", "debug-step-in", "debug-step-out", "debug-pause",
                   "debug-stop", "debug-restart", "debug-step-back", "debug-reverse-continue",
                   "debug-switch-session", "debug-stop-all", "debug-pane-callstack", "debug-pane-variables",
@@ -1266,8 +1369,11 @@ INVARIANT_EVERY = 5
 # about that.
 PROFILE_RELAUNCHES = {"crash": 12}
 # The remote faults with an oracle of their own, beside remote_host.FAULTS: the
-# host stops answering (mo.HostStall), the host refuses a save (mo.PushRefused).
-JUDGED_REMOTE_FAULTS = ("stall", "refuse")
+# host stops answering (mo.HostStall), the host refuses a save (mo.PushRefused),
+# a pull is cut inside one file's transfer (mo.PullCut), a file is changed on
+# both sides while apart and settled in the Host Conflicts section (mo.ConflictRows),
+# a host terminal is attached again and its history paged back (mo.HostHistory).
+JUDGED_REMOTE_FAULTS = ("stall", "refuse", "pullcut", "conflict", "history")
 # What follows a reminder the run set: the note clock moved to it (mo.ReminderClock).
 NOTE_CLOCK_FOLLOW_UP = "@note-clock"
 # Where a machine keeps its notes, under its home: the hub's, on the run's host.
@@ -1346,6 +1452,7 @@ class Monkey:
             "scale": self.scale_action, "diskfull": self.diskfull_action, "ime": self.ime_action,
             "project": self.project_action, "content": self.content_action, "snippet": self.snippet_action,
             "statefault": self.statefault_action, "coldstart": self.coldstart_action,
+            "merge": self.merge_action, "find": self.find_action, "complete": self.complete_action,
         }
         self._plugin_commands: list[str] | None = None
         self._content_ready = False
@@ -1371,6 +1478,9 @@ class Monkey:
         remote = host is not None and project is not None
         self.host_stall = mo.HostStall(app, host, project) if remote else None
         self.push_refused = mo.PushRefused(app, project, host.root) if remote else None
+        self.pull_cut = mo.PullCut(app, host, project, host.root) if remote else None
+        self.conflict_rows = mo.ConflictRows(app, project, host.root) if remote else None
+        self.host_history = mo.HostHistory(app, project, self.data.wait_staged) if remote else None
         self.notes_converge = None
         self.notes_hub_steps: list[str] = []
         if remote:
@@ -1739,10 +1849,13 @@ class Monkey:
             self.app.in_burst = False
 
     def drag_action(self) -> str:
-        handles = [e for e in self._safe_elements() if e["kind"] in ("divider", "tab", "panel-tab")]
+        handles = [e for e in self._safe_elements()
+                   if e["kind"] in ("divider", "tab", "panel-tab") or (e["kind"] == "scrollbar" and e.get("thumb"))]
         if not handles:
             return self.wheel_action()
         _, element = self._pick([(f"drag:{e['kind']}", e) for e in handles])
+        if element["kind"] == "scrollbar":
+            return self._drag_thumb(element)
         x0, y0 = self.app.center(element)
         w, h = self.app.current_size()
         dx = self.rng.choice([self.rng.randint(-120, 120), self.rng.randint(-w, w)])
@@ -1750,6 +1863,19 @@ class Monkey:
             else self.rng.choice([0, 0, self.rng.randint(-200, 300)])
         self.app.drag(x0, y0, max(1, min(w - 2, x0 + dx)), max(1, min(h - 2, y0 + dy)))
         return f"drag:{element['kind']}"
+
+    def _drag_thumb(self, bar: dict[str, Any]) -> str:
+        """A scrollbar's thumb taken and let go somewhere along its track --
+        or past either end of it, where the view must stop at its limit."""
+        x, y, w, h = bar["thumb"]
+        left, top, width, height = bar["rect"]
+        x0, y0 = x + w / 2, y + h / 2
+        along = self.rng.uniform(-0.2, 1.2)
+        if height >= width:
+            self.app.drag(x0, y0, x0, max(1.0, top + along * height))
+        else:
+            self.app.drag(x0, y0, max(1.0, left + along * width), y0)
+        return "drag:scrollbar"
 
     def wheel_action(self) -> str:
         w, h = self.app.current_size()
@@ -2060,6 +2186,79 @@ class Monkey:
         self._check_structural(f"monkey step {self.step_index}")
         return "diff:open"
 
+    def merge_action(self) -> str:
+        """A three-way merge (merge_set) opened, then worked through one
+        step at a time (MERGE_STEPS) while it is the tab in front. Its buttons
+        and scrollbars are the element and drag sources' once it is shown."""
+        if self.project is None:
+            return self.command_action()
+        if "t=merge" not in self.state or self.rng.random() < 0.15:
+            self.counter += 1
+            self.app.record_external({"external": "merge-set", "target": "", "counter": self.counter})
+            self._apply_to_world("merge-set", "", self.counter)
+            folder = self.project / MERGE_DIR
+            if self.host is not None:
+                self._await_in_mirror({folder / name: text for name, text in merge_set(self.counter).items()})
+            self.app.send_line("merge " + " ".join(q.quote_arg(str(folder / name)) for name in MERGE_NAMES))
+            return "merge:open"
+        name, steps = self._pick([(f"merge:{name}", (name, steps)) for name, steps in MERGE_STEPS.items()])[1]
+        self._play(steps)
+        return f"merge:{name}"
+
+    def _play(self, steps: tuple[str, ...]) -> None:
+        """The steps of a table row: `key:<chord>`, `type:<text>`, `line:<command>`."""
+        for step in steps:
+            how, _, what = step.partition(":")
+            if how == "key":
+                self.app.key(what)
+            elif how == "type":
+                self.app.type(what)
+            else:
+                self.app.send_line(what)
+
+    def find_action(self) -> str:
+        """The find widget as a search that finds something: opened on a
+        source file (as find, or with its replace field), a needle typed
+        that the file holds, then a toggle, a key of the widget, or one of its
+        buttons -- Replace All among them, with matches to replace."""
+        if self.project is None:
+            return self.command_action()
+        buttons = [e for e in self._safe_elements()
+                   if e["kind"] == "button" and any(name in e.get("name", "") for name in FIND_BUTTONS)]
+        if not buttons or self.rng.random() < 0.2:
+            if self.files and self.rng.random() < 0.5:
+                self.app.send_line(f"open {q.quote_arg(str(self.project / self.rng.choice(self.files)))}")
+            replacing = self.rng.random() < 0.5
+            self.app.key("ctrl+h" if replacing else "ctrl+f")
+            self.app.type(self.rng.choice(FIND_NEEDLES))
+            if replacing:
+                self.app.key("Tab")
+                self.app.type(self.rng.choice(("", "QA", "$0!", "\\n")))
+            return "find:replace" if replacing else "find:open"
+        roll = self.rng.random()
+        if roll < 0.25:
+            self.app.key(self.rng.choice(FIND_TOGGLES))
+            return "find:toggle"
+        if roll < 0.6:
+            key = self.rng.choice(FIND_KEYS)
+            self.app.key(key)
+            return f"find:{key}"
+        _, button = self._pick([(f"find:{e.get('name', '')}", e) for e in buttons])
+        self.app.click(*self.app.center(button))
+        return f"find:{button.get('name', '').rpartition('/')[2]}"
+
+    def complete_action(self) -> str:
+        """The command palette's completion: a line typed up to a point
+        (PALETTE_PREFIXES), Tab once or a few times -- each press takes the
+        next candidate -- and then the line is run or, mostly, left."""
+        self.app.send_line("command-palette")
+        prefix = self.rng.choice(PALETTE_PREFIXES)
+        self.app.type(prefix)
+        for _ in range(self.rng.choice((1, 1, 2, 3))):
+            self.app.key("Tab")
+        self.app.key("Return" if self.rng.random() < 0.25 else "Escape")
+        return f"complete:{prefix.split(' ', 1)[0] or 'empty'}"
+
     def tooling_action(self) -> str:
         """A language-server or debugger action with real arguments on the
         fixture's code. The first one sets up what they need (a compile_flags.txt
@@ -2257,7 +2456,8 @@ class Monkey:
                 # a code action that creates and renames files.
                 self.app.send_line("goto 2:6")
                 request = self.rng.choice((f"rename-symbol qa_name{self.counter % 3}", "code-actions",
-                                           "find-references", "goto-definition", ""))
+                                           "find-references", "goto-definition", "call-hierarchy incoming",
+                                           "call-hierarchy outgoing", ""))
                 if request:
                     self.app.send_line(request)
                 if request == "code-actions":
@@ -2358,11 +2558,12 @@ class Monkey:
             kind = self.rng.choice(rh.FAULTS + JUDGED_REMOTE_FAULTS)
             self.counter += 1
             target = kind
-            if kind == "refuse":
+            if kind in ("refuse", "conflict"):
                 name = self.push_refused.candidate(self.files)
                 if name is None:
-                    return "remote:fault-refuse-nothing"
-                target = f"refuse:{name}"
+                    return f"remote:fault-{kind}-nothing"
+                target = f"refuse:{name}" if kind == "refuse" else \
+                    f"conflict:{self.rng.choice(mo.CONFLICT_WAYS)}:{name}"
             self.app.record_external({"external": "remote-fault", "target": target, "counter": self.counter})
             self._remote_fault(target, self.counter)
             return f"remote:fault-{kind}"
@@ -2473,8 +2674,33 @@ class Monkey:
             if name:
                 self._report(f"the host refused a save at step {self.step_index}",
                              self.push_refused.run(name, f"// refused by the host {counter}"))
+        elif kind == "conflict":
+            how, _, name = name.partition(":")
+            if name and how in mo.CONFLICT_WAYS and self._pointer_reaches_the_window(self.conflict_rows):
+                self._report(f"a conflict was settled by its rows at step {self.step_index}",
+                             self.conflict_rows.run(name, how, f"// changed on both sides {counter}"))
+                self._report_converged(f"after a conflict settled by its rows at step {self.step_index}")
+        elif kind == "history":
+            if self._pointer_reaches_the_window(self.host_history):
+                self._report(f"a host terminal's history was paged back at step {self.step_index}",
+                             self.host_history.run(counter))
+        elif kind == "pullcut":
+            self._report(f"a pull was cut mid-transfer at step {self.step_index}", self.pull_cut.run(counter))
+            self._report_converged(f"after a pull cut mid-transfer at step {self.step_index}")
         else:
             self.host.fault(kind)
+
+    def _pointer_reaches_the_window(self, oracle: Any) -> bool:
+        """Whether a click or a wheel turn would reach a row or a terminal: a
+        question, an overlay or an open menu in front takes the first of them,
+        so an oracle that works by the pointer counts the turn and leaves it."""
+        shown = self.app.ui()
+        menu, overlay = shown.get("menu") or {}, shown.get("overlay") or {}
+        if not (shown.get("modal") or overlay.get("visible") or menu.get("open") or menu.get("contextMenu") or
+                menu.get("overflow")):
+            return True
+        oracle.outcomes["something was in front"] += 1
+        return False
 
     def _check_converged(self, label: str) -> None:
         if self.converge is None:
@@ -3017,4 +3243,7 @@ class Monkey:
                 "cold_start": dict(self.cold_start.outcomes),
                 **({"converge": dict(self.converge.outcomes), "host_stall": dict(self.host_stall.outcomes),
                     "push_refused": dict(self.push_refused.outcomes),
+                    "pull_cut": dict(self.pull_cut.outcomes),
+                    "conflict_rows": dict(self.conflict_rows.outcomes),
+                    "host_history": dict(self.host_history.outcomes),
                     "notes_converge": dict(self.notes_converge.outcomes)} if self.converge is not None else {})}

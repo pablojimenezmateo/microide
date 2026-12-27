@@ -30,7 +30,7 @@ Persisted files SHALL be written atomically and SHALL include an integrity check
 
 ### Requirement: A stored record that was not read is never replaced
 
-The user config, project config, project session, workspace session, debug state and recents records SHALL all follow one rule when they load. A record that is missing, with no backup, is a new user's: nothing is said and saves are accepted. A record that could not be read, or whose format version is unknown, SHALL stay as it is until a later load reads it whole, in the same run (a project closed and opened again) or at a later start: until then no save and no delete SHALL touch it or its backup. A record that is damaged (its header, its checksum or its body does not decode) SHALL be renamed beside itself to `<file>.damaged-<date>-<time>`, never over an existing file, and its backup SHALL be used when that one is whole; a damaged backup is set aside the same way. When a damaged file cannot be set aside, it SHALL be treated as one that could not be read. For a record behind a symbolic link this applies to the file the link leads to.
+The user config, project config, project session, workspace session, debug state and recents records SHALL all follow one rule when they load. A record that is missing, with no backup, is a new user's: nothing is said and saves are accepted. A record that could not be read, or whose format version is unknown, SHALL stay as it is until a later load reads it whole, in the same run (a project closed and opened again) or at a later start: until then no save and no delete SHALL touch it or its backup. A record that is damaged (its header, its checksum or its body does not decode) SHALL be renamed beside itself to `<file>.damaged-<date>-<time>`, never over an existing file, and its backup SHALL be used when that one is whole; a damaged backup is set aside the same way. Unsaved text that a session's backup holds for a file written since the backup recorded that file SHALL NOT be restored: the file on disk is the newer of the two, and the user is told which files this left out. When a damaged file cannot be set aside, it SHALL be treated as one that could not be read. For a record behind a symbolic link this applies to the file the link leads to.
 
 The user SHALL be told once, in one message that names every such record of a start, with the path and either the reason or the place of the damaged file. While the user config or project config is kept unread, changing a setting stored in it SHALL say that the change cannot be saved. While a project session is kept unread, the message SHALL say that unsaved edits are not protected against a crash, a quit that would lose unsaved text SHALL ask first, and the project SHALL stay in the list of open projects.
 
@@ -45,6 +45,10 @@ The user SHALL be told once, in one message that names every such record of a st
 #### Scenario: A damaged record with a good backup
 - **WHEN** a record fails its checksum and its backup is whole
 - **THEN** the damaged file SHALL be kept under a dated name, the backup's content SHALL be used, and the next save SHALL write a new record
+
+#### Scenario: A session's backup holds edits older than their file
+- **WHEN** a project's session is damaged, its backup holds unsaved text of a file, and that file was written after the backup recorded it (it exists where the backup saw none, or its modification time is later than the one the backup holds)
+- **THEN** the tab SHALL be restored showing the file as it is on disk and not marked unsaved, the message about the damaged session SHALL name the file whose older unsaved edits were left out, and a file not written since SHALL have its unsaved text restored as usual
 
 #### Scenario: A damaged record without a good backup
 - **WHEN** neither the record nor its backup decodes

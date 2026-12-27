@@ -17,7 +17,6 @@ using microide::terminal::NormalizeTerminalSelection;
 using microide::workspace::TailScrollRowForContent;
 using microide::workspace::TerminalMouseButtonFromSdl;
 using microide::terminal::TerminalSelectionBounds;
-using microide::terminal::TerminalSelectionContainsCell;
 using microide::terminal::TerminalSelectionPoint;
 
 microide::terminal::TerminalLine MakeTerminalLine(std::string_view text) {
@@ -65,14 +64,6 @@ void TestWorkspaceSharedTerminalSelectionHelpers() {
   };
   Expect(terminal::ExtractTerminalSelectionText(lines, selection) == "pha\nbravo\nchar",
          "terminal selection text should span multiple rows");
-  Expect(terminal::TerminalSelectionContainsCell(selection, 0, 2),
-         "terminal selection should include its start cell");
-  Expect(!terminal::TerminalSelectionContainsCell(selection, 0, 1),
-         "terminal selection should exclude cells before the start");
-  Expect(terminal::TerminalSelectionContainsCell(selection, 1, 3),
-         "terminal selection should include full interior rows");
-  Expect(!terminal::TerminalSelectionContainsCell(selection, 2, 4),
-         "terminal selection should exclude the end column");
 
   std::vector<microide::terminal::TerminalLine> wrapped_lines = {
       MakeTerminalLine("foobar"),

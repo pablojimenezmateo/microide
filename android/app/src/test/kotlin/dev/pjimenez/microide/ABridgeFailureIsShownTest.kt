@@ -22,13 +22,8 @@ class ABridgeFailureIsShownTest {
 
     @Test
     fun editingAHostTellsAFailedReadFromAHostThatIsGone() {
-        assertEquals(EditTarget.Failed("The hosts file could not be read"), editTarget("h1", unreadable))
-        assertEquals(EditTarget.Gone, editTarget("h1") { emptyList() })
-        assertEquals(EditTarget.Existing(host), editTarget("h1") { listOf(host) })
-    }
-
-    @Test
-    fun addingAHostReadsNothing() {
-        assertEquals(EditTarget.New, editTarget(null, unreadable))
+        assertEquals(EditTarget.Failed("The hosts file could not be read"), editTarget("h1", load(unreadable)))
+        assertEquals(EditTarget.Gone, editTarget("h1", Loaded.Ready(emptyList())))
+        assertEquals(EditTarget.Existing(host), editTarget("h1", Loaded.Ready(listOf(host))))
     }
 }

@@ -2,6 +2,7 @@
 #include "TestSupportSdl.h"
 
 #include "support/RetainedRedraw.h"
+#include "support/CounterDelta.h"
 #include "support/SoftwareCanvas.h"
 
 #include "editor/DiagnosticsRender.h"
@@ -582,6 +583,124 @@ void TestInsertingAKeyTheFullCacheAlreadyHoldsReplacesItsEntry() {
          "and the entries older than a cache's worth of inserts are gone");
 }
 
+void TestSdlTtfARegularFileSharingTheOpenStyledFaceKeepsIt() {
+  EnsureDummySdlVideoInitialized();
+  const std::filesystem::path fonts = "/usr/share/fonts/truetype/dejavu";
+  std::error_code missing;
+  if (!std::filesystem::exists(fonts / "DejaVuSansMono.ttf", missing) ||
+      !std::filesystem::exists(fonts / "DejaVuSansMono-Bold.ttf", missing)) {
+    std::fprintf(stderr, "skipped: this machine has no DejaVu Sans Mono files\n");
+    return;
+  }
+  TemporaryDirectory temp;
+  std::filesystem::copy_file(fonts / "DejaVuSansMono.ttf", temp.path() / "Probe-Regular.ttf");
+  std::filesystem::copy_file(fonts / "DejaVuSansMono.ttf", temp.path() / "Probe-Book.ttf");
+  std::filesystem::copy_file(fonts / "DejaVuSansMono-Bold.ttf", temp.path() / "Probe-Bold.ttf");
+  SoftwareCanvas canvas(160, 40);
+  auto backend = microide::render::SdlTtfTextBackend::Create(canvas.renderer());
+  Expect(backend != nullptr, "the real SDL_ttf backend builds");
+  Expect(backend->SetFontFamily((temp.path() / "Probe-Regular.ttf").string()), "the regular file opens");
+  Expect(backend->SetFontStyle(microide::util::FontStyle::Bold), "its bold face is the file beside it");
+  const float bold_width = backend->MeasureWidth("mmmmmmmm");
+  const float bold_line = backend->LineHeight();
+  Expect(!backend->SetFontFamily((temp.path() / "Probe-Book.ttf").string()),
+         "another regular file whose bold face is the one already open changes no face");
+  Expect(backend->MeasureWidth("mmmmmmmm") == bold_width && backend->LineHeight() == bold_line,
+         "and the open face is kept, not replaced by the default font");
+  Expect(backend->SetFontStyle(microide::util::FontStyle::Regular), "the regular style then opens a face");
+  Expect(!backend->SetFontFamily((temp.path() / "Probe-Book.ttf").string()),
+         "of the file that was asked for last: asking for it again changes nothing");
+}
+
+std::vector<std::uint32_t> PixelsOfADrawnString(SoftwareCanvas& canvas, microide::render::SdlTtfTextBackend& backend,
+                                                microide::render::StringTextureCache& cache, float x,
+                                                std::string_view text) {
+  Expect(SDL_SetRenderDrawColor(canvas.renderer(), 0, 0, 0, 0xff) && SDL_RenderClear(canvas.renderer()),
+         "the canvas clears");
+  backend.DrawString(canvas.renderer(), cache, x, 5.0f, SDL_Color{0xff, 0xff, 0xff, 0xff}, text);
+  SDL_Surface* read = SDL_RenderReadPixels(canvas.renderer(), nullptr);
+  SDL_Surface* pixels = read != nullptr ? SDL_ConvertSurface(read, SDL_PIXELFORMAT_RGBA32) : nullptr;
+  std::vector<std::uint32_t> out;
+  for (int y = 0; pixels != nullptr && y < pixels->h; ++y) {
+    const auto* row = reinterpret_cast<const std::uint32_t*>(static_cast<const std::uint8_t*>(pixels->pixels) +
+                                                             static_cast<std::size_t>(y) * pixels->pitch);
+    out.insert(out.end(), row, row + pixels->w);
+  }
+  SDL_DestroySurface(pixels);
+  SDL_DestroySurface(read);
+  return out;
+}
+
+void TestSdlTtfALineOverThePieceLimitIsDrawnToItsEndInWholeCodePoints() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(160, 40);
+  auto backend = microide::render::SdlTtfTextBackend::Create(canvas.renderer());
+  Expect(backend != nullptr, "the real SDL_ttf backend builds");
+  const std::array<std::string_view, 3> marks{"\xE2\x94\x80", "\xE2\x94\x82", "\xE2\x94\xBC"};
+  std::string line;
+  for (std::size_t i = 0; i < 3000; ++i) {
+    line += marks[(i * i + i / 7) % marks.size()];
+  }
+  const auto drawn_from = [&](std::size_t first_mark) {
+    microide::render::StringTextureCache long_cache;
+    microide::render::StringTextureCache short_cache;
+    const std::string_view shown = std::string_view(line).substr(first_mark * 3, 30 * 3);
+    const std::vector<std::uint32_t> of_the_line = PixelsOfADrawnString(
+        canvas, *backend, long_cache, -backend->MeasureWidth(std::string_view(line).substr(0, first_mark * 3)), line);
+    const std::vector<std::uint32_t> alone = PixelsOfADrawnString(canvas, *backend, short_cache, 0.0f, shown);
+    const bool lit = std::any_of(alone.begin(), alone.end(), [&](std::uint32_t pixel) { return pixel != alone[0]; });
+    Expect(lit, "fixture: thirty box-drawing marks light the canvas");
+    return of_the_line == alone;
+  };
+  Expect(drawn_from(0), "the start of a 9000-byte line is drawn as those marks alone are");
+  Expect(drawn_from(8192 / 3 - 4), "the marks around byte 8192 are whole, none cut inside its three bytes");
+  Expect(drawn_from(3000 - 30), "and the line is drawn to its end");
+}
+
+std::string LetterWithAMark(std::size_t index) {
+  const std::string_view letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  const std::size_t mark = 0x300 + index / letters.size();
+  return std::string{letters[index % letters.size()], static_cast<char>(0xC0 | (mark >> 6)),
+                     static_cast<char>(0x80 | (mark & 0x3F))};
+}
+
+void TestSdlTtfClustersPastTheAtlasAreDrawnAndNoFrameRasterizesThemOneByOne() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(600, 40);
+  auto backend = microide::render::SdlTtfTextBackend::Create(canvas.renderer());
+  Expect(backend != nullptr, "the real SDL_ttf backend builds");
+  const std::size_t clusters = 5000;
+  const std::size_t per_row = 50;
+  const auto rows_from = [&](std::size_t first, std::size_t stride) {
+    std::vector<std::string> rows(clusters / per_row);
+    for (std::size_t i = 0; i < clusters; ++i) {
+      rows[i / per_row] += LetterWithAMark((first + i * stride) % clusters);
+    }
+    return rows;
+  };
+  microide::render::StringTextureCache cache;
+  const auto rasterized_one_by_one = [&](const std::vector<std::string>& rows) {
+    const microide::tests::CounterDelta rasterized(
+        microide::util::PerfCounterId::RenderGridCompositeClusterRasterizations);
+    std::size_t rows_lit = 0;
+    for (const std::string& row : rows) {
+      const std::vector<std::uint32_t> pixels = PixelsOfADrawnString(canvas, *backend, cache, 0.0f, row);
+      rows_lit += std::any_of(pixels.begin(), pixels.end(), [&](std::uint32_t pixel) { return pixel != pixels[0]; })
+                      ? 1
+                      : 0;
+    }
+    Expect(rows_lit == rows.size(), "every row of clusters is drawn, also those past the atlas: " +
+                                        std::to_string(rows_lit) + " of " + std::to_string(rows.size()));
+    return rasterized();
+  };
+  const std::uint64_t first = rasterized_one_by_one(rows_from(0, 1));
+  Expect(first == 0, "more clusters than the atlas has slots are still all drawn from it: " + std::to_string(first));
+  const std::uint64_t scrolled = rasterized_one_by_one(rows_from(4096, 7));
+  Expect(scrolled == 0, "rows that were not drawn before, of clusters that found the atlas full, rasterize none "
+                        "one by one either: " +
+                            std::to_string(scrolled));
+}
+
 void TestAGlyphNoFallbackHasIsFoundWithFontconfig() {
   EnsureDummySdlVideoInitialized();
   if (microide::render::SdlTtfTextBackend::FaceCoveringCodepointForTesting(0x274C).empty()) {
@@ -893,7 +1012,7 @@ void TestGlyphClusterAtlasMatchesDirectRendering() {
   TTF_CloseFont(font);
 }
 
-void TestGlyphClusterAtlasStopsAtItsSlotCap() {
+void TestGlyphClusterAtlasPastItsCapacityReplacesWhatWasNotUsedLately() {
   EnsureDummySdlVideoInitialized();
   TTF_Font* font = OpenTestMonospaceFont();
   Expect(font != nullptr, "cluster cap test should find a usable monospace font");
@@ -905,21 +1024,44 @@ void TestGlyphClusterAtlasStopsAtItsSlotCap() {
 
   SDL_Surface* scratch = SDL_CreateSurface(32, font_height, SDL_PIXELFORMAT_RGBA32);
   Expect(scratch != nullptr, "cap scratch should allocate");
+  const auto blit = [&](std::size_t index) {
+    Expect(SDL_FillSurfaceRect(scratch, nullptr, 0), "cap scratch should clear");
+    return atlas->BlitInto(scratch, 0, 16, LetterWithAMark(index), SDL_Color{0xff, 0xff, 0xff, 0xff});
+  };
+  const auto pixels_of = [&](std::size_t index) {
+    Expect(blit(index), "the cluster is drawn from the atlas: " + std::to_string(index));
+    const auto* bytes = static_cast<const std::uint8_t*>(scratch->pixels);
+    return std::vector<std::uint8_t>(bytes, bytes + static_cast<std::size_t>(scratch->pitch) * scratch->h);
+  };
 
   const std::size_t capacity = atlas->SlotCapacity();
-  for (std::size_t i = 0; i < capacity + 64; ++i) {
-    const char32_t code = static_cast<char32_t>(0x4E00 + i);
-    std::string cluster;
-    cluster.push_back(static_cast<char>(0xE0 | ((code >> 12) & 0x0F)));
-    cluster.push_back(static_cast<char>(0x80 | ((code >> 6) & 0x3F)));
-    cluster.push_back(static_cast<char>(0x80 | (code & 0x3F)));
-    Expect(SDL_FillSurfaceRect(scratch, nullptr, 0), "cap scratch should clear");
-    (void)atlas->BlitInto(scratch, 0, 16, cluster, SDL_Color{0xff, 0xff, 0xff, 0xff});
+  const std::size_t past = 64;
+  const std::vector<std::uint8_t> first_cluster = pixels_of(0);
+  for (std::size_t i = 1; i < capacity; ++i) {
+    Expect(blit(i), "fixture: the font draws every cluster of the test: " + std::to_string(i));
   }
-  Expect(atlas->ResidentClusters() <= capacity,
-         "the cluster atlas must never exceed its declared slot capacity");
-  Expect(atlas->ResidentClusters() > 0,
-         "the cap test should have admitted clusters, or it proves nothing about the cap");
+  Expect(atlas->ResidentClusters() == capacity && atlas->Rasterizations() == capacity,
+         "fixture: the atlas is full, each cluster rasterized once");
+
+  for (std::size_t i = 0; i < past; ++i) {
+    Expect(blit(i), "a cluster used again stays in the atlas");
+  }
+  const std::vector<std::uint8_t> first_past = pixels_of(capacity);
+  for (std::size_t i = 1; i < past; ++i) {
+    Expect(blit(capacity + i), "a cluster past the capacity is drawn from the atlas too: " + std::to_string(i));
+  }
+  Expect(atlas->ResidentClusters() == capacity, "the atlas never holds more than its capacity");
+  Expect(atlas->Rasterizations() == capacity + past, "each new cluster was rasterized once: " +
+                                                         std::to_string(atlas->Rasterizations()));
+
+  for (std::size_t i = 0; i < past; ++i) {
+    Expect(blit(i) && blit(capacity + i), "the clusters used lately and the new ones are both still there");
+  }
+  Expect(atlas->Rasterizations() == capacity + past,
+         "drawing them again rasterizes nothing: the slots replaced were ones not used lately: " +
+             std::to_string(atlas->Rasterizations()));
+  Expect(pixels_of(0) == first_cluster && pixels_of(capacity) == first_past && first_cluster != first_past,
+         "a slot that was given to another cluster draws that cluster, and the others draw as before");
 
   SDL_DestroySurface(scratch);
   TTF_CloseFont(font);
@@ -3906,6 +4048,25 @@ void TestAWordMuchWiderThanTheLineCostsItsLinesNotItsLengthSquared() {
   });
 }
 
+void TestTextStartingWithASpaceBeforeALongWordWrapsWithoutAnEmptyLine() {
+  microide::render::TextRenderer renderer;
+  const float max_width = renderer.MeasureWidth(std::string(5, 'x'));
+  std::vector<std::string> lines;
+  renderer.ForEachWrappedLine(" " + std::string(12, 'x'), max_width, {}, [&](std::string_view line) {
+    lines.emplace_back(line);
+    return true;
+  });
+  std::string joined;
+  bool any_empty = false;
+  for (const std::string& line : lines) {
+    any_empty = any_empty || line.empty();
+    joined += line;
+  }
+  Expect(!any_empty, "no line of the wrap is empty: " + std::to_string(lines.size()) + " lines, the first of " +
+                         std::to_string(lines.empty() ? 0 : lines.front().size()) + " bytes");
+  Expect(joined == std::string(12, 'x'), "and the word is all there: " + joined);
+}
+
 void TestAFactThatFitsALineIsNotBrokenAcrossTwo() {
   microide::render::TextRenderer renderer;
   const auto lines_of = [&](std::string_view text, float max_width) {
@@ -4120,6 +4281,8 @@ void RegisterTextRendererTests(std::vector<TestCase>& tests) {
           TestTheFittingPrefixIsTheLongestPrefixThatFits);
   AddTest(tests, "TextRenderer/AWordMuchWiderThanTheLineCostsItsLinesNotItsLengthSquared",
           TestAWordMuchWiderThanTheLineCostsItsLinesNotItsLengthSquared);
+  AddTest(tests, "TextRenderer/TextStartingWithASpaceBeforeALongWordWrapsWithoutAnEmptyLine",
+          TestTextStartingWithASpaceBeforeALongWordWrapsWithoutAnEmptyLine);
   AddTest(tests, "TextRenderer/AFactThatFitsALineIsNotBrokenAcrossTwo", TestAFactThatFitsALineIsNotBrokenAcrossTwo);
   AddTest(tests, "TextRenderer/TruncateToWidthEphemeralViewIsInvalidatedByNextCall",
           TestTruncateToWidthEphemeralViewIsInvalidatedByNextCall);
@@ -4269,6 +4432,12 @@ void RegisterTextRendererTests(std::vector<TestCase>& tests) {
           "TextRenderer SDL_ttf ASCII UI labels avoid extra glyph gaps",
           TestSdlTtfAsciiUiLabelsDoNotIntroduceExtraGlyphGaps);
   AddTest(tests, "TextRenderer/TheUiFontFitsAChromeRowAtEveryScale", TestTheUiFontFitsAChromeRowAtEveryScale);
+  AddTest(tests, "TextRenderer/SdlTtfARegularFileSharingTheOpenStyledFaceKeepsIt",
+          TestSdlTtfARegularFileSharingTheOpenStyledFaceKeepsIt);
+  AddTest(tests, "TextRenderer/SdlTtfALineOverThePieceLimitIsDrawnToItsEndInWholeCodePoints",
+          TestSdlTtfALineOverThePieceLimitIsDrawnToItsEndInWholeCodePoints);
+  AddTest(tests, "TextRenderer/SdlTtfClustersPastTheAtlasAreDrawnAndNoFrameRasterizesThemOneByOne",
+          TestSdlTtfClustersPastTheAtlasAreDrawnAndNoFrameRasterizesThemOneByOne);
   AddTest(tests,
           "TextRenderer SDL_ttf ASCII glyphs stay within line bands",
           TestSdlTtfAsciiGlyphsStayWithinLineBands);
@@ -4328,8 +4497,8 @@ void RegisterTextRendererTests(std::vector<TestCase>& tests) {
           "GlyphClusterAtlas tinted blit matches a direct cluster render",
           TestGlyphClusterAtlasMatchesDirectRendering);
   AddTest(tests,
-          "GlyphClusterAtlas declines past its slot capacity",
-          TestGlyphClusterAtlasStopsAtItsSlotCap);
+          "GlyphClusterAtlas past its capacity replaces what was not used lately",
+          TestGlyphClusterAtlasPastItsCapacityReplacesWhatWasNotUsedLately);
   AddTest(tests,
           "Glyph surface format choice always carries alpha",
           TestGlyphSurfaceFormatChoiceAlwaysCarriesAlpha);

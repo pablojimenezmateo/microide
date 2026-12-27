@@ -4,16 +4,12 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "util/TraceFlags.h"
+
 namespace microide::workspace {
 namespace {
 
-bool LspLifecycleTraceEnabled() {
-  static const bool enabled = []() {
-    const char* value = std::getenv("MICROIDE_TRACE_LSP_LIFECYCLE");
-    return value != nullptr && value[0] != '\0' && value[0] != '0';
-  }();
-  return enabled;
-}
+bool LspLifecycleTraceEnabled() { return util::trace_flags::kLspLifecycle; }
 
 long LspTraceElapsedMs() {
   static const std::chrono::steady_clock::time_point epoch = std::chrono::steady_clock::now();

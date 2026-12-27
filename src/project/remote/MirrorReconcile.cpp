@@ -42,12 +42,12 @@ void ReconcileListedFile(const ReconcileInputs& inputs, const std::string& path,
     }
     entry.base.reset();
     entry.local_known = false;
-    if (entry.remote.size <= inputs.max_file_bytes) {
+    if (entry.remote.size <= inputs.max_file_bytes && !inputs.pull_waits(entry.remote.size)) {
       plan.pulls.push_back(MirrorPullSchedule::Item{
           .path = path, .size = entry.remote.size, .base = {}, .want = entry.remote.hash});
     }
   } else if (local == LocalState::MatchesBase) {
-    if (host_moved) {
+    if (host_moved && !inputs.pull_waits(entry.remote.size)) {
       plan.pulls.push_back(MirrorPullSchedule::Item{
           .path = path, .size = entry.remote.size, .base = entry.base, .want = entry.remote.hash});
     }
@@ -70,7 +70,7 @@ Reconciled Put(MirrorStore::Entry entry, std::optional<Reconciled::HostChanged> 
 
 }
 
-ListingDiff AgainstListing(const MirrorStore& store, const std::vector<ManifestRow>& rows, std::uint64_t manifest_id) {
+ListingDiff AgainstListing(const MirrorStore& store, const std::vector<ManifestRow>& rows) {
   ListingDiff diff;
   auto listed = rows.cbegin();
   for (const auto& [path, entry] : store.entries()) {
@@ -81,8 +81,8 @@ ListingDiff AgainstListing(const MirrorStore& store, const std::vector<ManifestR
       ++listed;
     }
     if (listed == rows.cend() || listed->path != path) {
-      const bool pushed_before = entry.pushed_manifest != 0 && manifest_id > entry.pushed_manifest;
-      diff.unlisted.push_back({.path = path, .host_held = pushed_before ? HostHeld::ThePushToo : HostHeld::AsListed});
+      diff.unlisted.push_back(
+          {.path = path, .host_held = entry.pushed_manifest != 0 ? HostHeld::ThePushToo : HostHeld::AsListed});
     }
   }
   return diff;

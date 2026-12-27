@@ -2,21 +2,32 @@
 
 #include <poll.h>
 
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
 #include "mobile/MobileBridge.h"
+#include "mobile/BridgeSupport.h"
 #include "mobile/NoteRewrite.h"
+#include "mobile/PhoneNotes.h"
+#include "mobile/ShownText.h"
 #include "platform/Trash.h"
 #include "project/NoteHistory.h"
 #include "project/FileWriteGate.h"
+#include "project/remote/NotesHubConnection.h"
+#include "project/remote/NotesHubOverStream.h"
+#include "project/remote/NotesSyncLink.h"
+#include "project/remote/RemoteProtocol.h"
 #include "support/PhoneFixture.h"
 #include "util/JsonValue.h"
 
@@ -55,6 +66,16 @@ class PhoneNotes {
       return opened;
     }
     return Link();
+  }
+  JsonValue OpenUnder(bool in_background, bool on_wifi) {
+    if (JsonValue opened = OpenFiles(); !opened["ok"].AsBool()) {
+      return opened;
+    }
+    mi_notes_sync_under(notes_, in_background ? 1 : 0, on_wifi ? 1 : 0);
+    return Link();
+  }
+  bool SyncedButForWhatWaits() {
+    return Wait([](const JsonValue& now) { return now["sync"]["state"].AsString() == "synced"; });
   }
   JsonValue Link() {
     return Call(mi_notes_link(notes_, fixture.hosts().c_str(), fixture.keys().c_str(), XorTransform,
@@ -197,6 +218,153 @@ PhoneNotes& WithHeldDeletes(PhoneNotes& phone) {
   return phone;
 }
 
+constexpr std::size_t kFiveMegabytes = std::size_t{5} * 1024 * 1024;
+
+struct LargeAttachments {
+  explicit LargeAttachments(const PhoneNotes& phone)
+      : on_hub(phone.hub / "attachments" / "from-hub.bin"),
+        on_phone(phone.notes() / "attachments" / "from-phone.bin"),
+        to_phone(phone.notes() / "attachments" / "from-hub.bin"),
+        to_hub(phone.hub / "attachments" / "from-phone.bin") {
+    WriteFile(on_hub, std::string(kFiveMegabytes + 1, 'h'));
+    WriteFile(on_phone, std::string(kFiveMegabytes + 1, 'p'));
+  }
+  bool NeitherMoved() const { return !fs::exists(to_phone) && !fs::exists(to_hub); }
+  bool BothMoved() const {
+    std::error_code error;
+    return fs::file_size(to_phone, error) == kFiveMegabytes + 1 && fs::file_size(to_hub, error) == kFiveMegabytes + 1;
+  }
+
+  fs::path on_hub;
+  fs::path on_phone;
+  fs::path to_phone;
+  fs::path to_hub;
+};
+
+void TestInTheBackgroundOffWifiALargeAttachmentWaitsForWifi() {
+  PhoneNotes phone;
+  phone.ChooseHub();
+  const LargeAttachments large(phone);
+  WriteFile(phone.hub / "attachments" / "at-the-limit.bin", std::string(kFiveMegabytes, 'l'));
+  WriteFile(phone.hub / "briefing.md", "written overnight\n");
+  WriteFile(phone.notes() / "phone.md", "from the phone\n");
+  Expect(phone.OpenUnder(true, false)["ok"].AsBool() && phone.SyncedButForWhatWaits(),
+         [&] { return "the phone syncs in the background:\n" + phone.Describe(); });
+  Expect(ReadFile(phone.notes() / "briefing.md") == "written overnight\n" &&
+             ReadFile(phone.hub / "phone.md") == "from the phone\n",
+         "notes sync both ways on any network");
+  Expect(fs::exists(phone.notes() / "attachments" / "at-the-limit.bin"), "an attachment of 5 MB syncs on any network");
+  Expect(large.NeitherMoved(), "an attachment over 5 MB waits, to the phone and from it");
+
+  mi_notes_sync_under(phone.get(), 1, 1);
+  Expect(phone.Wait([&](const JsonValue&) { return large.BothMoved(); }),
+         [&] { return "on Wi-Fi the attachments that waited sync:\n" + phone.Describe(); });
+}
+
+void TestALargeAttachmentSyncs(bool in_background, bool on_wifi) {
+  PhoneNotes phone;
+  phone.ChooseHub();
+  const LargeAttachments large(phone);
+  Expect(phone.OpenUnder(in_background, on_wifi)["ok"].AsBool() && phone.Synced(),
+         [&] { return "the phone syncs:\n" + phone.Describe(); });
+  Expect(large.BothMoved(), "an attachment over 5 MB syncs both ways");
+}
+
+void TestAWaitingAttachmentSyncsWhenTheAppIsOpened() {
+  PhoneNotes phone;
+  phone.ChooseHub();
+  const LargeAttachments large(phone);
+  Expect(phone.OpenUnder(true, false)["ok"].AsBool() && phone.SyncedButForWhatWaits() && large.NeitherMoved(),
+         [&] { return "the attachments wait in the background:\n" + phone.Describe(); });
+  mi_notes_sync_under(phone.get(), 0, 0);
+  Expect(phone.Wait([&](const JsonValue&) { return large.BothMoved(); }),
+         [&] { return "with the app open they sync on any network:\n" + phone.Describe(); });
+}
+
+void TestUnlinkingEndsTheLinkAndLosesNoChange() {
+  PhoneNotes phone;
+  phone.ChooseHub();
+  Expect(phone.Open()["ok"].AsBool() && phone.Synced(), [&] { return "the phone syncs:\n" + phone.Describe(); });
+  Expect(Call(mi_notes_create(phone.get(), "", "left"))["ok"].AsBool(), "a note is made as the app is left");
+  mi_notes_unlink(phone.get());
+  Expect(Call(mi_notes_status(phone.get()))["sync"].IsNull(), "unlinked, the notes hold no link");
+  Expect(fs::exists(phone.notes() / "left.md"), "the note is here");
+  Expect(phone.Link()["ok"].AsBool() && phone.Wait([&](const JsonValue&) { return fs::exists(phone.hub / "left.md"); }),
+         [&] { return "and it is on the hub once the notes are linked again:\n" + phone.Describe(); });
+}
+
+bool HasGone(project::remote::NotesSyncLink::Departure& departure) {
+  std::stop_source asked_once;
+  asked_once.request_stop();
+  return departure.AwaitUnless(asked_once.get_token());
+}
+
+void TestANewLinkStartsOnlyOnceTheOneBeforeItHasGone() {
+  PhoneNotes saved;
+  saved.ChooseHub();
+  const TemporaryDirectory files;
+  mobile::PhoneNotes phone(files.path(), "Test phone", [] {});
+  Expect(!phone.Prepare().has_value(), "the notes folder is made");
+  const std::string hub_id = Call(mi_hosts_list(saved.fixture.hosts().c_str()))["hosts"].AsArray().front()["id"].AsString();
+  std::shared_ptr<project::remote::NotesSyncLink::Departure> first_gone;
+  std::atomic<int> gone_when_the_next_connected{-1};
+  const auto hub = [&] {
+    project::remote::NotesHubConnector connect = project::remote::NotesHubOverStream(
+        {.opener = mobile::OpenerForSavedHost(saved.fixture.hosts(), hub_id, saved.fixture.UnwrappedKey("background")),
+         .hello = project::remote::MobileHello("test")});
+    return mobile::PhoneNotes::Hub{
+        .name = "hub",
+        .connect = [&, connect = std::move(connect)](project::remote::NotesHubConnection::Listener listener) {
+          if (first_gone != nullptr) {
+            gone_when_the_next_connected = HasGone(*first_gone) ? 1 : 0;
+          }
+          return connect(std::move(listener));
+        }};
+  };
+  phone.SyncWith(hub());
+  std::shared_ptr<mobile::PhoneNotes::Link> in_use = phone.link();
+  first_gone = in_use->Gone();
+  std::thread linking_again([&] { phone.SyncWith(hub()); });
+  const mobile::PhoneNotes::Link* first = in_use.get();
+  Await([&] { return phone.link().get() != first; }, "the notes let go of their first link");
+  in_use.reset();
+  linking_again.join();
+  Expect(gone_when_the_next_connected == 1,
+         "a call that still used the first link kept it alive, and the next link waited for it to go");
+  phone.StopSync();
+  Expect(phone.link() == nullptr, "unlinked, the notes hold no link");
+}
+
+void TestANoteDeletedOnTheHubIsRecentlyDeletedAndComesBack() {
+  PhoneNotes phone;
+  phone.ChooseHub();
+  WriteFile(phone.hub / "Work" / "plan.md", "plan\n");
+  WriteFile(phone.hub / "Work" / "other.md", "other\n");
+  Expect(phone.Open()["ok"].AsBool() && phone.Synced(), [&] { return "the phone syncs:\n" + phone.Describe(); });
+  const auto before = std::chrono::system_clock::now() - std::chrono::minutes(1);
+  fs::remove(phone.hub / "Work" / "plan.md");
+  mi_notes_sync(phone.get());
+  Expect(phone.Wait([&](const JsonValue&) { return !fs::exists(phone.notes() / "Work" / "plan.md"); }),
+         [&] { return "the hub's delete reaches the phone:\n" + phone.Describe(); });
+  const JsonValue listed = Call(mi_notes_deleted(phone.get()));
+  const auto& deleted = listed["deleted"].AsArray();
+  Expect(deleted.size() == 1, "the note is in Recently deleted: " + util::SerializeJson(listed));
+  if (deleted.size() != 1) {
+    return;
+  }
+  Expect(deleted[0]["name"].AsString() == "plan" && deleted[0]["folder"].AsString() == "Work" &&
+             !deleted[0]["is_folder"].AsBool(),
+         "with its name and the folder it was in: " + util::SerializeJson(listed));
+  Expect(deleted[0]["deleted_ms"].AsInt() >=
+             std::chrono::duration_cast<std::chrono::milliseconds>(before.time_since_epoch()).count(),
+         "and the day it was deleted");
+  Expect(Call(mi_notes_restore(phone.get(), deleted[0]["id"].AsString().c_str()))["ok"].AsBool(), "it is restored");
+  Expect(ReadFile(phone.notes() / "Work" / "plan.md") == "plan\n", "at its path, with its text");
+  Expect(phone.Wait([&](const JsonValue&) { return fs::exists(phone.hub / "Work" / "plan.md"); }),
+         [&] { return "and it returns to the hub:\n" + phone.Describe(); });
+  Expect(ReadFile(phone.hub / "Work" / "other.md") == "other\n", "the folder's other note was never touched");
+}
+
 void TestAHeldMassDeleteIsDoneWhenTheUserAgrees() {
   PhoneNotes phone;
   WithHeldDeletes(phone);
@@ -307,6 +475,11 @@ void TestTheDesktopsNameRulesHold() {
   ExpectRefused(Call(mi_notes_create(files.notes, "", "plan")), "A note named “plan” already exists here.");
   ExpectRefused(Call(mi_notes_create(files.notes, "", "a/b")), "A note's name cannot contain a slash.");
   ExpectRefused(Call(mi_notes_create(files.notes, "", "")), "Type a name for the note.");
+  const std::string with_nul("cut\0here", 8);
+  Expect(!Call(mi_notes_create(files.notes, "", with_nul))["ok"].AsBool() && !fs::exists(files.root / "cut.md"),
+         "a name with a NUL character is refused, not cut at it");
+  Expect(!Call(mi_notes_create_folder(files.notes, "", with_nul))["ok"].AsBool() && !fs::exists(files.root / "cut"),
+         "and so is a folder's");
   ExpectRefused(Call(mi_notes_create_folder(files.notes, "", "attachments")),
                 "A folder cannot be named “attachments”: that name holds a folder's attachments.");
   ExpectRefused(Call(mi_notes_move(files.notes, "Work", "Work/Deep")), "A folder cannot be moved into itself.");
@@ -361,7 +534,7 @@ void TestATaskIsTickedOnlyWhereItStillIs() {
   const std::string head = "[a] first\r\n\r\n> - [ ] quoted [x]\r\n1. [X] done\r\n";
   WriteFile(note, head + "```\n- [ ] code\n```\n");
   const auto toggle = [&](int line, const char* shown) {
-    return Call(mi_notes_toggle_task(files.notes, "n.md", line, shown));
+    return Call(mi_notes_toggle_task(files.notes, "n.md", line, std::string_view(shown)));
   };
   ExpectDone(toggle(2, "> - [ ] quoted [x]"), "a quoted task is ticked");
   ExpectDone(toggle(3, "1. [X] done"), "a numbered task is unticked");
@@ -370,13 +543,15 @@ void TestATaskIsTickedOnlyWhereItStillIs() {
   ExpectRefused(toggle(2, "> - [ ] quoted [x]"), "The note changed. Try again.");
   ExpectRefused(toggle(5, "- [ ] code"), "The note changed. Try again.");
   ExpectRefused(toggle(99, ""), "The note changed. Try again.");
+  ExpectRefused(toggle(-1, ""), "The note changed. Try again.");
+  ExpectRefused(toggle(-1, "[a] first"), "The note changed. Try again.");
 }
 
 void TestASaveMergesWhatChangedMeanwhile() {
   Files files;
   const fs::path note = files.root / "n.md";
   const auto save = [&](const char* base, const char* text) {
-    return Call(mi_notes_save(files.notes, "n.md", base, text));
+    return Call(mi_notes_save(files.notes, "n.md", std::string_view(base), std::string_view(text)));
   };
   WriteFile(note, "one\ntwo\nthree\n");
   Expect(save("one\ntwo\nthree\n", "ONE\ntwo\nthree\n")["text"].AsString() == "ONE\ntwo\nthree\n", "a plain save");
@@ -387,8 +562,59 @@ void TestASaveMergesWhatChangedMeanwhile() {
   fs::remove(note);
   ExpectDone(save("ONE!\ntwo\nTHREE\n", "still mine\n"), "a note removed meanwhile is written again");
   Expect(ReadFile(note) == "still mine\n", "with the text being edited");
-  Expect(!Call(mi_notes_save(files.notes, "../x.md", "", "x"))["ok"].AsBool() && !fs::exists(files.dir.path() / "x.md"),
+  Expect(!Call(mi_notes_save(files.notes, "../x.md", std::string_view(""), std::string_view("x")))["ok"].AsBool() && !fs::exists(files.dir.path() / "x.md"),
          "nothing outside the notes is written");
+}
+
+void TestANoteWithBytesThatAreNotTextIsSavedWhereItWasEdited() {
+  Files files;
+  const fs::path note = files.root / "n.md";
+  WriteFile(note, "caf\xE9\nsecond\n");
+  const std::string shown = mobile::ShownText(Call(mi_notes_read(files.notes, "n.md"))["text"].AsString());
+  Expect(shown == "caf\xEF\xBF\xBD\nsecond\n", "the byte that is no text is shown as the replacement character");
+  JsonValue saved = Call(mi_notes_save(files.notes, "n.md", std::string_view(shown), std::string_view("caf\xEF\xBF\xBD\nSECOND\n")));
+  Expect(saved["copy"].AsString().empty() && ReadFile(note) == "caf\xE9\nSECOND\n",
+         "an edit elsewhere keeps the line as it is on disk: " + util::SerializeJson(saved));
+  const std::string again = mobile::ShownText(saved["text"].AsString());
+  saved = Call(mi_notes_save(files.notes, "n.md", std::string_view(again), std::string_view("caf\xC3\xA9\nSECOND\n")));
+  Expect(saved["copy"].AsString().empty() && ReadFile(note) == "caf\xC3\xA9\nSECOND\n",
+         "an edit of that line is saved, not kept as a conflict: " + util::SerializeJson(saved));
+  WriteFile(note, "- [ ] caf\xE9\n");
+  ExpectDone(Call(mi_notes_toggle_task(files.notes, "n.md", 0, std::string_view("- [ ] caf\xEF\xBF\xBD"))), "its task is ticked");
+  Expect(ReadFile(note) == "- [x] caf\xE9\n", "and only the box changes");
+}
+
+void TestANoteWithANulByteIsSavedWhole() {
+  Files files;
+  const fs::path note = files.root / "n.md";
+  using namespace std::string_literals;
+  WriteFile(note, "a\0b\nsecond\n- [ ] c\0d\n"s);
+  const std::string shown = Call(mi_notes_read(files.notes, "n.md"))["text"].AsString();
+  Expect(shown == "a\0b\nsecond\n- [ ] c\0d\n"s, "the note is read with its NUL bytes");
+  const std::string edited = "a\0b\nSECOND\n- [ ] c\0d\n"s;
+  const JsonValue saved = Call(mi_notes_save(files.notes, "n.md", std::string_view(shown), std::string_view(edited)));
+  Expect(saved["copy"].AsString().empty() && ReadFile(note) == edited,
+         "the text after a NUL byte is saved: " + util::SerializeJson(saved));
+  const std::string task = "- [ ] c\0d"s;
+  ExpectDone(Call(mi_notes_toggle_task(files.notes, "n.md", 2, std::string_view(task))), "a task with one is ticked");
+  ExpectDone(Call(mi_notes_append(files.notes, "n.md", std::string_view(task))), "and text with one is added");
+  Expect(ReadFile(note) == "a\0b\nSECOND\n- [x] c\0d\n\n- [ ] c\0d\n"s, "whole");
+}
+
+void TestAnEditOfShownTextChangesOnlyTheBytesItTouched() {
+  const std::string bytes = "\xE9t\xC3\xA9 \xFF\xFE fin";
+  const std::string shown = mobile::ShownText(bytes);
+  Expect(shown == "\xEF\xBF\xBDt\xC3\xA9 \xEF\xBF\xBD\xEF\xBF\xBD fin", "each byte that is no text is shown replaced");
+  const auto edited = [&](const std::string& text) { return mobile::WithShownEdit(bytes, shown, text); };
+  Expect(edited(shown) == bytes, "no edit changes nothing");
+  Expect(edited(shown + "!") == bytes + "!", "text is added at the end");
+  Expect(edited("> " + shown) == "> " + bytes, "and at the start");
+  Expect(edited("\xEF\xBF\xBDt\xC3\xA8 \xEF\xBF\xBD\xEF\xBF\xBD fin") == "\xE9t\xC3\xA8 \xFF\xFE fin",
+         "a letter that shares its first byte with the one before is replaced whole");
+  Expect(edited("\xEF\xBF\xBDt\xC3\xA9 \xEF\xBF\xBD fin") == "\xE9t\xC3\xA9 \xFF fin",
+         "one of two replaced bytes is removed");
+  Expect(edited("ete \xEF\xBF\xBD\xEF\xBF\xBD fin") == "ete \xFF\xFE fin", "a replaced byte is typed over");
+  Expect(edited("") == "" && mobile::WithShownEdit("", "", "new") == "new", "everything is removed or added");
 }
 
 void TestASaveThatClashesKeepsBothTexts() {
@@ -398,7 +624,7 @@ void TestASaveThatClashesKeepsBothTexts() {
   std::vector<std::string> copies;
   for (const char* mine : {"mine\n", "mine too\n"}) {
     WriteFile(note, "theirs\n");
-    const JsonValue saved = Call(mi_notes_save(files.notes, "Work/n.md", "first\n", mine));
+    const JsonValue saved = Call(mi_notes_save(files.notes, "Work/n.md", std::string_view("first\n"), std::string_view(mine)));
     Expect(saved["text"].AsString() == "theirs\n" && ReadFile(note) == "theirs\n",
            "the note holds the other text: " + util::SerializeJson(saved));
     copies.push_back(saved["copy"].AsString());
@@ -519,12 +745,12 @@ void TestASharedTextAndPictureLandInANote() {
   const auto attach = [&](const char* note, const char* name) {
     return Call(mi_notes_attach(files.notes, note, (files.dir.path() / "incoming").c_str(), name));
   };
-  ExpectDone(Call(mi_notes_append(files.notes, "notes.md", "first")), "the quick note is made when it is missing");
+  ExpectDone(Call(mi_notes_append(files.notes, "notes.md", std::string_view("first"))), "the quick note is made when it is missing");
   const JsonValue first = attach("notes.md", "my photo.png");
   const JsonValue second = attach("notes.md", "my photo.png");
   ExpectDone(first, "a picture is stored");
   ExpectDone(second, "and another of the same name");
-  ExpectDone(Call(mi_notes_append(files.notes, "notes.md", first["link"].AsString().c_str())), "its link is added");
+  ExpectDone(Call(mi_notes_append(files.notes, "notes.md", std::string_view(first["link"].AsString()))), "its link is added");
   Expect(ReadFile(files.root / "notes.md") == "first\n\n" + first["link"].AsString() + "\n",
          "each in its own paragraph: " + ReadFile(files.root / "notes.md"));
   Expect(first["link"].AsString() != second["link"].AsString() &&
@@ -538,7 +764,7 @@ void TestASharedTextAndPictureLandInANote() {
   Expect(!fs::exists(files.dir.path() / "escaped.png") && !fs::exists(files.root / "escaped.png"),
          "only among the attachments");
   ExpectRefused(attach("../x.md", "a.png"), "It is not there any more.");
-  ExpectRefused(Call(mi_notes_append(files.notes, "../x.md", "t")), "It is not there any more.");
+  ExpectRefused(Call(mi_notes_append(files.notes, "../x.md", std::string_view("t"))), "It is not there any more.");
 }
 
 mobile::NoteRewrite AddLineWhile(const fs::path& note, const std::function<void(int)>& meanwhile) {
@@ -606,6 +832,16 @@ void RegisterMobileNotesTests(std::vector<TestCase>& tests) {
           TestTheSameLinesChangedOnBothSidesAreKeptTwice);
   AddTest(tests, "MobileNotes/ANoteWhoseTextCannotBeKeptIsLeftAndToldUntilItCan",
           TestANoteWhoseTextCannotBeKeptIsLeftAndToldUntilItCan);
+  AddTest(tests, "MobileNotes/InTheBackgroundOffWifiALargeAttachmentWaitsForWifi",
+          TestInTheBackgroundOffWifiALargeAttachmentWaitsForWifi);
+  AddTest(tests, "MobileNotes/InTheBackgroundOnWifiALargeAttachmentSyncs", [] { TestALargeAttachmentSyncs(true, true); });
+  AddTest(tests, "MobileNotes/WithTheAppOpenALargeAttachmentSyncsOffWifi", [] { TestALargeAttachmentSyncs(false, false); });
+  AddTest(tests, "MobileNotes/AWaitingAttachmentSyncsWhenTheAppIsOpened", TestAWaitingAttachmentSyncsWhenTheAppIsOpened);
+  AddTest(tests, "MobileNotes/ANewLinkStartsOnlyOnceTheOneBeforeItHasGone",
+          TestANewLinkStartsOnlyOnceTheOneBeforeItHasGone);
+  AddTest(tests, "MobileNotes/UnlinkingEndsTheLinkAndLosesNoChange", TestUnlinkingEndsTheLinkAndLosesNoChange);
+  AddTest(tests, "MobileNotes/ANoteDeletedOnTheHubIsRecentlyDeletedAndComesBack",
+          TestANoteDeletedOnTheHubIsRecentlyDeletedAndComesBack);
   AddTest(tests, "MobileNotes/AHeldMassDeleteIsDoneWhenTheUserAgrees", TestAHeldMassDeleteIsDoneWhenTheUserAgrees);
   AddTest(tests, "MobileNotes/AHeldMassDeleteIsUndoneWhenTheUserKeepsTheNotes",
           TestAHeldMassDeleteIsUndoneWhenTheUserKeepsTheNotes);
@@ -617,6 +853,11 @@ void RegisterMobileNotesTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MobileNotes/ANoteIsRenderedWithItsImagesAndTasks", TestANoteIsRenderedWithItsImagesAndTasks);
   AddTest(tests, "MobileNotes/ATaskIsTickedOnlyWhereItStillIs", TestATaskIsTickedOnlyWhereItStillIs);
   AddTest(tests, "MobileNotes/ASaveMergesWhatChangedMeanwhile", TestASaveMergesWhatChangedMeanwhile);
+  AddTest(tests, "MobileNotes/ANoteWithBytesThatAreNotTextIsSavedWhereItWasEdited",
+          TestANoteWithBytesThatAreNotTextIsSavedWhereItWasEdited);
+  AddTest(tests, "MobileNotes/AnEditOfShownTextChangesOnlyTheBytesItTouched",
+          TestAnEditOfShownTextChangesOnlyTheBytesItTouched);
+  AddTest(tests, "MobileNotes/ANoteWithANulByteIsSavedWhole", TestANoteWithANulByteIsSavedWhole);
   AddTest(tests, "MobileNotes/ASaveThatClashesKeepsBothTexts", TestASaveThatClashesKeepsBothTexts);
   AddTest(tests, "MobileNotes/ADeletedNoteComesBackWithItsAttachments", TestADeletedNoteComesBackWithItsAttachments);
   AddTest(tests, "MobileNotes/ARestoredNoteDoesNotReplaceAnother", TestARestoredNoteDoesNotReplaceAnother);

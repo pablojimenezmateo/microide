@@ -175,7 +175,8 @@ ClassifiedOpen OpenClassified(const std::filesystem::path& path) {
   return open;
 }
 
-TextFileReadStatus ReadClassified(ClassifiedOpen& open, std::size_t bytes, std::string& out) {
+template <typename Content>
+TextFileReadStatus ReadClassified(ClassifiedOpen& open, std::size_t bytes, Content& out) {
   out.resize(bytes);
   if (bytes == 0) {
     return TextFileReadStatus::Ok;
@@ -192,16 +193,25 @@ TextFileReadStatus ReadClassified(ClassifiedOpen& open, std::size_t bytes, std::
   return TextFileReadStatus::Ok;
 }
 
-}
-
-TextFileReadResult ReadTextFileClassified(const std::filesystem::path& path) {
-  TextFileReadResult result;
+template <typename Content>
+TextFileRead<Content> ReadWholeClassified(const std::filesystem::path& path) {
+  TextFileRead<Content> result;
   ClassifiedOpen open = OpenClassified(path);
   result.status = open.status;
   if (open.status == TextFileReadStatus::Ok) {
     result.status = ReadClassified(open, open.size, result.content);
   }
   return result;
+}
+
+}
+
+TextFileReadResult ReadTextFileClassified(const std::filesystem::path& path) {
+  return ReadWholeClassified<std::string>(path);
+}
+
+PooledTextFileRead ReadTextFilePooled(const std::filesystem::path& path) {
+  return ReadWholeClassified<LargeVector<char>>(path);
 }
 
 TextFileReadStatus SniffTextFile(const std::filesystem::path& path, std::size_t head_bytes) {

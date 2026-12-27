@@ -10,6 +10,7 @@
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <functional>
 #include <string>
@@ -56,7 +57,7 @@ std::vector<RecordKind> EveryRecordKind() {
        },
        [](const PersistenceService& service, const path& file) {
          workspace::PersistedProjectSessionState state;
-         return service.LoadProjectSession(file, &state) ? state.sidebar_view_id : std::string();
+         return service.LoadProjectSession(file, &state, {}) ? state.sidebar_view_id : std::string();
        }},
       {"workspace session",
        [](const PersistenceService& service, const path& file, const std::string& mark) {
@@ -493,10 +494,65 @@ void TestADamagedSessionLeavesTheBreakpoints() {
   Expect(!WorkspaceShellTestAccess::BreakpointStore(shell).SnapshotAll().empty(), "the breakpoints outlive the session");
 }
 
+struct SessionOnlyInItsEarlierCopy {
+  AppHomes homes;
+
+  SessionOnlyInItsEarlierCopy() {
+    {
+      WorkspaceShell shell;
+      homes.Launch(shell);
+      WorkspaceShellTestAccess::OpenFile(shell, homes.file);
+      Expect(WorkspaceShellTestAccess::HandleTextInput(shell, "unsaved "), "an edit");
+      shell.Shutdown();
+    }
+    std::filesystem::copy_file(homes.session, persistence::PersistedRecordWriter::BackupPathFor(homes.session),
+                               std::filesystem::copy_options::overwrite_existing);
+    WriteFile(homes.session, "damaged bytes");
+  }
+
+  void SaveTheFileSince(std::string_view text) const {
+    const auto seen = std::filesystem::last_write_time(homes.file);
+    WriteFile(homes.file, std::string(text));
+    std::filesystem::last_write_time(homes.file, seen + std::chrono::seconds(2));
+  }
+};
+
+void TestAnEarlierCopysEditsOlderThanTheFileAreNotRestored() {
+  const SessionOnlyInItsEarlierCopy stored;
+  stored.SaveTheFileSince("unsaved draft, then more\n");
+  WorkspaceShell shell;
+  stored.homes.Launch(shell);
+  const editor::TextViewport& view = WorkspaceShellTestAccess::ActiveEditor(shell);
+  Expect(view.path() == stored.homes.file.lexically_normal(), "the file's tab is back");
+  Expect(view.lines().LineView(0) == "unsaved draft, then more" && !view.dirty(),
+         "the file saved since wins over the older unsaved text of the earlier copy");
+  const auto told = Messages(shell, "draft.txt");
+  Expect(told.size() == 1 && told.front().find("the copy from the save before is used") != std::string::npos &&
+             told.front().find("Unsaved edits to draft.txt in that copy are older than the file and were left out.") !=
+                 std::string::npos,
+         "the notice names the file whose unsaved text was left out" + (told.empty() ? std::string() : ": " + told.front()));
+  shell.Shutdown();
+}
+
+void TestAnEarlierCopysEditsToAnUntouchedFileAreRestored() {
+  const SessionOnlyInItsEarlierCopy stored;
+  WorkspaceShell shell;
+  stored.homes.Launch(shell);
+  const editor::TextViewport& view = WorkspaceShellTestAccess::ActiveEditor(shell);
+  Expect(view.lines().LineView(0) == "unsaved draft" && view.dirty(),
+         "unsaved text of the earlier copy comes back while its file is as the copy saw it");
+  Expect(Messages(shell, "left out").empty(), "and nothing is said to be left out");
+  shell.Shutdown();
+}
+
 }
 
 void RegisterUnreadRecordTests(std::vector<TestCase>& tests) {
   AddTest(tests, "UnreadRecord/ANewerFormatIsNeverReplaced", TestARecordOfANewerFormatIsNeverReplaced);
+  AddTest(tests, "UnreadRecord/AnEarlierCopysEditsOlderThanTheFileAreNotRestored",
+          TestAnEarlierCopysEditsOlderThanTheFileAreNotRestored);
+  AddTest(tests, "UnreadRecord/AnEarlierCopysEditsToAnUntouchedFileAreRestored",
+          TestAnEarlierCopysEditsToAnUntouchedFileAreRestored);
   AddTest(tests, "UnreadRecord/WhatCouldNotBeReadIsBackAtTheNextStart",
           TestARecordThatCouldNotBeReadIsBackAtTheNextStart);
   AddTest(tests, "UnreadRecord/ADamagedRecordIsKeptAndItsBackupUsed", TestADamagedRecordIsKeptAndItsBackupUsed);

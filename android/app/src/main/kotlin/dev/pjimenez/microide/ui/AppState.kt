@@ -12,9 +12,10 @@ import dev.pjimenez.microide.ui.terminal.RetainedTerminal
 enum class Ending { No, Asked, Refused }
 
 private const val UNSAVED_NOTES = "unsaved-notes"
+private const val PLACES = "places"
 
-class AppState(saved: SavedStateHandle = SavedStateHandle()) : ViewModel() {
-    private var stack: List<Screen> by mutableStateOf(listOf(Screen.Hosts))
+class AppState(private val saved: SavedStateHandle = SavedStateHandle()) : ViewModel() {
+    private var stack: List<Screen> by mutableStateOf(placesFrom(saved.get<ArrayList<String>>(PLACES)))
     var ending: Ending by mutableStateOf(Ending.No)
         private set
     private val terminals = HashMap<Screen, RetainedTerminal>()
@@ -28,6 +29,8 @@ class AppState(saved: SavedStateHandle = SavedStateHandle()) : ViewModel() {
 
     var shared: Shared? = null
         private set
+
+    val awaitsShared: Boolean get() = shared == null && Screen.ShareTo in stack
 
     val screen: Screen get() = stack.last()
     val canGoBack: Boolean get() = stack.size > 1
@@ -69,9 +72,10 @@ class AppState(saved: SavedStateHandle = SavedStateHandle()) : ViewModel() {
 
     private fun moveTo(next: List<Screen>) {
         stack = next
+        saved[PLACES] = next.kept()
         ending = Ending.No
         for (owner in terminals.keys.filter { it !in next }) {
-            terminals.remove(owner)?.let { TerminalNative.close(it.handle) }
+            terminals.remove(owner)?.end()
         }
     }
 
@@ -81,7 +85,7 @@ class AppState(saved: SavedStateHandle = SavedStateHandle()) : ViewModel() {
     override fun onCleared() {
         links.closeAll()
         notes.shutDown()
-        terminals.values.forEach { TerminalNative.close(it.handle) }
+        terminals.values.forEach { it.end() }
         terminals.clear()
     }
 }

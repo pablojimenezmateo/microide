@@ -68,7 +68,6 @@ using microide::util::ReplacePathPrefix;
 using microide::workspace::RelativePathLabel;
 using microide::workspace::SidebarViewRequest;
 using microide::workspace::SidebarViewSpec;
-using microide::workspace::SidebarViews;
 using microide::workspace::TreeContextTargetKind;
 using microide::workspace::ToLower;
 using microide::workspace::WorkspaceCommandNames;
@@ -638,7 +637,7 @@ void TestWorkspaceSidebarRegistry() {
          "sidebar registry should resolve the git tool by command name");
 
   microide::plugin::PluginHost plugin_host;
-  const auto views = SidebarViews(plugin_host);
+  const auto views = microide::workspace::BuiltinSidebarViewSpecs();
   Expect(views.size() == 11, "sidebar registry should expose eleven built-in views");
   Expect(views[0].id == "agents" && views[1].id == "tree" && views[1].label == "Files" &&
              views[2].id == "search" && views[3].id == "git" && views[4].id == "problems" &&

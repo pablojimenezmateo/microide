@@ -5,6 +5,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -59,6 +60,8 @@ class RemoteWorkspace {
   static constexpr std::uint64_t kMaxBufferedObjectBytes = 64ull * 1024 * 1024;
   using FetchDone =
       std::function<void(std::optional<std::vector<FetchedObject>> objects, std::string error)>;
+  [[nodiscard]] static std::optional<std::vector<FetchedObject>> SingleFetchedBatch(FetchedObject object,
+                                                                                    const std::string& error);
   std::uint64_t FetchObjects(std::vector<std::string> paths, Lane lane, FetchDone done,
                              std::uint64_t max_bytes = 0,
                              std::vector<std::optional<util::ContentHash>> bases = {});
@@ -67,6 +70,9 @@ class RemoteWorkspace {
   std::optional<std::vector<FetchedObject>> FetchObjectsSync(
       std::vector<std::string> paths, Lane lane, std::string* error,
       std::chrono::milliseconds timeout = std::chrono::seconds(120));
+  static constexpr std::size_t kMaxObjectsPerFetch = 4096;
+  std::optional<std::set<std::string>> HeldByHostSync(const std::vector<std::string>& paths, std::string* error,
+                                                      std::chrono::milliseconds timeout = std::chrono::seconds(120));
   std::optional<std::vector<FetchedObject>> ReadHostFileSync(
       std::string host_path, std::string* error,
       std::chrono::milliseconds timeout = std::chrono::seconds(120));

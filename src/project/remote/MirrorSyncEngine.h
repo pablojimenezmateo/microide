@@ -21,7 +21,9 @@
 
 #include "project/PendingPaths.h"
 #include "project/remote/FileVersionHistory.h"
+#include "project/remote/HeldTransfers.h"
 #include "project/remote/HeldDeletes.h"
+#include "project/remote/HostCopies.h"
 #include "project/remote/HostChangeList.h"
 #include "project/remote/HostRemovals.h"
 #include "project/remote/HostUnreadablePaths.h"
@@ -32,9 +34,11 @@
 #include "project/remote/MirrorPush.h"
 #include "project/remote/MirrorConflictSettler.h"
 #include "project/remote/MirrorDeleter.h"
+#include "project/remote/MirrorPuller.h"
 #include "project/remote/MirrorPusher.h"
 #include "project/remote/MirrorReconcile.h"
 #include "project/remote/MirrorStore.h"
+#include "project/remote/MirrorTreeOps.h"
 #include "project/remote/RecentlyDeleted.h"
 #include "project/remote/RemoteWorkspace.h"
 #include "project/remote/PathFailures.h"
@@ -44,9 +48,6 @@ namespace microide::project::remote {
 
 class MirrorSyncEngine {
  public:
-  using ConflictSides = remote::ConflictSides;
-  using Settlement = remote::Settlement;
-
   struct Policy {
     std::function<Settlement(const ConflictSides& sides)> settle_conflict;
     std::function<std::string(std::string_view path, int attempt)> name_conflict_copy;
@@ -67,6 +68,7 @@ class MirrorSyncEngine {
     PushLimits push_limits;
     std::uint64_t max_file_bytes = RemoteWorkspace::kMaxStreamedObjectBytes;
     std::uint64_t object_store_budget = std::uint64_t{2} << 30;
+    std::function<bool(std::uint64_t bytes)> transfer_waits;
     std::function<HeldDeletes::TimePoint()> hold_clock = [] { return std::chrono::steady_clock::now(); };
   };
 
@@ -84,7 +86,7 @@ class MirrorSyncEngine {
   struct Status {
     bool syncing = false;
     bool applying_host_changes = false;
-    bool synced_once = false;
+    std::uint64_t passes_completed = 0;
     std::string error;
     std::size_t files = 0;
     std::size_t absent = 0;
@@ -98,6 +100,7 @@ class MirrorSyncEngine {
     std::size_t unreadable = 0;
     std::string first_unreadable;
     std::size_t dirty_until_host_reads = 0;
+    std::size_t pushes_held = 0;
     std::string state_set_aside;
     std::size_t trash_failures = 0;
     std::string trash_error;
@@ -111,6 +114,7 @@ class MirrorSyncEngine {
     std::size_t host_changed_files = 0;
     std::uint64_t pending_revision = 0;
 
+    bool synced_once() const { return passes_completed > 0; }
     bool Busy() const { return syncing || applying_host_changes; }
   };
 
@@ -138,16 +142,9 @@ class MirrorSyncEngine {
   std::function<void(RemoteWorkspace::WatchDelta)> WatchSink();
   void Prioritize(std::vector<std::string> paths, std::function<void()> done = {});
   void NotifyLocalWrite(std::string path);
-  struct LocalTreeOp {
-    enum class Kind { CreateFile, CreateDirectory, Rename, Delete };
-    Kind kind = Kind::CreateFile;
-    std::string path;
-    std::string new_path;
-  };
   void NotifyLocalTreeOps(std::vector<LocalTreeOp> ops);
   void ExpectLocalChanges(std::vector<std::string> paths);
   void SettleLocalChanges(std::vector<std::string> paths);
-  enum class Resolution { KeepLocal, TakeRemote };
   void ResolveConflict(std::string path, Resolution resolution,
                        std::optional<util::ContentHash> expect_host = std::nullopt);
   using HostCopyDone = std::function<void(std::optional<std::filesystem::path> copy, std::string error)>;
@@ -155,11 +152,6 @@ class MirrorSyncEngine {
   std::filesystem::path HostCopyPath(std::string_view path) const {
     return store_.meta() / "host-copies" / path;
   }
-  struct MergeSides {
-    std::filesystem::path base;
-    std::filesystem::path host;
-    util::ContentHash host_hash;
-  };
   using MergeSidesDone = std::function<void(std::optional<MergeSides> sides, std::string error)>;
   void FetchMergeSides(std::string path, MergeSidesDone done);
   void FetchHostFile(std::string host_path, std::filesystem::path local_path, HostCopyDone done);
@@ -218,17 +210,9 @@ class MirrorSyncEngine {
   bool InBranchEvent() const;
   void Execute(Plan plan, std::function<void()> on_done);
   void SavePulled();
-  [[nodiscard]] bool StillWanted(const MirrorPullSchedule::Item& item) const;
-  void LaunchPulls(const MirrorPullSchedule::RunPtr& run);
-  void ReleasePulls(const MirrorPullSchedule::Claims& claims, MirrorPullSchedule::End end);
-  void ApplyFetched(std::optional<std::vector<RemoteWorkspace::FetchedObject>> objects,
-                    const std::string& error, std::uint64_t issued_epoch, const MirrorPullSchedule::Claims& planned = {});
   void BeginExternalWork();
   void EndExternalWork();
-  void PullNow(std::vector<MirrorPullSchedule::Item> items, Lane lane);
-  void StreamPriorityPull(std::string path, std::function<void()> done);
   std::filesystem::path IncomingDirectory() const { return store_.meta() / "incoming"; }
-  std::filesystem::path NextIncomingFile();
   void ReconcileMissingPulls(const std::vector<std::string>& paths);
   bool RefusesHostPath(std::string_view path) const;
   void DropRefusedHostPaths(std::vector<ManifestRow>& rows, std::vector<std::string>* deleted);
@@ -237,19 +221,9 @@ class MirrorSyncEngine {
   bool RenameOnHostFirst(const std::string& path, const MirrorStore::Entry& entry);
   bool FollowedAHostRename(const std::string& path);
   void SettleConflicts();
-  bool TreeOpNow(const LocalTreeOp& op);
-  void DrainTreeOps();
-  [[nodiscard]] bool CoveredByPendingTreeOp(std::string_view path, bool as_source) const;
   [[nodiscard]] UntrackedFiles TakeUntrackedLocalFiles();
   void AdoptUntrackedLocalFiles(UntrackedFiles untracked);
   [[nodiscard]] bool KeepReplaced(std::string_view path, const Precondition& expect);
-  enum class Replaced { KeepsAVersion, IsKeptAsACopy };
-  void ResolveNow(const std::string& path, Resolution resolution, const std::optional<util::ContentHash>& expect_host,
-                  const Precondition& expect_local = Precondition::Anything(),
-                  Replaced replaced = Replaced::KeepsAVersion);
-  std::optional<RemoteWorkspace::FetchedObject> FetchCurrent(const std::string& path, std::string* error);
-  std::optional<std::filesystem::path> WriteCopy(std::string_view subdir, const std::string& path,
-                                                 std::string_view bytes, std::string* error);
   void ListPending();
   void RecordHostChange(const std::string& path, HostChange::Kind kind,
                         std::optional<util::ContentHash> previous);
@@ -261,7 +235,8 @@ class MirrorSyncEngine {
   RemoteWorkspace& workspace_;
   MirrorStore& store_;
   MirrorObjects objects_;
-  std::vector<RemoteWorkspace::FetchedObject> FillFromStore(std::vector<MirrorPullSchedule::Item>& items);
+  HostCopies copies_{workspace_, store_};
+  HostRemovals removed_on_host_;
   void SweepObjects();
   Options options_;
   Callbacks callbacks_;
@@ -279,11 +254,12 @@ class MirrorSyncEngine {
   FileVersionHistory history_;
   bool history_unsaved_ = false;
   bool state_save_queued_ = false;
-  MirrorPullSchedule pulls_;
-  HostRemovals removed_on_host_;
+  MirrorPuller puller_;
   HostUnreadablePaths host_unreadable_;
+  HeldTransfers held_transfers_{options_.transfer_waits};
   PathFailures trash_failures_{"cannot move ", " to the trash: "};
   MirrorDeleter deleter_;
+  MirrorTreeOps tree_ops_;
   PathFailures unkept_versions_{"", ": "};
   bool rescan_owed_ = false;
   std::atomic<std::size_t> host_changes_queued_{0};
@@ -291,7 +267,7 @@ class MirrorSyncEngine {
   std::atomic<bool> local_rescan_requested_{false};
   std::atomic<bool> loading_{false};
   bool store_failed_ = false;
-  bool synced_once_ = false;
+  std::uint64_t passes_completed_ = 0;
   bool state_save_deferred_ = false;
   std::chrono::steady_clock::time_point state_save_deferred_since_{};
   void SaveDeferredIfIdle();
@@ -307,9 +283,6 @@ class MirrorSyncEngine {
     MirrorSyncEngine* engine;
   };
   std::shared_ptr<Alive> alive_;
-  static void PullsArrived(const std::shared_ptr<Alive>& alive, MirrorPullSchedule::RunPtr run,
-                           std::uint64_t epoch, MirrorPullSchedule::Claims claims,
-                           std::optional<std::vector<RemoteWorkspace::FetchedObject>> objects, std::string error);
 
   std::mutex idle_mutex_;
   std::condition_variable idle_cv_;

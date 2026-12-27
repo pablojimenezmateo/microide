@@ -320,6 +320,8 @@ inline constexpr float kWorkspaceTabCloseButtonRightInset = ui::kGapM;
 inline constexpr float kWorkspaceMenuPopupSeparatorHeight = 8.0f;
 inline constexpr float kWorkspaceMenuPopupItemHeight = 22.0f;
 inline constexpr float kWorkspaceDiffScrollbarReserve = 12.0f;
+inline constexpr float kDiffPaneInset = ui::kGapM;
+inline constexpr float kPromptDialogInset = ui::kGapM + ui::kGapL;
 inline constexpr float kWorkspaceMenuOverflowChevronWidth = 28.0f;
 inline constexpr float kWorkspaceTabCloseHitInflate = 3.0f;
 inline constexpr float kWorkspaceResizeHandleCursorInflate = 1.0f;
@@ -405,8 +407,6 @@ std::size_t AdjacentEditorGroup(const EditorGroupRectsLayout& rects,
 inline bool Contains(const SDL_FRect& rect, float x, float y) {
   return x >= rect.x && x < rect.x + rect.w && y >= rect.y && y < rect.y + rect.h;
 }
-std::optional<SDL_FRect> UnionOptionalRects(std::optional<SDL_FRect> lhs,
-                                            const SDL_FRect& rhs);
 float ClampSidebarWidth(float width, float window_width,
                         float editor_area_min_width = kWorkspaceMinEditorAreaWidth);
 float ClampRightPaneWidth(float width, float window_width, float sidebar_width,

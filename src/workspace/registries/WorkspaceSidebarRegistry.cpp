@@ -48,28 +48,6 @@ const SidebarViewSpec* FindBuiltinSidebarView(SidebarMode mode) {
   return it == specs.end() ? nullptr : &(*it);
 }
 
-std::vector<SidebarViewInfo> SidebarViews(const plugin::PluginHost& plugin_host) {
-  std::vector<SidebarViewInfo> views;
-  const auto builtins = BuiltinSidebarViewSpecs();
-  const auto& plugin_providers = plugin_host.SidebarProviders();
-  views.reserve(builtins.size() + plugin_providers.size());
-  for (const SidebarViewSpec& spec : builtins) {
-    views.push_back(SidebarViewInfo{
-        .id = spec.id,
-        .label = spec.label,
-        .mode = spec.mode,
-    });
-  }
-  for (const auto& provider : plugin_providers) {
-    views.push_back(SidebarViewInfo{
-        .id = provider.id,
-        .label = provider.label,
-        .mode = SidebarMode::Plugin,
-    });
-  }
-  return views;
-}
-
 std::optional<SidebarViewInfo> FindSidebarView(std::string_view id,
                                                const plugin::PluginHost& plugin_host) {
   if (const SidebarViewSpec* builtin = FindBuiltinSidebarView(id); builtin != nullptr) {

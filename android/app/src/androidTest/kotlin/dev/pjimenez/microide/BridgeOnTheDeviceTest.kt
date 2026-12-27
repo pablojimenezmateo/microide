@@ -10,6 +10,7 @@ import dev.pjimenez.microide.bridge.KeyKind
 import dev.pjimenez.microide.bridge.KeystoreKeys
 import java.io.File
 import java.security.KeyStore
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -59,7 +60,7 @@ class BridgeOnTheDeviceTest {
     fun theWrappedKeyUnwrapsInTheBridgeAndReachesTheNetwork() {
         makeBackgroundKey()
         val id = bridge.putHost(Host(name = "nowhere", target = Endpoint("127.0.0.1", 9, "nobody")))
-        val check = bridge.checkKey(id, KeyKind.Background, KeystoreKeys.existing(keystoreName)!!)
+        val check = runBlocking { bridge.checkKey(id, KeyKind.Background, KeystoreKeys.existing(keystoreName)!!) }
         assertEquals("the key unwrapped and the link was tried: ${check.message}", "unreachable", check.outcome)
     }
 
@@ -68,7 +69,7 @@ class BridgeOnTheDeviceTest {
         makeBackgroundKey()
         val id = bridge.putHost(Host(name = "nowhere", target = Endpoint("127.0.0.1", 9, "nobody")))
         val other = KeystoreKeys.create(otherName)
-        val error = runCatching { bridge.checkKey(id, KeyKind.Background, other) }.exceptionOrNull()
+        val error = runCatching { runBlocking { bridge.checkKey(id, KeyKind.Background, other) } }.exceptionOrNull()
         assertTrue("a key wrapped by another keystore key does not open: $error", error is BridgeError && error.message == "The key is locked")
     }
 

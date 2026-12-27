@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <system_error>
 
+#include "util/StringUtil.h"
+
 namespace microide::workspace {
 
 FileDropRequest ResolveFileDrop(const std::filesystem::path& dropped, bool has_project_root,
@@ -95,23 +97,7 @@ std::string TerminalDropText(const std::filesystem::path& path_on_shell_machine)
            c == '/' || c == '.' || c == '_' || c == '-' || c == '+' || c == ',' || c == ':' ||
            c == '@' || c == '%' || c == '=' || u >= 0x80;
   });
-  std::string out;
-  out.reserve(path.size() + 3);
-  if (plain) {
-    out = path;
-  } else {
-    out.push_back('\'');
-    for (const char c : path) {
-      if (c == '\'') {
-        out.append("'\\''");
-      } else {
-        out.push_back(c);
-      }
-    }
-    out.push_back('\'');
-  }
-  out.push_back(' ');
-  return out;
+  return (plain ? path : util::SingleQuotedForShell(path)) + ' ';
 }
 
 }

@@ -106,8 +106,8 @@ FileWriteGate::Result MirrorWriteGate::WriteText(const std::filesystem::path& pa
 namespace {
 
 void ReplayCopiedTree(const MirrorWriteGate& gate, MirrorSyncEngine& engine, const std::filesystem::path& root,
-                      std::vector<MirrorSyncEngine::LocalTreeOp>& replay) {
-  using Kind = MirrorSyncEngine::LocalTreeOp::Kind;
+                      std::vector<LocalTreeOp>& replay) {
+  using Kind = LocalTreeOp::Kind;
   std::error_code error;
   if (!std::filesystem::is_directory(std::filesystem::symlink_status(root, error))) {
     if (const std::optional<std::string> relative = gate.HostRelative(root)) {
@@ -208,7 +208,7 @@ MirrorWriteGate::HostPaths MirrorWriteGate::ResolveHostPaths(std::span<const Tre
 }
 
 void MirrorWriteGate::Replay(std::span<const TreeOp> ops, const HostPaths& host) {
-  std::vector<MirrorSyncEngine::LocalTreeOp> replay;
+  std::vector<LocalTreeOp> replay;
   for (std::size_t index = 0; index < ops.size(); ++index) {
     const TreeOp& op = ops[index];
     const std::optional<std::string>& from = host.from[index];
@@ -220,7 +220,7 @@ void MirrorWriteGate::Replay(std::span<const TreeOp> ops, const HostPaths& host)
     if (!from.has_value()) {
       continue;
     }
-    using Kind = MirrorSyncEngine::LocalTreeOp::Kind;
+    using Kind = LocalTreeOp::Kind;
     switch (op.kind) {
       case TreeOp::Kind::CreateFile:
         replay.push_back({Kind::CreateFile, *from, {}});

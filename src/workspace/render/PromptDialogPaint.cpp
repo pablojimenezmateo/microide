@@ -67,11 +67,11 @@ void PaintPromptDialog(SDL_Renderer* renderer, const SDL_FRect& full,
   const render::PaintElement element(renderer, dialog, "prompt");
   const SDL_FRect header = DrawTitledCardFrame(renderer, theme, dialog, 32.0f, CardStyle::Overlay);
   const SDL_FRect message_rect =
-      MakeRect(dialog.x + 16.0f, dialog.y + 50.0f, dialog.w - 32.0f, 36.0f);
+      MakeRect(dialog.x + kPromptDialogInset, dialog.y + 50.0f, dialog.w - 2.0f * kPromptDialogInset, 36.0f);
   const std::vector<SDL_FRect>& buttons = prompt.geometry.buttons;
-  DrawVCenteredTextOn(text_renderer, renderer, header, 16.0f, theme.chrome_text,
+  DrawVCenteredTextOn(text_renderer, renderer, header, kPromptDialogInset, theme.chrome_text,
                       theme.chrome_background,
-                      text_renderer.TruncateToWidthEphemeralView(prompt.title, header.w - 32.0f));
+                      text_renderer.TruncateToWidthEphemeralView(prompt.title, header.w - 2.0f * kPromptDialogInset));
   const std::string_view detail = prompt.detail;
   const float line_height = text_renderer.LineHeight();
   const float content_bottom =
@@ -118,11 +118,11 @@ void PaintDirtyPromptDialog(SDL_Renderer* renderer, const SDL_FRect& full,
   const render::PaintElement element(renderer, dialog, "dirty-prompt");
   const SDL_FRect header = DrawTitledCardFrame(renderer, theme, dialog, 32.0f, CardStyle::Overlay);
   const SDL_FRect message_rect =
-      MakeRect(dialog.x + 16.0f, dialog.y + 50.0f, dialog.w - 32.0f, 54.0f);
+      MakeRect(dialog.x + kPromptDialogInset, dialog.y + 50.0f, dialog.w - 2.0f * kPromptDialogInset, 54.0f);
 
-  DrawVCenteredTextOn(text_renderer, renderer, header, 12.0f, theme.chrome_text,
+  DrawVCenteredTextOn(text_renderer, renderer, header, kPromptDialogInset, theme.chrome_text,
                       theme.chrome_background,
-                      text_renderer.TruncateToWidthEphemeralView(dirty.title, header.w - 24.0f));
+                      text_renderer.TruncateToWidthEphemeralView(dirty.title, header.w - 2.0f * kPromptDialogInset));
   const auto buttons = ComputeDirtyPromptButtonRects(dialog);
   const float line_height = text_renderer.LineHeight();
   const float room =

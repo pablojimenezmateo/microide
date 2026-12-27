@@ -1,3 +1,4 @@
+#include "compare/CompareModel.h"
 #include "workspace/shell/WorkspaceShell.h"
 #include "util/StringUtil.h"
 #include "workspace/CompareInput.h"
@@ -236,7 +237,7 @@ void WorkspaceShell::ActivateEditorBannerAction(EditorBannerAction action,
       if (viewport != nullptr && on_disk.has_value()) {
         on_disk->label = path.filename().string() + " (on disk)";
         CompareInput unsaved{
-            .content = viewport->SerializeDocumentText(),
+            .content = compare::MakeCompareText(viewport->SerializeDocumentText()),
             .label = path.filename().string() + " (unsaved)",
             .path = {},
             .editable = false,

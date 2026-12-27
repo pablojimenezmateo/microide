@@ -57,11 +57,13 @@ class NotesSyncLink {
    public:
     void Mark();
     [[nodiscard]] bool AwaitUnless(const std::stop_token& stop);
+    [[nodiscard]] bool Awaited() const;
 
    private:
-    std::mutex mutex_;
+    mutable std::mutex mutex_;
     std::condition_variable_any departed_;
     bool gone_ = false;
+    bool awaited_ = false;
   };
 
   using Blocked = MirrorStore::Blocked;
@@ -99,6 +101,7 @@ class NotesSyncLink {
     std::filesystem::path trash;
     std::string machine_name;
     std::function<std::string()> machine_id;
+    std::function<bool(std::uint64_t bytes)> transfer_waits;
     std::chrono::milliseconds push_delay{5000};
     std::chrono::milliseconds quit_budget{2000};
     std::shared_ptr<Departure> after_previous;

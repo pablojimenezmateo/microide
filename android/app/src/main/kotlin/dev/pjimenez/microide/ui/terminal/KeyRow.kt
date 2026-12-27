@@ -134,7 +134,7 @@ fun KeyRow(
 private fun Modifier.keyPress(description: String, onTap: () -> Unit, onRepeat: ((first: Boolean) -> Unit)?): Modifier {
     val tap = onTap
     val repeat = onRepeat
-    return semantics {
+    return this.heightIn(min = TouchHeight).semantics {
         role = Role.Button
         contentDescription = description
         onClick { tap(); true }
@@ -178,7 +178,6 @@ private fun KeyBox(
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .heightIn(min = TouchHeight)
             .background(fill)
             .keyPress(description, { tap() }, onRepeat?.let { { first: Boolean -> repeat?.invoke(first) } })
             .padding(horizontal = GapM),

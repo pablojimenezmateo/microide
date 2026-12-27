@@ -82,12 +82,12 @@ bool ComparesTwoFixedRevisions(const CompareTabState& compare) {
 
 std::optional<CompareInput> ReadFileCompareInput(const std::filesystem::path& path, bool editable) {
   const std::filesystem::path normalized = util::NormalizedPath(path);
-  const util::TextFileReadResult read = util::ReadTextFileClassified(normalized);
+  util::PooledTextFileRead read = util::ReadTextFilePooled(normalized);
   if (read.is_error()) {
     return std::nullopt;
   }
   return CompareInput{
-      .content = read.ok() ? read.content : std::string{},
+      .content = compare::MakeCompareText(std::move(read.content)),
       .label = normalized.filename().string(),
       .path = normalized,
       .editable = editable,
@@ -526,7 +526,7 @@ bool DiffTabCoordinator::StartCompareModelBuild(CompareTabState& compare_tab) {
   auto build = std::make_shared<CompareModelBuild>();
   build->left = compare_tab.left_content;
   build->right_line_ending = compare_tab.right_viewport.line_ending();
-  build->right = compare_tab.right_viewport.SerializeDocumentText(build->right_line_ending);
+  build->right = compare_tab.right_viewport.SnapshotDocumentText(build->right_line_ending);
   build->right_content_revision = revision;
   build->options = compare_tab.build_options;
   build->census = compare_tab.census;

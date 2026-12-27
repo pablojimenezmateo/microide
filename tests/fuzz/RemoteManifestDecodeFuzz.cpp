@@ -3,9 +3,24 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <vector>
+
+namespace {
+
+bool LeadsOutOfTheRoot(const microide::project::remote::ManifestRow& row) {
+  if (row.kind != microide::project::remote::ManifestEntryKind::Symlink) {
+    return false;
+  }
+  const std::filesystem::path target(row.link_target);
+  const std::string resolved =
+      (std::filesystem::path(row.path).parent_path() / target).lexically_normal().generic_string();
+  return target.is_absolute() || resolved == ".." || resolved.starts_with("../");
+}
+
+}
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
   using microide::project::remote::DecodeManifestRows;
@@ -28,7 +43,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       }
     }
     for (const ManifestRow& row : delta_rows) {
-      if (!IsSafeRelativePath(row.path)) {
+      if (!IsSafeRelativePath(row.path) || LeadsOutOfTheRoot(row)) {
         std::abort();
       }
     }
@@ -46,7 +61,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     std::abort();
   }
   for (std::size_t i = 1; i < rows.size(); ++i) {
-    if (!IsSafeRelativePath(rows[i].path)) {
+    if (!IsSafeRelativePath(rows[i].path) || LeadsOutOfTheRoot(rows[i])) {
       std::abort();
     }
   }

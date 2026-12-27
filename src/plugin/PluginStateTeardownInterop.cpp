@@ -98,16 +98,8 @@ void ForEachOrderedList(const ContributionLists& lists, Visit&& visit) {
   visit(*lists.language_servers);
   visit(*lists.debug_adapters);
   visit(*lists.launch_configs);
-  visit(*lists.tasks);
-  visit(*lists.tools);
   visit(*lists.test_providers);
   visit(*lists.test_provider_runtimes);
-  visit(*lists.scm_providers);
-  visit(*lists.scm_provider_runtimes);
-  visit(*lists.annotation_providers);
-  visit(*lists.annotation_provider_runtimes);
-  visit(*lists.auth_providers);
-  visit(*lists.auth_provider_runtimes);
   visit(*lists.bracket_sets);
   visit(*lists.comment_markers);
   visit(*lists.indent_rules);

@@ -11,6 +11,7 @@
 #include "project/NotesSyncPolicy.h"
 #include "project/remote/MirrorWriteGate.h"
 
+#include <functional>
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
@@ -23,7 +24,7 @@ namespace microide::tests {
 namespace {
 
 namespace notes = project::notes;
-using LocalTreeOp = remote::MirrorSyncEngine::LocalTreeOp;
+using LocalTreeOp = remote::LocalTreeOp;
 
 std::vector<std::filesystem::path> ConflictCopies(const std::filesystem::path& folder, std::string_view machine) {
   std::vector<std::filesystem::path> copies;
@@ -321,7 +322,7 @@ void TestADamagedTableIsSetAsideAndRelinks() {
   const remote::MirrorSyncEngine::Status status = laptop.Status();
   Expect(!status.state_set_aside.empty() && std::filesystem::exists(std::filesystem::path(status.state_set_aside) / "state"),
          "the damaged table is kept under a dated name and reported: " + status.state_set_aside);
-  Expect(status.error.empty() && status.synced_once, "and the machine links again: " + status.error);
+  Expect(status.error.empty() && status.synced_once(), "and the machine links again: " + status.error);
   Expect(laptop.Has("plan.md", "plan\n") && ConflictCopies(laptop.session.notes, "laptop").empty() &&
              status.conflicts == 0,
          "equal notes are agreed again with no copy");
@@ -543,7 +544,7 @@ struct UserChanges {
 
   [[nodiscard]] notes::TrashedNote TrashNote(std::string_view relative, std::vector<std::string> attachments) {
     notes::TrashedNote trashed =
-        notes::TrashNoteWithAttachments(machine.session.Note(relative), attachments, platform::MovePathToTrash);
+        notes::TrashNoteWithAttachments(machine.session.Note(relative), attachments, std::bind_front(notes::TrashNote, platform::SystemTrashFolder()));
     Expect(trashed.result.ok && trashed.kept_attachments.empty(), "the note goes to the trash");
     Report({.ops = trashed.ops, .written = {}});
     return trashed;
@@ -616,7 +617,7 @@ void TestAFolderDeleteUndoneAfterItSyncedBringsItsNotesBack() {
 
   UserChanges user(laptop);
   const std::filesystem::path work = laptop.session.Note("Work");
-  const platform::TrashOperationResult result = platform::MovePathToTrash(work);
+  const platform::TrashOperationResult result = platform::MovePathToTrashFolder(platform::SystemTrashFolder(), work, work);
   Expect(result.ok, "the folder goes to the trash");
   using TreeOp = project::FileWriteGate::TreeOp;
   user.Report({.ops = {TreeOp{.kind = TreeOp::Kind::Trash, .path = work}}, .written = {}});

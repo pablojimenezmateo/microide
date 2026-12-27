@@ -260,7 +260,7 @@ void TestBuildOverlaySurfaceBoundsALongSecondaryColumnToTheRow() {
          "a detail wider than its share of the row is truncated, not dropped");
   Expect(row.secondary_width <= vm.list_layout.row_width - (10.0f + 9 * 8.0f),
          "the detail column starts right of the label, inside the row");
-  Expect(text_renderer.MeasureWidth(row.secondary) + 12.0f <= row.secondary_width,
+  Expect(text_renderer.MeasureWidth(row.secondary) + workspace::ui::kGapL <= row.secondary_width,
          "the truncated detail fits the column it is drawn in");
 }
 

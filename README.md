@@ -288,7 +288,7 @@ for what is actually measured, and what is not.
 - Presentation contributions: file-icon themes, rich status items (tone + progress); colour
   themes are files, not plugins
 - Host-owned registries: settings, keybindings, status items, menus, formatters, save participants,
-  completion providers, code actions, tests, SCM, annotations
+  completion providers, code actions, tests
 - `plugins-reload` command; file-watch–triggered asset reload on Linux
 - Repo-owned dogfood examples: `plugins/eslint` (diagnostics), `plugins/eol-annotations`
   (decorations), `plugins/surface-preview` (content surfaces), `plugins/presentation-demo`
@@ -511,7 +511,7 @@ Plugins declare a `capabilities` table in their `init.lua` descriptor, which the
   the plugin's `ctx.workspace.data_dir()`). Absolute paths and `..` escapes outside those roots are
   refused. Default: project-scoped read+write.
 - **Process execution** (`ctx.process.run` / `run_async`, and contributed formatters / language
-  servers / tasks) is **default-deny**: a plugin must declare `process.exec`, optionally with an
+  servers / debug adapters) is **default-deny**: a plugin must declare `process.exec`, optionally with an
   `argv[0]` allowlist. On Linux, permitted children are additionally confined in the kernel —
   Landlock restricts *writes* to the project + plugin data dir, and (when network is not granted) a
   seccomp filter denies new IPv4/IPv6 sockets. Scope this honestly: the system stays
@@ -1185,8 +1185,7 @@ See `dev-docs/performance/startup-tracing.md` and `dev-docs/performance/runtime-
   `ctx.files.*`, `ctx.process.run`, `ctx.diagnostics.*`, `ctx.hover.add`,
   `ctx.settings.*`, `ctx.menus.add`, `ctx.keybindings.add`, `ctx.status.*`,
   `ctx.formatters.add`, `ctx.save_participants.add`, `ctx.completion.add`,
-  `ctx.code_actions.add`, `ctx.tasks.add`, `ctx.tools.add`, `ctx.tests.add`,
-  `ctx.scm.add`, `ctx.annotations.add`
+  `ctx.code_actions.add`, `ctx.tests.add`
 - Syntax: `syntax/*.lua` inside the user plugin directory, loaded at startup and on `plugins-reload`
 
 ## License

@@ -202,26 +202,6 @@ class PluginHost {
     std::string plugin_id;
   };
 
-  struct ContributedTask {
-    std::string id;
-    std::string label;
-    std::string group;
-    std::vector<std::string> command;
-    std::string cwd;
-    bool run_in_shell = false;
-    std::string plugin_id;
-  };
-
-  struct ContributedTool {
-    std::string id;
-    std::string label;
-    std::string platform;
-    std::string download_url;
-    std::string sha256;
-    std::string install_dir;
-    std::string plugin_id;
-  };
-
   struct ContributedTestProvider {
     std::string id;
     std::string language_id;
@@ -319,58 +299,6 @@ class PluginHost {
     std::string state;
     std::string message;
     int duration_ms = 0;
-  };
-
-  struct ScmEntry {
-    std::filesystem::path path;
-    std::filesystem::path relative_path;
-    std::string status;
-    bool conflicted = false;
-    bool staged = false;
-    bool supports_stage = false;
-    bool supports_discard = false;
-  };
-
-  struct ScmSnapshot {
-    std::string base_ref;
-    std::string base_label;
-    std::vector<ScmEntry> entries;
-    bool supports_mutations = false;
-  };
-
-  struct ContributedScmProvider {
-    std::string id;
-    std::string label;
-    std::string plugin_id;
-  };
-
-  struct AnnotationLine {
-    std::size_t line = 0;
-    std::string text;
-    std::string author;
-    std::string summary;
-    std::string date;
-  };
-
-  struct ContributedAnnotationProvider {
-    std::string id;
-    std::string label;
-    std::string type;
-    std::string language_id;
-    std::string plugin_id;
-  };
-
-  struct ContributedAuthProvider {
-    std::string id;
-    std::string label;
-    std::string plugin_id;
-  };
-
-  struct AuthSessionData {
-    std::string id;
-    std::string account;
-    std::string access_token;
-    std::vector<std::string> scopes;
   };
 
   struct ContributedBracketSet {
@@ -616,17 +544,6 @@ class PluginHost {
                                                     std::size_t end_line,
                                                     std::size_t end_column,
                                                     std::string* error_message = nullptr) const;
-  std::vector<LocationResult> QueryDefinition(std::string_view language_id,
-                                              const std::filesystem::path& path,
-                                              std::size_t line,
-                                              std::size_t column,
-                                              std::string* error_message = nullptr) const;
-  std::vector<LocationResult> QueryReferences(std::string_view language_id,
-                                              const std::filesystem::path& path,
-                                              std::size_t line,
-                                              std::size_t column,
-                                              bool include_declaration,
-                                              std::string* error_message = nullptr) const;
   bool QuerySignatureHelp(std::string_view language_id,
                           const std::filesystem::path& path,
                           std::size_t line,
@@ -645,26 +562,6 @@ class PluginHost {
                 const std::vector<std::string>& test_ids,
                 std::vector<TestRunResult>* results,
                 std::string* error_message = nullptr) const;
-  bool SnapshotScm(std::string_view provider_id,
-                   ScmSnapshot* snapshot,
-                   std::string* error_message = nullptr) const;
-  std::vector<AnnotationLine> QueryAnnotations(std::string_view provider_id,
-                                               const std::filesystem::path& path,
-                                               std::string_view language_id,
-                                               std::size_t visible_start_line,
-                                               std::size_t visible_end_line,
-                                               std::string* error_message = nullptr) const;
-  bool LoginAuthProvider(std::string_view provider_id,
-                         const std::vector<std::string>& scopes,
-                         AuthSessionData* session,
-                         std::string* error_message = nullptr) const;
-  bool RefreshAuthSession(std::string_view provider_id,
-                          std::string_view session_id,
-                          AuthSessionData* session,
-                          std::string* error_message = nullptr) const;
-  bool LogoutAuthSession(std::string_view provider_id,
-                         std::string_view session_id,
-                         std::string* error_message = nullptr) const;
   const std::vector<ContributedFormatter>& ContributedFormatters() const;
   const std::vector<ContributedSaveParticipant>& ContributedSaveParticipants() const;
   const std::vector<ContributedVirtualDocument>& ContributedVirtualDocuments() const;
@@ -680,12 +577,7 @@ class PluginHost {
   const std::vector<ContributedLanguageServer>& ContributedLanguageServers() const;
   const std::vector<ContributedDebugAdapter>& ContributedDebugAdapters() const;
   const std::vector<ContributedLaunchConfig>& ContributedLaunchConfigs() const;
-  const std::vector<ContributedTask>& ContributedTasks() const;
-  const std::vector<ContributedTool>& ContributedTools() const;
   const std::vector<ContributedTestProvider>& ContributedTestProviders() const;
-  const std::vector<ContributedScmProvider>& ContributedScmProviders() const;
-  const std::vector<ContributedAnnotationProvider>& ContributedAnnotationProviders() const;
-  const std::vector<ContributedAuthProvider>& ContributedAuthProviders() const;
   const std::vector<ContributedBracketSet>& ContributedBrackets() const;
   const std::vector<ContributedCommentMarkers>& ContributedComments() const;
   const std::vector<ContributedIndentRules>& ContributedIndents() const;

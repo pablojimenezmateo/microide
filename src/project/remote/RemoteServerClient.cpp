@@ -828,10 +828,11 @@ std::optional<ServerStatus> RemoteServerClient::Status(std::string* error, bool 
 
 std::optional<ServerTerminals> RemoteServerClient::Terminals(std::string* error) {
   const std::optional<util::JsonValue> reply = Call(method::kTermList, util::JsonValue(util::JsonObject{}), error);
-  if (!reply.has_value()) {
-    return std::nullopt;
-  }
-  std::optional<ServerTerminals> terminals = ServerTerminalsFromJson((*reply)["terminals"]);
+  return reply.has_value() ? TerminalsIn(*reply, error) : std::nullopt;
+}
+
+std::optional<ServerTerminals> RemoteServerClient::TerminalsIn(const util::JsonValue& reply, std::string* error) {
+  std::optional<ServerTerminals> terminals = ServerTerminalsFromJson(reply["terminals"]);
   if (!terminals.has_value()) {
     *error = "the terminal list is not a list";
   }
@@ -840,10 +841,12 @@ std::optional<ServerTerminals> RemoteServerClient::Terminals(std::string* error)
 
 std::optional<std::vector<std::string>> RemoteServerClient::Folders(std::string* error) {
   const std::optional<util::JsonValue> reply = Call(method::kTermFolders, util::JsonValue(util::JsonObject{}), error);
-  if (!reply.has_value()) {
-    return std::nullopt;
-  }
-  std::optional<std::vector<std::string>> folders = FoldersFromJson(*reply);
+  return reply.has_value() ? FoldersIn(*reply, error) : std::nullopt;
+}
+
+std::optional<std::vector<std::string>> RemoteServerClient::FoldersIn(const util::JsonValue& reply,
+                                                                      std::string* error) {
+  std::optional<std::vector<std::string>> folders = FoldersFromJson(reply);
   if (!folders.has_value()) {
     *error = "the folder list is not a list of absolute paths";
   }

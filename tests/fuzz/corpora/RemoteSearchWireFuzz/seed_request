@@ -1,0 +1,1 @@
+{"query":"x","regex":true,"case":"smart","show_hidden":false,"count_all":true,"include":"*.c","exclude":""}

@@ -24,26 +24,37 @@ data class HostTerminal(
 
 data class HostTerminals(val rows: List<HostTerminal>, val complete: Boolean)
 
-class HostLink internal constructor(private val handle: Long) {
-    val wakeFd: Int get() = NativeBridge.linkWakeFd(handle)
+private const val LINK_CLOSED = "The host is not connected."
 
-    fun connect() = NativeBridge.linkConnect(handle)
+class HostLink internal constructor(handle: Long, close: (Long) -> Unit = { NativeBridge.linkClose(it) }) {
+    private val native = CountedHandle(handle, close)
 
-    fun stop() = NativeBridge.linkStop(handle)
+    private inline fun <T> held(call: (Long) -> T): T = native.use({ throw BridgeError(LINK_CLOSED) }, call)
 
-    fun close() = NativeBridge.linkClose(handle)
+    val wakeFd: Int get() = held { NativeBridge.linkWakeFd(it) }
 
-    fun attach(terminal: Long, rows: Int, columns: Int): Long = TerminalNative.attach(handle, terminal, rows, columns)
+    fun connect() = held { NativeBridge.linkConnect(it) }
+
+    fun stop() = held { NativeBridge.linkStop(it) }
+
+    fun close() {
+        native.use({}) { NativeBridge.linkStop(it) }
+        native.end()
+    }
+
+    fun attach(terminal: Long, rows: Int, columns: Int): Long =
+        native.use({ 0L }) { TerminalNative.attach(it, terminal, rows, columns) }
 
     fun start(folder: String, command: String, rows: Int, columns: Int): Long =
-        TerminalNative.start(handle, folder, command, rows, columns)
+        native.use({ 0L }) { TerminalNative.start(it, folder, command, rows, columns) }
 
-    fun terminals(): HostTerminals = hostTerminalsFrom(answer(NativeBridge.linkTerminals(handle)))
+    suspend fun terminals(): HostTerminals =
+        untilLeft { cancel -> hostTerminalsFrom(answer(held { NativeBridge.linkTerminals(it, cancel) })) }
 
-    fun folders(): List<String> = foldersFrom(answer(NativeBridge.linkFolders(handle)))
+    suspend fun folders(): List<String> = untilLeft { cancel -> foldersFrom(answer(held { NativeBridge.linkFolders(it, cancel) })) }
 
     fun status(now: Long = System.currentTimeMillis()): LinkStatus {
-        val json = answer(NativeBridge.linkStatus(handle))
+        val json = answer(held { NativeBridge.linkStatus(it) })
         val retryIn = json.getLong("retry_in_ms")
         return LinkStatus(
             state = LinkState.entries.first { it.wire == json.getString("state") },

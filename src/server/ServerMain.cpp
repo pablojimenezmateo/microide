@@ -28,6 +28,7 @@
 #include "util/JsonValue.h"
 #include "util/Log.h"
 #include "util/Parse.h"
+#include "util/PerformanceTrace.h"
 #include "util/PosixFd.h"
 #include "util/StringUtil.h"
 #include "util/TextFileIO.h"
@@ -634,6 +635,7 @@ static int EditFile(char** arguments) {
 }
 
 int main(int argc, char** argv) {
+  microide::util::PerformanceTrace::StartOnMainThread();
   microide::util::EnsureStandardDescriptorsOpen();
   microide::platform::RaiseOpenFileLimit();
   ::signal(SIGPIPE, SIG_IGN);

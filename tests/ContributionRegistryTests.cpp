@@ -1020,11 +1020,8 @@ return ide.plugin({
 void TestSidebarOrderedViewsListEveryPlace() {
   PluginHost host;
   const auto ordered = OrderedSidebarViews(host);
-  const auto all = microide::workspace::SidebarViews(host);
-  const auto listed = std::count_if(all.begin(), all.end(), [](const auto& view) {
-    const auto* spec = microide::workspace::FindBuiltinSidebarView(view.id);
-    return spec == nullptr || !spec->contextual;
-  });
+  const auto all = microide::workspace::BuiltinSidebarViewSpecs();
+  const auto listed = std::count_if(all.begin(), all.end(), [](const auto& spec) { return !spec.contextual; });
   Expect(ordered.size() == static_cast<std::size_t>(listed) && listed + 4 == static_cast<long>(all.size()),
          "every place is listed, Agents, Changed on Host, Host and Conflicts on request only");
 }
@@ -1401,12 +1398,20 @@ return ide.plugin({
          "HasLanguageProvider answers per kind and language");
 
   std::string error;
-  const auto definitions = host.QueryDefinition("lua", file, 12, 5, &error);
+  std::vector<PluginHost::LocationResult> definitions;
+  host.QueryDefinitionAsync("lua", file, 12, 5,
+                            [&](std::vector<PluginHost::LocationResult> found, std::string) {
+                              definitions = std::move(found);
+                            });
   Expect(definitions.size() == 1 && definitions.front().line == 12 &&
              definitions.front().column == 5 && !definitions.front().path.empty(),
          "definition provider should return the queried position");
 
-  const auto references = host.QueryReferences("lua", file, 12, 5, true, &error);
+  std::vector<PluginHost::LocationResult> references;
+  host.QueryReferencesAsync("lua", file, 12, 5, true,
+                            [&](std::vector<PluginHost::LocationResult> found, std::string) {
+                              references = std::move(found);
+                            });
   Expect(references.size() == 2, "references provider should include the declaration");
 
   PluginHost::SignatureHelpResult signature;
@@ -1422,8 +1427,12 @@ return ide.plugin({
              symbols.front().children.front().name == "draw",
          "document symbols should preserve nesting");
 
-  Expect(host.QueryDefinition("python", file, 1, 1, &error).empty(),
-         "unmatched language should yield no plugin definitions");
+  bool python_answered = false;
+  host.QueryDefinitionAsync("python", file, 1, 1,
+                            [&](std::vector<PluginHost::LocationResult> found, std::string) {
+                              python_answered = found.empty();
+                            });
+  Expect(python_answered, "unmatched language should yield no plugin definitions");
 }
 
 void TestASilentSignatureProviderLeavesNoIndexBehind() {

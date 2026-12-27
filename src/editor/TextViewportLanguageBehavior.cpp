@@ -189,13 +189,17 @@ std::optional<SelectionRange> TextViewport::ListContinuationRange(std::size_t li
   return SelectionRange{TextPosition{line, continuation->erase_from}, TextPosition{line, continuation->erase_to}};
 }
 
+std::string TextViewport::ListIndentStep() const {
+  return soft_tabs_ ? std::string(std::max<std::size_t>(1, indent_width_), ' ') : "\t";
+}
+
 std::optional<SelectionRange> TextViewport::ListNestRange(std::size_t line, std::size_t column,
                                                          std::string& text) const {
   const LanguageContractView& contract = language_contract_view();
   if (!contract.smart_indent_enabled || !contract.continues_lists || line >= document_->lines.size()) {
     return std::nullopt;
   }
-  const std::string indent_step = soft_tabs_ ? std::string(std::max<std::size_t>(1, indent_width_), ' ') : "\t";
+  const std::string indent_step = ListIndentStep();
   std::optional<MarkdownListPrefix> prefix = NestMarkdownListItem(
       [this](std::size_t at) { return std::string_view(document_->lines[at]); }, line, column, indent_step);
   if (!prefix.has_value()) {

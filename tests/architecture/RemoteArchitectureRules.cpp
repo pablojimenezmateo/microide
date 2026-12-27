@@ -100,9 +100,10 @@ RuleResult CheckMirrorEngineHoldsItsMutexOverNoBlockingWork(const std::filesyste
         .message = "MirrorSyncEngine.cpp no longer locks mutex_ or no longer writes the table through "
                    "store_.Put / store_.Erase / store_.Adopt; the rule scans nothing"});
   }
-  static constexpr std::array<std::string_view, 3> kUnitsHandedTheWriter = {
+  static constexpr std::array<std::string_view, 5> kUnitsHandedTheWriter = {
       "src/project/remote/MirrorPusher.cpp", "src/project/remote/MirrorDeleter.cpp",
-      "src/project/remote/MirrorConflictSettler.cpp"};
+      "src/project/remote/MirrorConflictSettler.cpp", "src/project/remote/MirrorPuller.cpp",
+      "src/project/remote/MirrorTreeOps.cpp"};
   for (const std::string_view unit : kUnitsHandedTheWriter) {
     const std::filesystem::path unit_path = repo_root / unit;
     if (!RequireRuleTarget(result, unit_path)) {
@@ -328,11 +329,28 @@ bool IsACallWithOneArgument(const std::string& text, std::size_t name_at, std::s
 
 }
 
-RuleResult CheckWorkerRunNotesUnitsReadNoEnvironment(const std::filesystem::path& repo_root) {
+RuleResult CheckWorkerRunUnitsReadNoEnvironment(const std::filesystem::path& repo_root) {
   RuleResult result;
-  result.label = "the notes units that run on workers are handed their folders and read no environment";
+  result.label = "the units that run on workers are handed their folders and flags and read no environment";
   result.hard_fail = true;
-  static constexpr std::array<std::string_view, 15> kWorkerRunUnits = {
+  static constexpr std::array<std::string_view, 32> kWorkerRunUnits = {
+      "src/project/remote/HostListing.cpp",
+      "src/plugin/PluginHostLuaApi.inc",
+      "src/plugin/PluginProcessInterop.cpp",
+      "src/platform/SubprocessSandbox.cpp",
+      "src/plugin/PluginLifecycleLoadInterop.cpp",
+      "src/plugin/LuaRuntime.cpp",
+      "src/project/remote/MirrorTreeOps.cpp",
+      "src/project/remote/HostCopies.cpp",
+      "src/project/remote/MirrorPuller.cpp",
+      "src/project/remote/RemoteHostSession.cpp",
+      "src/project/LocalTreeOps.cpp",
+      "src/project/remote/MirrorTrace.cpp",
+      "src/project/remote/MirrorReconcile.cpp",
+      "src/project/remote/HeldDeletes.cpp",
+      "src/project/remote/MirrorWriteGate.cpp",
+      "src/project/remote/RemoteWorkspace.cpp",
+      "src/project/remote/RemoteConnection.cpp",
       "src/project/NoteChanges.cpp",           "src/project/NoteHistory.cpp",
       "src/project/NoteHistoryGate.cpp",       "src/project/NoteReminderFiles.cpp",
       "src/project/NoteReminders.cpp",         "src/project/NotesLibrary.cpp",
@@ -342,9 +360,10 @@ RuleResult CheckWorkerRunNotesUnitsReadNoEnvironment(const std::filesystem::path
       "src/project/remote/RecentlyDeleted.cpp",    "src/project/remote/MirrorDeleter.cpp",
       "src/project/remote/MirrorConflictSettler.cpp",
   };
-  static constexpr std::array<std::string_view, 7> kEnvironmentReads = {
-      "getenv(",               "NotesRoot()",          "SystemTrashFolder(", "MovePathToTrash(",
-      "ResolveUserDirectory(", "ResolveAppDirectory(", "EnvironmentPath(",
+  static constexpr std::array<std::string_view, 9> kEnvironmentReads = {
+      "getenv(",               "NotesRoot()",          "SystemTrashFolder(", "MoveToTrash(",
+      "ResolveUserDirectory(", "ResolveAppDirectory(", "EnvironmentPath(",   "LocateServerBinaries(",
+      "FlagEnabled(",
   };
   struct Allowed {
     std::string_view unit;
@@ -374,8 +393,8 @@ RuleResult CheckWorkerRunNotesUnitsReadNoEnvironment(const std::filesystem::path
             .path = path,
             .line = LineNumberAt(text, found[allowed]),
             .message = std::string(read) +
-                       " in a notes unit that runs on a worker: the environment is the shell thread's to read. "
-                       "Resolve the folder once where the session starts and pass it down."});
+                       " in a unit that runs on a worker: the environment is the shell thread's to read. "
+                       "Resolve it once where the session starts and pass it down."});
       } else if (found.size() < allowed) {
         result.violations.push_back(Violation{
             .path = path,
@@ -395,6 +414,130 @@ RuleResult CheckWorkerRunNotesUnitsReadNoEnvironment(const std::filesystem::path
                          "the root it was handed."});
         }
       }
+    }
+  }
+  return result;
+}
+
+RuleResult CheckTraceFlagsAreReadAtStartup(const std::filesystem::path& repo_root) {
+  RuleResult result;
+  result.label = "a trace flag is a value of util/TraceFlags.h, read once before main";
+  result.hard_fail = true;
+  const std::filesystem::path flags = repo_root / "src/util/TraceFlags.h";
+  if (!RequireRuleTarget(result, flags)) {
+    return result;
+  }
+  if (FindCodeLiteralOccurrences(ReadRuleTarget(result, flags), "inline const bool").empty()) {
+    result.missing_targets.push_back(
+        Violation{.path = flags, .line = 1, .message = "the flags header reads no flag: the rule would pass on nothing."});
+  }
+  for (const auto& entry : std::filesystem::recursive_directory_iterator(repo_root / "src")) {
+    const std::string extension = entry.path().extension().string();
+    if (!entry.is_regular_file() || (extension != ".cpp" && extension != ".h" && extension != ".inc")) {
+      continue;
+    }
+    const std::string name = entry.path().filename().string();
+    if (name == "TraceFlags.h" || name == "PerformanceTrace.h" || name == "PerformanceTrace.cpp") {
+      continue;
+    }
+    const std::string text = ReadRuleTarget(result, entry.path());
+    for (const std::size_t at : FindCodeLiteralOccurrences(text, "PerformanceTrace::FlagEnabled(")) {
+      result.violations.push_back(Violation{
+          .path = entry.path(),
+          .line = LineNumberAt(text, at),
+          .message = "a trace flag read where it is used is read on whichever thread gets there first; add it to "
+                     "util/TraceFlags.h, which reads every flag once before main."});
+    }
+  }
+  return result;
+}
+
+RuleResult CheckJniCallsThatCanThrowAreChecked(const std::filesystem::path& repo_root) {
+  RuleResult result;
+  result.label = "a JNI call that can leave an exception pending is checked before the next JNI call";
+  result.hard_fail = true;
+  const std::filesystem::path mobile = repo_root / "src/mobile";
+  if (!RequireRuleTarget(result, mobile / "JniBridge.cpp")) {
+    return result;
+  }
+  static const SourcePattern kCanThrow(
+      R"(env->(FindClass|GetMethodID|GetStaticMethodID|NewObject|NewByteArray|NewStringUTF|NewString|NewDirectByteBuffer|Call[A-Za-z]+Method)\()");
+  std::size_t calls = 0;
+  for (const auto& entry : std::filesystem::directory_iterator(mobile)) {
+    const std::string name = entry.path().filename().string();
+    if (!name.starts_with("Jni")) {
+      continue;
+    }
+    const std::string text = ReadRuleTarget(result, entry.path());
+    const std::vector<bool> is_code = BuildCodeMask(text);
+    for (auto it = SourceMatchIterator(text.begin(), text.end(), kCanThrow); it != SourceMatchIterator(); ++it) {
+      const auto at = static_cast<std::size_t>(it->position());
+      if (!is_code[at]) {
+        continue;
+      }
+      ++calls;
+      const std::size_t before = text.find_last_of(";{}", at);
+      const std::size_t statement_at = text.find_first_not_of(" \n", before == std::string::npos ? 0 : before + 1);
+      const std::string_view statement = std::string_view(text).substr(statement_at, at - statement_at);
+      const std::size_t statement_end = text.find(';', at);
+      const std::size_t next_end = statement_end == std::string::npos ? std::string::npos : text.find(';', statement_end + 1);
+      const bool is_checked_next = next_end != std::string::npos &&
+                                   std::string_view(text).substr(statement_end, next_end - statement_end).find("Failed(env)") !=
+                                       std::string_view::npos;
+      if (statement.starts_with("return ") || statement.find("Checked(env, ") != std::string_view::npos || is_checked_next) {
+        continue;
+      }
+      result.violations.push_back(Violation{
+          .path = entry.path(),
+          .line = LineNumberAt(text, at),
+          .message = "env->" + (*it)[1].str() +
+                     " can leave a Java exception pending, and any JNI call made while one is pending is undefined "
+                     "behaviour. Wrap it in Checked(env, ...), test Failed(env) in the next statement, or return its "
+                     "result to Java at once."});
+    }
+  }
+  if (calls == 0) {
+    result.missing_targets.push_back(Violation{
+        .path = mobile / "JniBridge.cpp", .line = 0, .message = "no JNI call that can throw was found; the rule checks nothing"});
+  }
+  return result;
+}
+
+RuleResult CheckJniHandsTextOverWithItsLength(const std::filesystem::path& repo_root) {
+  RuleResult result;
+  result.label = "the JNI layer hands Java text to the bridge with its length, never as a C string";
+  result.hard_fail = true;
+  const std::filesystem::path mobile = repo_root / "src/mobile";
+  const std::filesystem::path header = mobile / "MobileBridge.h";
+  if (!RequireRuleTarget(result, header) || !RequireRuleTarget(result, mobile / "JniBridge.cpp")) {
+    return result;
+  }
+  const std::string api = ReadRuleTarget(result, header);
+  for (const std::size_t at : FindCodeLiteralOccurrences(api, "const char* ")) {
+    const std::size_t line_end = api.find('\n', at);
+    if (api.substr(at, line_end - at).find("bytes") == std::string::npos &&
+        api.substr(at, line_end - at).find("MiText(") == std::string::npos) {
+      result.violations.push_back(Violation{
+          .path = header,
+          .line = LineNumberAt(api, at),
+          .message = "a text the bridge takes is a MiText, which carries its length: a C string ends at the first "
+                     "U+0000 of what the user typed or pasted"});
+    }
+  }
+  if (api.find("} MiText;") == std::string::npos) {
+    result.missing_targets.push_back(
+        Violation{.path = header, .line = 0, .message = "MobileBridge.h no longer defines MiText; the rule guards nothing"});
+  }
+  for (const auto& entry : std::filesystem::directory_iterator(mobile)) {
+    if (!entry.path().filename().string().starts_with("Jni")) {
+      continue;
+    }
+    const std::string text = ReadRuleTarget(result, entry.path());
+    for (const std::size_t at : FindCodeLiteralOccurrences(text, ".c_str()")) {
+      result.violations.push_back(Violation{
+          .path = entry.path(),
+          .line = LineNumberAt(text, at),
+          .message = "c_str() cuts Java text at its first U+0000; pass the std::string, which becomes a MiText"});
     }
   }
   return result;

@@ -28,6 +28,7 @@ class NavigationOnTheDeviceTest {
 
     @Before
     fun oneHost() {
+        compose.awaitOffScreenWork()
         val root = File(compose.activity.cacheDir, "navigation-test").apply {
             deleteRecursively()
             mkdirs()

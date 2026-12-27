@@ -276,7 +276,7 @@ bool MergeMouseCoordinator::HandleDrag(const SDL_Event& event,
         (surface_layout.left_width + surface_layout.center_width) / content_width;
     if (interaction_state_.drag_target == DragTarget::MergeLeftDivider) {
       const float divider_center_x =
-          surface.x + 8.0f + surface_layout.gutter_width +
+          surface_layout.left_x + surface_layout.gutter_width +
           surface_layout.divider_width * 0.5f;
       const float raw_fraction =
           (static_cast<float>(event.motion.x) - divider_center_x) / content_width;
@@ -287,7 +287,7 @@ bool MergeMouseCoordinator::HandleDrag(const SDL_Event& event,
           std::clamp(raw_fraction, surface_layout.min_divider_fraction, left_hi);
     } else {
       const float divider_center_x =
-          surface.x + 8.0f + surface_layout.gutter_width * 2.0f +
+          surface_layout.left_x + surface_layout.gutter_width * 2.0f +
           surface_layout.divider_width * 1.5f;
       const float raw_fraction =
           (static_cast<float>(event.motion.x) - divider_center_x) / content_width;

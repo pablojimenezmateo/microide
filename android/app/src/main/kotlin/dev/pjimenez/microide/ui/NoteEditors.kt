@@ -3,6 +3,8 @@ package dev.pjimenez.microide.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
+import kotlinx.coroutines.Job
 
 const val MAX_KEPT_CHARACTERS = 50_000
 
@@ -15,10 +17,9 @@ class NoteEditors(private val make: (String) -> NoteEditor) {
 
     val withNotice: List<NoteEditor> get() = kept.filter { it.hasNotice }
 
-    fun open(path: String): NoteEditor {
-        kept.find { it.path == path && !it.isGone }?.let { return it }
-        return make(path).also { made -> kept = kept.filter { it.mustStay } + made }
-    }
+    fun shown(path: String): NoteEditor? = kept.find { it.path == path && !it.isGone }
+
+    fun open(path: String): NoteEditor = shown(path) ?: make(path).also { made -> kept = kept.filter { it.mustStay } + made }
 
     fun unsaved(): List<UnsavedText> {
         var left = MAX_KEPT_CHARACTERS
@@ -33,11 +34,11 @@ class NoteEditors(private val make: (String) -> NoteEditor) {
         kept = kept + texts.map { unsaved -> make(unsaved.path).also { it.restore(unsaved) } }
     }
 
-    fun follow(from: String, to: String?) {
+    fun follow(from: String, to: String?) = Snapshot.withMutableSnapshot {
         for (editor in kept.filter { it.path == from || it.path.startsWith("$from/") }) {
             if (to == null) editor.letGo() else editor.moveTo(to + editor.path.removePrefix(from))
         }
     }
 
-    fun saveAll() = kept.forEach { it.save() }
+    fun saveAll(): List<Job> = kept.map { it.save() }
 }

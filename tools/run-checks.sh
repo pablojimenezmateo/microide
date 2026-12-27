@@ -444,8 +444,10 @@ check_android_build() {
 # (add, trust, changed key, forget, re-trust; make keys, a window change behind the
 # prompt, a check after the window; connect, a drop, a host that is down, no server,
 # a changed host key) against a private sshd it starts on a free loopback port
-# with this tree's microide-server installed in its HOME. The emulator and the sshd
-# are stopped whatever happens. Refuses to start while another emulator runs.
+# with this tree's microide-server installed in its HOME, then the notes flows with
+# this tree's desktop app as a PC on the same hub (both edit, a merge, a conflict
+# copy, a delete each way, offline edits, a sync with the app closed). The emulator
+# and the sshd are stopped whatever happens. Refuses to start while another emulator runs.
 check_android_qa() {
   local build_dir="build/microide-mobile"
   local log="${LOG_DIR}/microide-android-qa.log"
@@ -456,9 +458,10 @@ check_android_qa() {
     set -e
     sshd="${MICROIDE_TEST_SSHD:-$(tools/qa/local-sshd.sh unpack | tail -n1)}"
     cmake -S . -B '"$build_dir"' -DMICROIDE_MOBILE_BRIDGE=ON -DMICROIDE_MOBILE_SSH_JOBS='"$JOBS"' >/dev/null
-    cmake --build '"$build_dir"' -j'"$JOBS"' --target microide-server
+    cmake --build '"$build_dir"' -j'"$JOBS"' --target microide-server microide
     ANDROID_HOME='"$android_home"' JAVA_HOME='"$java_home"' python3 tools/android/qa.py \
-      --server '"$build_dir"'/microide/microide-server --sshd "$sshd" --out '"$out"'
+      --server '"$build_dir"'/microide/microide-server --desktop '"$build_dir"'/microide/microide \
+      --sshd "$sshd" --out '"$out"'
   '
   local rc=$?
   echo "run-checks: android-qa finished (exit $rc); log at $log, failure screenshots under $out"

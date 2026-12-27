@@ -2,6 +2,7 @@
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import microide_qa as q
 
@@ -185,16 +186,18 @@ class ReplayTests(unittest.TestCase):
 
     def test_a_paced_replay_keeps_the_recorded_gaps(self):
         actions = [{"key": "a", "t": 10.0}, {"key": "b", "t": 10.3}, {"key": "c", "t": 99.0}]
-        app = FakeApp()
-        started = time.monotonic()
-        q.replay(app, actions, check=False, paced=True)
-        times = [t for t, _ in app.sent]
-        self.assertGreaterEqual(times[1] - times[0], 0.29)
+        clock = [0.0]
+
+        def sent_at(paced: bool) -> list[float]:
+            app = FakeApp()
+            clock[0] = 0.0
+            with mock.patch.object(q.time, "monotonic", lambda: clock[0]), \
+                    mock.patch.object(q.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s)):
+                q.replay(app, actions, check=False, paced=paced)
+            return [round(t, 6) for t, _ in app.sent]
         # A gap past MAX_PACED_GAP (a relaunch, a stall) is cut to it.
-        self.assertLess(time.monotonic() - started, q.MAX_PACED_GAP + 1.0)
-        fast = FakeApp()
-        q.replay(fast, actions[:2], check=False)
-        self.assertLess(fast.sent[1][0] - fast.sent[0][0], 0.2)
+        self.assertEqual(sent_at(paced=True), [0.0, 0.3, 0.3 + q.MAX_PACED_GAP])
+        self.assertEqual(sent_at(paced=False), [0.0, 0.0, 0.0])
 
 
 if __name__ == "__main__":

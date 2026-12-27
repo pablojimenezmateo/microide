@@ -54,7 +54,7 @@ float OverflowButtonWidthForHiddenCount(std::size_t hidden_count) {
 }
 
 float OverflowStripReserveForHiddenCount(std::size_t hidden_count) {
-  return hidden_count > 0 ? OverflowButtonWidthForHiddenCount(hidden_count) + 12.0f : 0.0f;
+  return hidden_count > 0 ? OverflowButtonWidthForHiddenCount(hidden_count) + ui::kGapM + ui::kGapS : 0.0f;
 }
 
 void CutVisibleTabsAt(std::vector<VisibleStripTab>& tabs, float end) {
@@ -204,7 +204,7 @@ void TabStripService::EnsureActiveProjectVisible(ProjectCatalogState& catalog,
   }
 
   const float gap = kWorkspaceDividerThickness;
-  const float max_tab_x = std::max(120.0f, strip_width - 12.0f - OverflowStripReserveForHiddenCount(1));
+  const float max_tab_x = std::max(120.0f, strip_width - ui::kGapL - OverflowStripReserveForHiddenCount(1));
   catalog.tab_scroll_index = static_cast<int>(EnsureVisibleStripIndex(
       widths, 0.0f, gap, max_tab_x,
       static_cast<std::size_t>(std::max(0, catalog.tab_scroll_index)), catalog.active_index));
@@ -229,7 +229,7 @@ std::vector<VisibleStripTab> TabStripService::ComputeVisibleProjectTabs(
       tabs, catalog.entries.size(), project_tab_strip.x + project_tab_strip.w, gap,
       [&](float right_overflow_reserve) {
         const float max_tab_x = std::max(project_tab_strip.x + 120.0f,
-                                         project_tab_strip.x + project_tab_strip.w - 12.0f - right_overflow_reserve);
+                                         project_tab_strip.x + project_tab_strip.w - ui::kGapL - right_overflow_reserve);
         BuildVisibleStripTabsInto(
             tabs, widths, project_tab_strip.x, gap, max_tab_x,
             static_cast<std::size_t>(std::clamp(catalog.tab_scroll_index, 0,
@@ -438,9 +438,9 @@ TabStripOverflowControls TabStripService::BuildOverflowControls(
     return controls;
   }
   const float button_w = OverflowButtonWidthForHiddenCount(controls.hidden());
-  const float button_h = std::min(std::max(0.0f, strip.h), std::max(16.0f, strip.h - 8.0f));
+  const float button_h = std::min(std::max(0.0f, strip.h), std::max(16.0f, strip.h - 2.0f * ui::kGapS));
   const float button_y = strip.y + std::floor((strip.h - button_h) * 0.5f);
-  controls.button = MakeRect(strip.x + strip.w - button_w - 8.0f, button_y, button_w, button_h);
+  controls.button = MakeRect(strip.x + strip.w - button_w - ui::kGapM, button_y, button_w, button_h);
   return controls;
 }
 
@@ -771,7 +771,7 @@ const std::vector<VisibleStripTab>& TabStripService::ComputeVisibleBottomPanelTa
   const float tab_height = std::max(0.0f, panel_header.h - 2.0f);
   const float gap = kWorkspaceDividerThickness;
   const SDL_FRect new_tab_rect = BottomPanelTerminalNewTabRect(layout_mode, panel_header);
-  const float strip_right = std::max(panel_header.x, new_tab_rect.x - 8.0f);
+  const float strip_right = std::max(panel_header.x, new_tab_rect.x - ui::kGapM);
   const std::size_t scroll_index = static_cast<std::size_t>(
       std::clamp(state.panel.tab_scroll_index, 0, std::max(0, static_cast<int>(tabs.size()) - 1)));
   std::vector<VisibleStripTab>& visible = cache.tabs;
@@ -808,50 +808,6 @@ const std::vector<VisibleStripTab>& TabStripService::ComputeVisibleBottomPanelTa
   return cache.tabs;
 }
 
-std::vector<VisibleStripTab> TabStripService::ComputeVisibleTerminalTabs(
-    const ProjectWorkspaceState& state,
-    const SDL_FRect& panel_header,
-    LayoutMode layout_mode,
-    const MeasureWidthFn& measure_width) const {
-  if (state.terminal_tabs.empty()) {
-    return {};
-  }
-
-  std::vector<std::size_t> terminal_indices;
-  std::vector<float> widths;
-  std::vector<std::string> display_titles;
-  std::vector<std::string> tooltip_labels;
-  terminal_indices.reserve(state.terminal_tabs.size());
-  widths.reserve(state.terminal_tabs.size());
-  display_titles.reserve(state.terminal_tabs.size());
-  tooltip_labels.reserve(state.terminal_tabs.size());
-  const bool mixed = TerminalsAreMixed(state);
-  for (std::size_t i = 0; i < state.terminal_tabs.size(); ++i) {
-    const TerminalTabState* terminal_tab = state.terminal_tabs[i].get();
-    const TerminalPaneState* pane = terminal_tab != nullptr ? terminal_tab->active() : nullptr;
-    if (pane == nullptr) {
-      continue;
-    }
-
-    std::string label = TerminalTabLabel(state, *terminal_tab, *pane, mixed);
-    terminal_indices.push_back(i);
-    display_titles.push_back(label);
-    tooltip_labels.push_back(std::move(label));
-    widths.push_back(TerminalTabWidth(measure_width, display_titles.back(), TerminalTabMarksAttention(*terminal_tab),
-                                      pane->session.failed_exit_code()));
-  }
-
-  const float tab_y = panel_header.y + 2.0f;
-  const float tab_height = std::max(0.0f, panel_header.h - 2.0f);
-  const float gap = kWorkspaceDividerThickness;
-  const float start_x = panel_header.x;
-  const SDL_FRect new_tab_rect = BottomPanelTerminalNewTabRect(layout_mode, panel_header);
-  const float max_tab_x = std::max(start_x, new_tab_rect.x - 8.0f);
-  return BuildVisibleStripTabs(widths, start_x, gap, max_tab_x, 0, tab_y, tab_height,
-                               terminal_indices, state.active_terminal_tab_index, display_titles,
-                               tooltip_labels);
-}
-
 bool TabStripService::BottomPanelTabIsTerminal(
     const ProjectWorkspaceState& state,
     std::size_t model_index,
@@ -885,7 +841,7 @@ namespace {
 
 float BottomPanelHeaderButtonSize(LayoutMode mode, const SDL_FRect& panel_header) {
   const float compact_max = mode == LayoutMode::Compact ? 14.0f : kBottomPanelHeaderButtonSize;
-  return std::min(compact_max, std::max(14.0f, panel_header.h - 8.0f));
+  return std::min(compact_max, std::max(14.0f, panel_header.h - 2.0f * ui::kGapS));
 }
 
 }
@@ -893,7 +849,7 @@ float BottomPanelHeaderButtonSize(LayoutMode mode, const SDL_FRect& panel_header
 SDL_FRect TabStripService::BottomPanelMaximizeButtonRect(LayoutMode mode,
                                                          const SDL_FRect& panel_header) const {
   const float button_size = BottomPanelHeaderButtonSize(mode, panel_header);
-  return MakeRect(panel_header.x + panel_header.w - button_size - 8.0f,
+  return MakeRect(panel_header.x + panel_header.w - button_size - ui::kGapM,
                   panel_header.y + (panel_header.h - button_size) * 0.5f, button_size,
                   button_size);
 }

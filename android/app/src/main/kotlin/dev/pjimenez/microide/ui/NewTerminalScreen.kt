@@ -13,8 +13,6 @@ import dev.pjimenez.microide.ui.theme.Page
 import dev.pjimenez.microide.ui.theme.SectionTitle
 import dev.pjimenez.microide.ui.theme.TextAction
 import dev.pjimenez.microide.ui.theme.Tone
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 data class StartChoices(val folders: List<StartFolder>, val commands: List<String>)
 
@@ -27,13 +25,11 @@ fun NewTerminalScreen(bridge: Bridge, links: HostLinks, id: String, onStart: (fo
         choices = if (link == null) {
             Loaded.Failed("The host is not connected.")
         } else {
-            withContext(Dispatchers.IO) {
-                load {
-                    StartChoices(
-                        startFolders(link.folders(), link.terminals().rows),
-                        bridge.hosts().firstOrNull { it.id == id }?.commands.orEmpty(),
-                    )
-                }
+            load {
+                StartChoices(
+                    startFolders(link.folders(), link.terminals().rows),
+                    offScreen { bridge.hosts() }.firstOrNull { it.id == id }?.commands.orEmpty(),
+                )
             }
         }
     }

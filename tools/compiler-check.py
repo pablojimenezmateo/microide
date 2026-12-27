@@ -118,6 +118,17 @@ def still_there(sources):
     return [source for source in sources if source.exists()]
 
 
+def android_only(text):
+    """Whether a source can only be compiled for the phone: it reads the JNI header, which no host compiler has.
+
+    >>> android_only('#include "mobile/MobileBridge.h"\\n\\n#include <jni.h>\\n')
+    True
+    >>> android_only('#include "mobile/MobileBridge.h"\\nconst char* kHeader = "<jni.h>";\\n')
+    False
+    """
+    return any(line.split() == ["#include", "<jni.h>"] for line in text.splitlines())
+
+
 def shared_builds():
     """The main checkout's build directory, which every worktree shares."""
     common = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], capture_output=True,
@@ -214,7 +225,7 @@ def gcc_13():
 
 def compiler_command(name):
     if name == "clang":
-        return ["clang++", "-Werror", "-Wno-unknown-warning-option"]
+        return ["clang++", "-Werror", "-Wno-unknown-warning-option", "-fno-sized-deallocation"]
     return [gcc_13(), "-w"]
 
 
@@ -246,11 +257,15 @@ def main():
     sources = args.sources
     if args.since:
         sources = [source for source in changed_since(args.since, args.build) if source.resolve() in commands]
-    unknown = [source for source in sources if source.resolve() not in commands]
+    unlisted = [source for source in sources if source.resolve() not in commands]
+    phone_only = [source for source in unlisted if source.exists() and android_only(source.read_text(errors="replace"))]
+    for source in phone_only:
+        print(f"{source}: not checked, it is built for Android only (the gradle build compiles it with the NDK)")
+    unknown = [source for source in unlisted if source not in phone_only]
     for source in unknown:
         print(f"{source}: no compile command in {args.build}; is it in CMakeLists.txt?"
               " (src/mobile: tools/run-checks.sh mobile-tests configures it; tests/perf: perf-tests)")
-    known = [source for source in sources if source not in unknown]
+    known = [source for source in sources if source not in unlisted]
     compiler = compiler_command(args.compiler)
 
     version = subprocess.run([compiler[0], "--version"], capture_output=True, text=True, check=True).stdout
@@ -278,8 +293,8 @@ def main():
     failed = [result for result in results if result is not None and result.returncode != 0]
     for result in failed:
         print(result.stderr, end="")
-    print(f"{args.compiler}: {len(known) - len(failed)} of {len(sources)} sources compile"
-          f" ({results.count(None)} had compiled before, unchanged)")
+    print(f"{args.compiler}: {len(known) - len(failed)} of {len(sources) - len(phone_only)} sources compile"
+          f" ({results.count(None)} had compiled before, unchanged; {len(phone_only)} for Android only, not checked)")
     return 1 if failed or unknown else 0
 
 

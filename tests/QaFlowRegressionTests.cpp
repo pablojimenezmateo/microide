@@ -2437,7 +2437,7 @@ void TestAPaneSqueezedBelowItsFirstRowRepaintsWhatItStillShows() {
     full.full = true;
     const std::string what = " in a window " + std::to_string(height) + " high";
     fixture.ExpectFresh(full, "one file in three stacked panes" + what);
-    const float line_height = TestAccess::ActiveEditorLineRangeRect(fixture.shell, 0, 0).value_or(SDL_FRect{}).h;
+    const float line_height = TestAccess::ActiveEditorLineRect(fixture.shell, 0).value_or(SDL_FRect{}).h;
     if (TestAccess::GroupEditorSurfaceRect(fixture.shell, 2).h >= std::max(line_height, 1.0f)) {
       continue;
     }
@@ -6145,7 +6145,7 @@ void TestATabActivatedWithNoRequestRepaintsItsStrip() {
 
 void TestAHoverCardThatSaysSomethingElseRepaints() {
   FlowFixture fixture("notes.txt", "alpha beta gamma\nsecond line\n");
-  const auto line1 = TestAccess::ActiveEditorLineRangeRect(fixture.shell, 0, 0);
+  const auto line1 = TestAccess::ActiveEditorLineRect(fixture.shell, 0);
   Expect(line1.has_value(), "line 1 is on screen");
   if (!line1.has_value()) {
     return;
@@ -6376,7 +6376,7 @@ void TestEditorChangesRepaintTheirRowsNotThePane() {
   const auto frame_of = [&](const workspace::RenderInvalidation& redraw) {
     return FrameDamage(fixture.shell, fixture.canvas, fixture.width, fixture.height, redraw);
   };
-  const auto line5 = TestAccess::ActiveEditorLineRangeRect(fixture.shell, 4, 4);
+  const auto line5 = TestAccess::ActiveEditorLineRect(fixture.shell, 4);
   Expect(line5.has_value(), "line 5 is on screen");
   if (!line5.has_value()) {
     return;

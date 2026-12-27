@@ -7,13 +7,13 @@
 
 namespace microide::project::remote {
 
-namespace {
-
 std::uint64_t SizeHere(const std::filesystem::path& file) {
   std::error_code error;
   const std::uintmax_t size = std::filesystem::file_size(file, error);
   return error ? 0 : size;
 }
+
+namespace {
 
 void NoteUnacknowledged(MirrorStore::Entry& entry, const util::ContentHash& sent) {
   if (std::ranges::find(entry.unacknowledged, sent) != entry.unacknowledged.end()) {

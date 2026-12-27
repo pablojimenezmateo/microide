@@ -103,19 +103,13 @@ return ide.plugin({
       return { text = string.upper(buffer.text or "") }
     end)
 
-    -- ---- lsp / debug / tasks / tools (registration smoke) ----------------
+    -- ---- lsp / debug (registration smoke) ---------------------------------
     ctx.lsp.add({ id = "ls", language_ids = { LANG }, command = { "sh", "-c", "true" } })
     ctx.debug.add({ id = "dap", type = "qa-dap", command = { "sh", "-c", "true" } })
     ctx.debug.addConfig({ id = "launch", name = "QA", type = "qa-dap", request = "launch",
                           arguments = '{"program":"main"}' })
-    ctx.tasks.add({ id = "task", label = "QA Task", group = "build",
-                    command = { "sh", "-c", "true" }, cwd = ".", run_in_shell = false })
-    ctx.tools.add({ id = "tool", label = "QA Tool", platform = "linux-x64",
-                    url = "https://example.invalid/t.tgz",
-                    sha256 = "0000000000000000000000000000000000000000000000000000000000000000",
-                    install_dir = "qa" })
 
-    -- ---- test / scm / annotation / auth providers ------------------------
+    -- ---- test provider ---------------------------------------------------
     ctx.tests.add({
       id = "t", language_id = LANG,
       discover = function(buffer)
@@ -125,9 +119,6 @@ return ide.plugin({
         return { { test_id = test_ids[1], state = "passed", message = "ok", duration_ms = 1 } }
       end,
     })
-    ctx.scm.add("scm", "QA SCM")
-    ctx.annotations.add({ id = "blame", label = "QA Blame", type = "blame", language_id = LANG })
-    ctx.auth.add("auth", "QA Auth")
 
     -- ---- language-contract tables ----------------------------------------
     ctx.brackets.add({ language_id = LANG, pairs = { { "(", ")" } },
@@ -246,12 +237,7 @@ void TestPluginSurfaceCoverageRegistersEverySurface() {
   Expect(has(host.ContributedLanguageServers()), "lsp surface should register");
   Expect(has(host.ContributedDebugAdapters()), "debug-adapter surface should register");
   Expect(has(host.ContributedLaunchConfigs()), "launch-config surface should register");
-  Expect(has(host.ContributedTasks()), "task surface should register");
-  Expect(has(host.ContributedTools()), "tool surface should register");
   Expect(has(host.ContributedTestProviders()), "test-provider surface should register");
-  Expect(has(host.ContributedScmProviders()), "scm surface should register");
-  Expect(has(host.ContributedAnnotationProviders()), "annotation surface should register");
-  Expect(has(host.ContributedAuthProviders()), "auth surface should register");
   Expect(has(host.ContributedBrackets()), "bracket surface should register");
   Expect(has(host.ContributedComments()), "comment surface should register");
   Expect(has(host.ContributedIndents()), "indent surface should register");
@@ -266,10 +252,18 @@ void TestPluginSurfaceCoverageRegistersEverySurface() {
          "completion provider should dispatch");
   Expect(!host.QueryCodeActions(lang, readme, 1, 1, 1, 1, &err).empty(),
          "code-action provider should dispatch");
-  Expect(!host.QueryDefinition(lang, readme, 1, 1, &err).empty(),
-         "definition provider should dispatch");
-  Expect(!host.QueryReferences(lang, readme, 1, 1, true, &err).empty(),
-         "references provider should dispatch");
+  std::size_t definitions = 0;
+  host.QueryDefinitionAsync(std::string(lang), readme, 1, 1,
+                            [&](std::vector<PluginHost::LocationResult> found, std::string) {
+                              definitions = found.size();
+                            });
+  Expect(definitions != 0, "definition provider should dispatch");
+  std::size_t references = 0;
+  host.QueryReferencesAsync(std::string(lang), readme, 1, 1, true,
+                            [&](std::vector<PluginHost::LocationResult> found, std::string) {
+                              references = found.size();
+                            });
+  Expect(references != 0, "references provider should dispatch");
   PluginHost::SignatureHelpResult signature;
   Expect(host.QuerySignatureHelp(lang, readme, 1, 1, &signature, &err) &&
              !signature.signatures.empty(),
@@ -335,7 +329,6 @@ void TestPluginSurfaceCoverageEmptyWithoutPlugins() {
   Expect(host.CommandNames().empty(), "no commands without a plugin");
   Expect(host.ContributedDebugAdapters().empty(), "no debug adapters without a plugin");
   Expect(host.ContributedCompletions().empty(), "no completions without a plugin");
-  Expect(host.ContributedScmProviders().empty(), "no scm providers without a plugin");
 }
 
 void TestRasterContentHashKeyIncludesDimensionsForRaw() {

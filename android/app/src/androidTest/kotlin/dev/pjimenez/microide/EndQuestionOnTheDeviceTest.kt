@@ -30,6 +30,7 @@ class EndQuestionOnTheDeviceTest {
 
     @Before
     fun aTerminalOfAHostThatIsNotConnected() {
+        compose.awaitOffScreenWork()
         val root = File(compose.activity.cacheDir, "end-question-test").apply {
             deleteRecursively()
             mkdirs()

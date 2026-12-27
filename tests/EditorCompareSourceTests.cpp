@@ -50,7 +50,7 @@ void TestCompareTakesTheLiveBufferNotTheFileOnDisk() {
          "selecting for compare should stash something");
 
   const auto& selection = WorkspaceShellTestAccess::CompareSelection(fixture.shell);
-  Expect(selection.content.find("unsaved") != std::string::npos,
+  Expect(selection.content->view().find("unsaved") != std::string::npos,
          "compare must take the LIVE buffer text, not the file on disk");
   Expect(!WorkspaceShellTestAccess::CompareSelectionCameFromFile(fixture.shell),
          "a buffer-sourced selection must not be flagged as coming from a file");
@@ -65,7 +65,7 @@ void TestCompareOfACleanBufferStillUsesTheBuffer() {
          "a clean buffer should still be selectable for compare");
 
   const auto& selection = WorkspaceShellTestAccess::CompareSelection(fixture.shell);
-  Expect(selection.content.find("on disk") != std::string::npos,
+  Expect(selection.content->view().find("on disk") != std::string::npos,
          "a clean buffer serializes the text it holds");
   Expect(!WorkspaceShellTestAccess::CompareSelectionCameFromFile(fixture.shell),
          "the buffer branch is still the one taken for a clean buffer");
@@ -83,14 +83,14 @@ void TestContextMenuWithNoTreeTargetReportsNoFileSelected() {
 void TestSelectingTwiceReplacesTheStash() {
   CompareFixture fixture;
   fixture.SelectForCompare(WorkspaceShell::ActionSource::Menu);
-  Expect(WorkspaceShellTestAccess::CompareSelection(fixture.shell).content.find("unsaved") ==
+  Expect(WorkspaceShellTestAccess::CompareSelection(fixture.shell).content->view().find("unsaved") ==
              std::string::npos,
          "the first stash holds the on-disk text");
 
   fixture.viewport().JumpCursorTo(0, 0, false);
   fixture.viewport().InsertText("unsaved ");
   fixture.SelectForCompare(WorkspaceShell::ActionSource::Menu);
-  Expect(WorkspaceShellTestAccess::CompareSelection(fixture.shell).content.find("unsaved") !=
+  Expect(WorkspaceShellTestAccess::CompareSelection(fixture.shell).content->view().find("unsaved") !=
              std::string::npos,
          "selecting again must replace the stash with the current buffer, not keep the old one");
 }

@@ -30,7 +30,8 @@ void ApplyChildSandbox(const SubprocessSandbox& sandbox);
 
 [[nodiscard]] SubprocessSandbox WithWritableRoot(SubprocessSandbox sandbox, const std::filesystem::path& root);
 
-void AllowUserGitConfiguration(SubprocessSandbox& sandbox);
+void AllowUserGitConfiguration(SubprocessSandbox& sandbox, const std::filesystem::path& home,
+                               const std::filesystem::path& config_root);
 
 void AllowUserToolchains(SubprocessSandbox& sandbox, std::string_view path_env,
                          const std::filesystem::path& home);

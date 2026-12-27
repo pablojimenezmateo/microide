@@ -970,7 +970,7 @@ void RunWriteGateRuleFixtures() {
 
   std::filesystem::create_directories(root / "src/workspace/coordinators");
   WriteFile(root / "src/workspace/coordinators/Sidebar.cpp",
-            "void T(){ platform::MovePathToTrash(p); }\n");
+            "void T(){ platform::MovePathToTrashFolder(t, p, p); }\n");
   WriteFile(root / "src/workspace/lsp/Ops.cpp",
             "void R(){ std::error_code ec; fs::rename(a, b, ec); }\n");
   WriteFile(root / "src/workspace/control/Descriptor.cpp",
@@ -1103,6 +1103,7 @@ void RunAllRuleFixtures() {
   RunActionIdReachabilityRuleFixtures();
   RunRegisteredSettingsAreReadRuleFixtures();
   RunCoordinatorOperationsAreCalledRuleFixtures();
+  RunClosedContentRuleFixtures();
   RunRenderTuTextCompositionRuleFixtures();
   RunPaintedScrollbarRuleFixtures();
   RunWheelFocusRuleFixtures();

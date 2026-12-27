@@ -5,7 +5,7 @@
 #include <cstdio>
 #include <cstring>
 
-#include "util/PerformanceTrace.h"
+#include "util/TraceFlags.h"
 
 namespace microide::app {
 
@@ -92,10 +92,6 @@ std::string FormatStaleFrameReport(const render::PixelDiffResult& diff,
   std::snprintf(scale, sizeof(scale), " scale=%g", static_cast<double>(frame.scale));
   report += scale;
   return report;
-}
-
-bool RedrawVerifier::EnabledFromEnvironment() {
-  return util::PerformanceTrace::FlagEnabled("MICROIDE_QA_VERIFY_REDRAW");
 }
 
 void RedrawVerifier::Configure(bool enabled) {

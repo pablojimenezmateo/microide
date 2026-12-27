@@ -21,7 +21,9 @@ void RunMirrorEngineMutexRuleFixtures() {
 
   const std::vector<std::filesystem::path> units = {root / "src/project/remote/MirrorPusher.cpp",
                                                     root / "src/project/remote/MirrorDeleter.cpp",
-                                                    root / "src/project/remote/MirrorConflictSettler.cpp"};
+                                                    root / "src/project/remote/MirrorConflictSettler.cpp",
+                                                    root / "src/project/remote/MirrorPuller.cpp",
+                                                    root / "src/project/remote/MirrorTreeOps.cpp"};
   const std::string through_the_writer =
       "void U::Record() { engine_.put_entry(path, entry); engine_.erase_entry(gone); objects_.Put(hash, content); }\n";
   for (const std::filesystem::path& unit : units) {
@@ -214,10 +216,10 @@ void RunPhoneMethodListRuleFixtures() {
 
 }
 
-void RunWorkerRunNotesUnitsRuleFixtures() {
+void RunWorkerRunUnitsRuleFixtures() {
   TemporaryDirectory dir;
   const std::filesystem::path& root = dir.path();
-  Expect(!CheckWorkerRunNotesUnitsReadNoEnvironment(root).missing_targets.empty(),
+  Expect(!CheckWorkerRunUnitsReadNoEnvironment(root).missing_targets.empty(),
          "a tree without the notes units must report missing targets");
   for (const std::string_view unit :
        {"src/project/NoteChanges.cpp", "src/project/NoteHistory.cpp", "src/project/NoteHistoryGate.cpp",
@@ -225,7 +227,24 @@ void RunWorkerRunNotesUnitsRuleFixtures() {
         "src/project/remote/NotesSyncLink.cpp", "src/project/remote/NotesHubConnection.cpp",
         "src/project/remote/NotesHubRecord.cpp", "src/project/remote/MirrorPusher.cpp",
         "src/project/remote/RecentlyDeleted.cpp", "src/project/remote/MirrorDeleter.cpp",
-        "src/project/remote/MirrorConflictSettler.cpp"}) {
+        "src/project/remote/MirrorConflictSettler.cpp",
+        "src/project/remote/MirrorPuller.cpp",
+        "src/project/remote/MirrorTreeOps.cpp",
+        "src/project/remote/HostCopies.cpp",
+        "src/plugin/PluginHostLuaApi.inc",
+        "src/plugin/PluginProcessInterop.cpp",
+        "src/platform/SubprocessSandbox.cpp",
+        "src/project/remote/HostListing.cpp",
+        "src/plugin/PluginLifecycleLoadInterop.cpp",
+        "src/plugin/LuaRuntime.cpp",
+        "src/project/remote/RemoteHostSession.cpp",
+        "src/project/LocalTreeOps.cpp",
+        "src/project/remote/MirrorTrace.cpp",
+        "src/project/remote/MirrorReconcile.cpp",
+        "src/project/remote/HeldDeletes.cpp",
+        "src/project/remote/MirrorWriteGate.cpp",
+        "src/project/remote/RemoteWorkspace.cpp",
+        "src/project/remote/RemoteConnection.cpp"}) {
     WriteFile(root / unit, "void F(const P& root, const P& path) { (void)notes::IsNote(path, root); }\n");
   }
   const auto library = root / "src/project/NotesLibrary.cpp";
@@ -245,7 +264,7 @@ void RunWorkerRunNotesUnitsRuleFixtures() {
   const std::string engine_text = "void E::Trash() { Move(options_.policy.trash, item); }\n";
   WriteFile(library, library_text);
   WriteFile(engine, engine_text);
-  const auto check = [&root] { return CheckWorkerRunNotesUnitsReadNoEnvironment(root); };
+  const auto check = [&root] { return CheckWorkerRunUnitsReadNoEnvironment(root); };
   Expect(check().violations.empty() && check().missing_targets.empty(),
          "units handed their folders and the root's own definition must pass");
 
@@ -255,7 +274,14 @@ void RunWorkerRunNotesUnitsRuleFixtures() {
   Expect(check().violations.size() == 1, "the overload that reads the root for itself must be flagged");
   WriteFile(gate, "R G::WriteText(const P& path) { return Keep(notes_root_, path); }\n");
 
-  WriteFile(library, library_text + "R TrashNote(const P& note) { return platform::MovePathToTrash(note); }\n");
+  const auto session = root / "src/project/remote/RemoteHostSession.cpp";
+  WriteFile(session, "P S::Binary(std::string_view arch) { return platform::ResolveBundledServerBinary(platform::LocateServerBinaries(), arch); }\n");
+  Expect(check().violations.size() == 1, "a session that looks for the server binary's override on its thread must be flagged");
+  WriteFile(session, "void S::Trace() { if (util::PerformanceTrace::FlagEnabled(\"MICROIDE_TRACE_X\")) { Log(); } }\n");
+  Expect(check().violations.size() == 1, "a trace flag read where it is used must be flagged");
+  WriteFile(session, "P S::Binary(std::string_view arch) { return config_.server_binary(arch); }\n");
+
+  WriteFile(library, library_text + "R TrashNote(const P& note) { return gate.ApplyTreeOp(project::MoveToTrash(note)); }\n");
   Expect(check().violations.size() == 1, "a trash move that resolves the trash folder on the worker must be flagged");
   WriteFile(library, library_text + "bool Worker(const P& path) {\n  return Within(path, NotesRoot());\n}\n");
   Expect(check().violations.size() == 1, "one more read of the root than the library's own must be flagged");
@@ -270,11 +296,110 @@ void RunWorkerRunNotesUnitsRuleFixtures() {
   Expect(check().violations.empty(), "the restored tree must pass");
 }
 
+void RunTraceFlagRuleFixtures() {
+  TemporaryDirectory dir;
+  const std::filesystem::path& root = dir.path();
+  std::filesystem::create_directories(root / "src");
+  Expect(!CheckTraceFlagsAreReadAtStartup(root).missing_targets.empty(),
+         "a tree without the flags header must report a missing target");
+  const auto flags = root / "src/util/TraceFlags.h";
+  WriteFile(flags, "inline const bool kX = PerformanceTrace::FlagEnabled(\"MICROIDE_TRACE_X\");\n");
+  WriteFile(root / "src/util/PerformanceTrace.cpp", "bool PerformanceTrace::FlagEnabled(const char* name) { return Read(name); }\n");
+  WriteFile(root / "src/project/Trace.h", "inline bool XEnabled() { return util::trace_flags::kX; }\n");
+  Expect(CheckTraceFlagsAreReadAtStartup(root).violations.empty() &&
+             CheckTraceFlagsAreReadAtStartup(root).missing_targets.empty(),
+         "flags read in the header and used by value must pass");
+  WriteFile(root / "src/project/Trace.h",
+            "inline bool XEnabled() {\n  static const bool enabled = util::PerformanceTrace::FlagEnabled(\"MICROIDE_TRACE_X\");\n"
+            "  return enabled;\n}\n");
+  Expect(CheckTraceFlagsAreReadAtStartup(root).violations.size() == 1,
+         "a flag read on first use, on whichever thread that is, must be flagged");
+  WriteFile(root / "src/project/Trace.h", "inline bool XEnabled() { return util::trace_flags::kX; }\n");
+  WriteFile(flags, "bool X();\n");
+  Expect(!CheckTraceFlagsAreReadAtStartup(root).missing_targets.empty(),
+         "a flags header that reads no flag must report a missing target");
+}
+
+void RunJniCallsRuleFixtures() {
+  TemporaryDirectory dir;
+  const std::filesystem::path& root = dir.path();
+  const auto bridge = root / "src/mobile/JniBridge.cpp";
+  Expect(!CheckJniCallsThatCanThrowAreChecked(root).missing_targets.empty(),
+         "a tree without the JNI bridge must report a missing target");
+  WriteFile(bridge,
+            "jobject NewCipher(JNIEnv* env) {\n"
+            "  jclass cipher_class = Checked(env, env->FindClass(\"javax/crypto/Cipher\"));\n"
+            "  jmethodID init = cipher_class != nullptr\n"
+            "                       ? Checked(env, env->GetMethodID(cipher_class, \"init\", \"()V\"))\n"
+            "                       : nullptr;\n"
+            "  env->CallVoidMethod(cipher_class, init);\n"
+            "  if (Failed(env)) {\n"
+            "    return nullptr;\n"
+            "  }\n"
+            "  return env->NewStringUTF(\"done\");\n"
+            "}\n");
+  Expect(CheckJniCallsThatCanThrowAreChecked(root).violations.empty() &&
+             CheckJniCallsThatCanThrowAreChecked(root).missing_targets.empty(),
+         "calls that are checked, tested in the next statement or returned to Java must pass");
+
+  WriteFile(bridge,
+            "jobject NewCipher(JNIEnv* env) {\n"
+            "  jclass cipher_class = env->FindClass(\"javax/crypto/Cipher\");\n"
+            "  jmethodID init = env->GetMethodID(cipher_class, \"init\", \"()V\");\n"
+            "  env->CallVoidMethod(cipher_class, init);\n"
+            "  jbyteArray plain = env->NewByteArray(4);\n"
+            "  return Checked(env, env->CallObjectMethod(cipher_class, init, plain));\n"
+            "}\n");
+  Expect(CheckJniCallsThatCanThrowAreChecked(root).violations.size() == 4,
+         "an unchecked FindClass, GetMethodID, CallVoidMethod and NewByteArray must each be flagged");
+
+  WriteFile(root / "src/mobile/JniTerminal.cpp", "jlong Open(JNIEnv* env) { jclass c = env->FindClass(\"a/B\"); return 0; }\n");
+  Expect(CheckJniCallsThatCanThrowAreChecked(root).violations.size() == 5,
+         "every Jni source of the bridge is read, not only the first");
+
+  WriteFile(root / "src/mobile/JniTerminal.cpp", "jlong Open(JNIEnv*) { return 0; }\n");
+  WriteFile(bridge, "jint Size(JNIEnv* env, jbyteArray bytes) { return env->GetArrayLength(bytes); }\n");
+  Expect(!CheckJniCallsThatCanThrowAreChecked(root).missing_targets.empty(),
+         "a bridge with no call that can throw must report that the rule checks nothing");
+}
+
+void RunJniTextRuleFixtures() {
+  TemporaryDirectory dir;
+  const std::filesystem::path& root = dir.path();
+  const auto header = root / "src/mobile/MobileBridge.h";
+  const auto bridge = root / "src/mobile/JniBridge.cpp";
+  Expect(!CheckJniHandsTextOverWithItsLength(root).missing_targets.empty(),
+         "a tree without the bridge's header must report a missing target");
+  const std::string text_type =
+      "typedef struct MiText {\n  const char* bytes;\n  size_t size;\n"
+      "  MiText(const char* text) : bytes(text), size(0) {}\n} MiText;\n";
+  WriteFile(header, text_type + "char* mi_notes_create(MiNotes* notes, MiText folder, MiText name);\n");
+  WriteFile(bridge, "jstring Create(JNIEnv* env, jstring name) { return Answer(env, mi_notes_create(Utf8(env, name))); }\n");
+  Expect(CheckJniHandsTextOverWithItsLength(root).violations.empty() &&
+             CheckJniHandsTextOverWithItsLength(root).missing_targets.empty(),
+         "an API of MiText called with whole strings must pass");
+
+  WriteFile(header, text_type + "char* mi_notes_create(MiNotes* notes, const char* folder, MiText name);\n");
+  Expect(CheckJniHandsTextOverWithItsLength(root).violations.size() == 1, "a C string parameter must be flagged");
+
+  WriteFile(header, text_type);
+  WriteFile(bridge, "jstring Create(JNIEnv* env, jstring name) { return Answer(env, mi_notes_create(Utf8(env, name).c_str())); }\n");
+  Expect(CheckJniHandsTextOverWithItsLength(root).violations.size() == 1, "a c_str() in the JNI layer must be flagged");
+
+  WriteFile(bridge, "jstring Create(JNIEnv* env, jstring name) { return nullptr; }\n");
+  WriteFile(header, "char* mi_hosts_list(void);\n");
+  Expect(!CheckJniHandsTextOverWithItsLength(root).missing_targets.empty(),
+         "a header without MiText must report that the rule guards nothing");
+}
+
 void RunRemoteRuleFixtures() {
-  RunWorkerRunNotesUnitsRuleFixtures();
+  RunTraceFlagRuleFixtures();
+  RunWorkerRunUnitsRuleFixtures();
   RunMirrorEngineMutexRuleFixtures();
   RunRemoteProjectLoadRuleFixtures();
   RunNotesSyncRuleFixtures();
   RunPhoneMethodListRuleFixtures();
+  RunJniCallsRuleFixtures();
+  RunJniTextRuleFixtures();
 }
 }

@@ -63,6 +63,20 @@ inline JsonValue Call(char* text) {
   return json.value_or(JsonValue());
 }
 
+class Cancel {
+ public:
+  Cancel() = default;
+  ~Cancel() { mi_cancel_free(cancel_); }
+  Cancel(const Cancel&) = delete;
+  Cancel& operator=(const Cancel&) = delete;
+
+  MiCancel* get() const { return cancel_; }
+  void Now() const { mi_cancel(cancel_); }
+
+ private:
+  MiCancel* cancel_ = mi_cancel_new();
+};
+
 inline std::string Run(const std::vector<std::string>& argv) {
   const platform::SubprocessResult result = platform::RunSubprocess(argv);
   Expect(result.exit_code == 0, argv.front() + " ran: " + result.stderr_text);
@@ -278,8 +292,8 @@ class Fixture {
     return Call(mi_hosts_pin(hosts().c_str(), id.c_str(), hop, fingerprint.c_str()));
   }
 
-  JsonValue Check(const std::string& id, const char* kind = "terminal") {
-    return Call(mi_key_check(hosts().c_str(), keys().c_str(), id.c_str(), kind, XorTransform, &wrapper_));
+  JsonValue Check(const std::string& id, const char* kind = "terminal", const Cancel& cancel = Cancel()) {
+    return Call(mi_key_check(hosts().c_str(), keys().c_str(), id.c_str(), kind, XorTransform, &wrapper_, cancel.get()));
   }
 
   mobile::SecretBytes UnwrappedKey(const char* kind) {

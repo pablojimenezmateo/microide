@@ -36,6 +36,9 @@ class RemoteFaultActionTest(unittest.TestCase):
         monkey.files = ["src/main.cpp"]
         monkey.host_stall = _Judge()
         monkey.push_refused = _Judge(candidate)
+        monkey.pull_cut = _Judge()
+        monkey.conflict_rows = _Judge()
+        monkey.host_history = _Judge()
         monkey.notes_converge = type("Notes", (), {"hub": Path(tempfile.mkdtemp(prefix="hub-")) / "notes"})()
         monkey.notes_hub_steps = []
         monkey.log = []
@@ -48,6 +51,10 @@ class RemoteFaultActionTest(unittest.TestCase):
 
         class App:
             wayland = False
+            shown: dict = {"modal": None, "overlay": {"visible": False}, "menu": {"open": False}}
+
+            def ui(self):
+                return self.shown
 
             def record_external(self, row):
                 monkey.log.append(("row", row))
@@ -81,7 +88,18 @@ class RemoteFaultActionTest(unittest.TestCase):
     def test_every_fault_is_drawn_recorded_first_and_judged_or_made(self) -> None:
         seen = self.faults()
         self.assertEqual(sorted(key for key in seen if "fault" in key),
-                         ["remote:fault-link", "remote:fault-refuse", "remote:fault-server", "remote:fault-stall"])
+                         ["remote:fault-conflict", "remote:fault-history", "remote:fault-link", "remote:fault-pullcut", "remote:fault-refuse", "remote:fault-server",
+                          "remote:fault-stall"])
+        conflict = seen["remote:fault-conflict"]
+        self.assertEqual(conflict[0][1]["target"].split(":")[0::2], ["conflict", "src/main.cpp"])
+        self.assertIn(conflict[0][1]["target"].split(":")[1], ("local", "remote", "merge"))
+        self.assertEqual([entry[0] for entry in conflict[1:]], ["report", "converged"])
+        history = seen["remote:fault-history"]
+        self.assertEqual(history[0], ("row", {"external": "remote-fault", "target": "history", "counter": 41}))
+        self.assertEqual([entry[0] for entry in history[1:]], ["report"])
+        cut = seen["remote:fault-pullcut"]
+        self.assertEqual(cut[0], ("row", {"external": "remote-fault", "target": "pullcut", "counter": 41}))
+        self.assertEqual([entry[0] for entry in cut[1:]], ["report", "converged"])
         for kind in ("link", "server"):
             self.assertEqual(seen[f"remote:fault-{kind}"],
                              [("row", {"external": "remote-fault", "target": kind, "counter": 41}), ("fault", kind)])
@@ -119,6 +137,8 @@ class RemoteFaultActionTest(unittest.TestCase):
     def test_a_refusal_with_no_file_to_refuse_records_and_makes_nothing(self) -> None:
         seen = self.faults(candidate=None)
         self.assertEqual(seen["remote:fault-refuse-nothing"], [])
+        self.assertEqual(seen["remote:fault-conflict-nothing"], [])
+        self.assertNotIn("remote:fault-conflict", seen)
 
     def test_a_replay_judges_the_same_file_with_the_same_marker(self) -> None:
         monkey = self.monkey(1)
@@ -130,6 +150,37 @@ class RemoteFaultActionTest(unittest.TestCase):
         self.assertEqual(len(monkey.push_refused.ran), 1, "a row that names no file refuses nothing")
         monkey.replay_external({"external": "remote-fault", "target": "link", "counter": 12})
         self.assertEqual(monkey.log[-1], ("fault", "link"))
+        monkey.replay_external({"external": "remote-fault", "target": "conflict:remote:docs/a:b.md", "counter": 14})
+        self.assertEqual(monkey.conflict_rows.ran, [("docs/a:b.md", "remote", "// changed on both sides 14")])
+        for target in ("conflict", "conflict:remote", "conflict:sideways:docs/a.md"):
+            monkey.replay_external({"external": "remote-fault", "target": target, "counter": 15})
+        self.assertEqual(len(monkey.conflict_rows.ran), 1, "a row naming no file or no way settles nothing")
+        monkey.replay_external({"external": "remote-fault", "target": "history", "counter": 16})
+        self.assertEqual(monkey.host_history.ran, [(16,)], "the lines carry the fault's number")
+        monkey.replay_external({"external": "remote-fault", "target": "pullcut", "counter": 13})
+        self.assertEqual(monkey.pull_cut.ran, [(13,)], "the cut file is the one its counter names")
+        self.assertEqual([entry[:2] for entry in monkey.log[-2:]],
+                         [("report", "a pull was cut mid-transfer at step 3"),
+                          ("converged", "after a pull cut mid-transfer at step 3")])
+
+    def test_what_is_in_front_holds_the_faults_that_work_by_the_pointer(self) -> None:
+        for front in ({"modal": "confirm"}, {"overlay": {"visible": True}}, {"menu": {"open": True}},
+                      {"menu": {"contextMenu": True}}, {"menu": {"overflow": True}}):
+            monkey = self.monkey(1)
+            monkey.app.shown = front
+            monkey.host_history.outcomes = {"something was in front": 0}
+            monkey.conflict_rows.outcomes = {"something was in front": 0}
+            for _ in range(2):
+                monkey.replay_external({"external": "remote-fault", "target": "history", "counter": 16})
+                monkey.replay_external({"external": "remote-fault", "target": "conflict:local:src/main.cpp",
+                                        "counter": 17})
+            self.assertEqual((monkey.host_history.ran, monkey.conflict_rows.ran), ([], []), front)
+            self.assertEqual((monkey.host_history.outcomes, monkey.conflict_rows.outcomes),
+                             ({"something was in front": 2}, {"something was in front": 2}))
+            self.assertEqual({entry[0] for entry in monkey.log}, {"row"},
+                             "neither is reported nor handed to the host as a plain fault")
+            monkey.replay_external({"external": "remote-fault", "target": "pullcut", "counter": 18})
+            self.assertEqual(monkey.pull_cut.ran, [(18,)], "a fault that needs no pointer runs under it")
 
 
 class LoopbackStallTest(unittest.TestCase):

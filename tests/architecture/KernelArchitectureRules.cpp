@@ -5,6 +5,7 @@
 
 #include "architecture/LanguageHazardArchitectureRules.h"
 #include "architecture/SourcePattern.h"
+#include "architecture/WorkspaceCoordinatorArchitectureRules.h"
 
 #include <algorithm>
 #include <array>
@@ -413,7 +414,7 @@ RuleResult CheckProjectWritesGoThroughTheWriteGate(const std::filesystem::path& 
   static constexpr std::string_view kNamesTheLocalGateToReplaceIt = "workspace/shell/WorkspaceShellProjects.cpp";
   const SourcePattern local_gate(R"(\bLocalFileWriteGate\s*\()");
   const SourcePattern raw_tree_primitive(
-      R"(\b(?:MovePathToTrash|MovePathNoOverwrite|RemovePath|CopyPath)\s*\()");
+      R"(\b(?:MovePathToTrashFolder|MovePathNoOverwrite|RemovePath|CopyPath)\s*\()");
   const SourcePattern raw_fs_mutation(
       R"(\b(?:std::filesystem|fs)::(?:rename|remove|remove_all|create_directory|create_directories)\s*\()");
   static constexpr std::array<const char*, 3> kTreeActingDirectories = {
@@ -679,12 +680,16 @@ const std::vector<NamedRule>& KernelArchitectureRuleList() {
       {"CheckNotesSyncLinkHoldsItsMutexOverNoBlockingWork", CheckNotesSyncLinkHoldsItsMutexOverNoBlockingWork},
       {"CheckNotesSyncServiceReachesSyncOnlyThroughItsLink", CheckNotesSyncServiceReachesSyncOnlyThroughItsLink},
       {"CheckThePhoneCallsOnlyItsListedMethods", CheckThePhoneCallsOnlyItsListedMethods},
-      {"CheckWorkerRunNotesUnitsReadNoEnvironment", CheckWorkerRunNotesUnitsReadNoEnvironment},
+      {"CheckWorkerRunUnitsReadNoEnvironment", CheckWorkerRunUnitsReadNoEnvironment},
+      {"CheckTraceFlagsAreReadAtStartup", CheckTraceFlagsAreReadAtStartup},
+      {"CheckJniCallsThatCanThrowAreChecked", CheckJniCallsThatCanThrowAreChecked},
+      {"CheckJniHandsTextOverWithItsLength", CheckJniHandsTextOverWithItsLength},
       {"CheckRangeForDoesNotSubscriptATemporary", CheckRangeForDoesNotSubscriptATemporary},
       {"CheckRelativeClimbOutTestsTheFirstComponent", CheckRelativeClimbOutTestsTheFirstComponent},
       {"CheckWaitFailureMessagesAreLazy", CheckWaitFailureMessagesAreLazy},
       {"CheckEditorMetricsNameTheirStickyBand", CheckEditorMetricsNameTheirStickyBand},
       {"CheckTabSurfacesLayOutInTheFocusedPane", CheckTabSurfacesLayOutInTheFocusedPane},
+      {"CheckClosedContentHoldsOnlyInertBuffers", CheckClosedContentHoldsOnlyInertBuffers},
       {"CheckNoCommentsInSources", CheckNoCommentsInSources},
       {"CheckEveryGatedPerfScenarioHasABaseline", CheckEveryGatedPerfScenarioHasABaseline},
   };

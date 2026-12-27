@@ -34,12 +34,13 @@ bool PersistenceCoordinator::HoldsUnsavedWork(const PersistedProjectSessionState
   });
 }
 
-bool PersistenceCoordinator::StoredSessionMayHoldUnsavedWork(const std::filesystem::path& session_path) const {
+bool PersistenceCoordinator::StoredSessionMayHoldUnsavedWork(const std::filesystem::path& session_path,
+                                                             const std::filesystem::path& project_root) const {
   if (session_path.empty() || operations_.persistence_service == nullptr) {
     return false;
   }
   PersistedProjectSessionState session;
-  return operations_.persistence_service->LoadProjectSession(session_path, &session)
+  return operations_.persistence_service->LoadProjectSession(session_path, &session, project_root)
              ? HoldsUnsavedWork(session)
              : operations_.persistence_service->KeepsUnreadRecord(session_path);
 }
@@ -66,7 +67,7 @@ bool PersistenceCoordinator::RestoreWorkspaceSession(StoredWorkspace restore) {
       from_ids ? persisted_session.projects.size() : persisted_session.project_roots.size();
   const bool every_project = restore == StoredWorkspace::EveryProject;
   if (project_count == 0) {
-    if (!every_project && !StoredSessionMayHoldUnsavedWork(SessionOfNoProjectPath())) {
+    if (!every_project && !StoredSessionMayHoldUnsavedWork(SessionOfNoProjectPath(), {})) {
       return false;
     }
     operations_.reset_project_catalog_to_welcome_state();
@@ -99,7 +100,7 @@ bool PersistenceCoordinator::RestoreWorkspaceSession(StoredWorkspace restore) {
       continue;
     }
     if ((root_missing || !every_project) &&
-        !StoredSessionMayHoldUnsavedWork(ProjectStateDirectory(normalized_root) / "session")) {
+        !StoredSessionMayHoldUnsavedWork(ProjectStateDirectory(normalized_root) / "session", normalized_root)) {
       continue;
     }
     auto project_state = std::make_unique<ProjectWorkspaceState>();

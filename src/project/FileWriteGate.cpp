@@ -1,8 +1,10 @@
 #include "project/FileWriteGate.h"
 
+#include "platform/Trash.h"
 #include "project/LocalTreeOps.h"
 
 #include <system_error>
+#include <utility>
 
 #include <cerrno>
 #include <unistd.h>
@@ -32,6 +34,15 @@ class LocalGate final : public FileWriteGate {
   }
 };
 
+}
+
+FileWriteGate::TreeOp MoveToTrash(std::filesystem::path path) {
+  return FileWriteGate::TreeOp{.kind = FileWriteGate::TreeOp::Kind::Trash,
+                               .path = std::move(path),
+                               .new_path = {},
+                               .overwrite = false,
+                               .recursive = false,
+                               .trash = platform::SystemTrashFolder()};
 }
 
 FileWriteGate::Result WriteTextLocally(const std::filesystem::path& path, std::string_view text,

@@ -11,14 +11,16 @@
 
 #include "compare/CompareReviewTypes.h"
 #include "util/LargeBlockPool.h"
+#include "util/OwnedText.h"
 
 namespace microide::compare {
 
-using CompareTextBuffer = std::shared_ptr<const std::string>;
+using CompareTextBuffer = std::shared_ptr<const util::OwnedText>;
 
 const CompareTextBuffer& EmptyCompareText();
 
 CompareTextBuffer MakeCompareText(std::string text);
+CompareTextBuffer MakeCompareText(util::LargeVector<char> bytes);
 
 enum class CompareRowKind {
   Unchanged,

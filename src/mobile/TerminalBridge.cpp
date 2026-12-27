@@ -4,6 +4,7 @@
 #include <string>
 #include <utility>
 
+#include "mobile/BridgeSupport.h"
 #include "mobile/BridgeText.h"
 #include "mobile/LinkTerminalHost.h"
 #include "mobile/MobileLink.h"
@@ -62,12 +63,14 @@ microide::util::Rgba8 FromArgb(unsigned int argb) {
 
 }
 
-MiTerminal* mi_terminal_open_recording(const char* recording_path, const char* shell_path, const char* after,
-                                       int rows, int columns, int prefetch_lines) {
-  if (recording_path == nullptr || shell_path == nullptr || after == nullptr) {
+MiTerminal* mi_terminal_open_recording(MiText recording_path, MiText shell_path, MiText after, int rows,
+                                       int columns, int prefetch_lines) {
+  if (recording_path.bytes == nullptr || shell_path.bytes == nullptr || after.bytes == nullptr) {
     return nullptr;
   }
-  return Opened(std::make_unique<mobile::RecordedTerminalHost>(recording_path, shell_path, after, Count(prefetch_lines)),
+  return Opened(std::make_unique<mobile::RecordedTerminalHost>(std::string(mobile::Text(recording_path)),
+                                                               std::string(mobile::Text(shell_path)),
+                                                               std::string(mobile::Text(after)), Count(prefetch_lines)),
                 rows, columns, {}, false);
 }
 
@@ -80,11 +83,12 @@ MiTerminal* mi_terminal_attach(MiLink* link, long long handle, int rows, int col
       {.attach = microide::terminal::ListedTerminal{{.handle = static_cast<std::uint64_t>(handle)}}});
 }
 
-MiTerminal* mi_terminal_start(MiLink* link, const char* root, const char* command, int rows, int columns) {
-  if (link == nullptr || root == nullptr || command == nullptr || (root[0] != '\0' && root[0] != '/')) {
+MiTerminal* mi_terminal_start(MiLink* link, MiText root, MiText command, int rows, int columns) {
+  const std::string_view folder = mobile::Text(root);
+  if (link == nullptr || root.bytes == nullptr || command.bytes == nullptr || (!folder.empty() && folder.front() != '/')) {
     return nullptr;
   }
-  return OpenedOnLink(link, rows, columns, {.folder = root, .command = command});
+  return OpenedOnLink(link, rows, columns, {.folder = std::string(folder), .command = std::string(mobile::Text(command))});
 }
 
 int mi_terminal_end(MiTerminal* terminal) { return terminal->screen.End() ? 1 : 0; }
@@ -141,17 +145,9 @@ int mi_terminal_key(MiTerminal* terminal, int keycode, int meta_state, int unico
              : 0;
 }
 
-void mi_terminal_commit_text(MiTerminal* terminal, const char* utf8) {
-  if (utf8 != nullptr) {
-    terminal->screen.CommitText(utf8);
-  }
-}
+void mi_terminal_commit_text(MiTerminal* terminal, MiText utf8) { terminal->screen.CommitText(mobile::Text(utf8)); }
 
-void mi_terminal_paste(MiTerminal* terminal, const char* utf8) {
-  if (utf8 != nullptr) {
-    terminal->screen.Paste(utf8);
-  }
-}
+void mi_terminal_paste(MiTerminal* terminal, MiText utf8) { terminal->screen.Paste(mobile::Text(utf8)); }
 
 void mi_terminal_repeat_key(MiTerminal* terminal) { terminal->screen.RepeatKey(); }
 

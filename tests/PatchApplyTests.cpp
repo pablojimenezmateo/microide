@@ -59,7 +59,7 @@ std::string ExpectedSingleHunkResult(const CompareModel& model,
       lines.push_back(compare_row.left_text);
     }
   }
-  const std::string_view terminator = model.left_source->find("\r\n") != std::string::npos ? "\r\n" : "\n";
+  const std::string_view terminator = std::string_view(*model.left_source).find("\r\n") != std::string::npos ? "\r\n" : "\n";
   std::string out;
   for (std::size_t i = 0; i < lines.size(); ++i) {
     if (i > 0) {

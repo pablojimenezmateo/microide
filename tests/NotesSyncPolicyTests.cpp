@@ -22,8 +22,8 @@ namespace {
 namespace remote = project::remote;
 namespace notes = project::notes;
 
-using Settlement = remote::MirrorSyncEngine::Settlement;
-using Sides = remote::MirrorSyncEngine::ConflictSides;
+using Settlement = remote::Settlement;
+using Sides = remote::ConflictSides;
 
 std::chrono::year_month_day December(unsigned day) {
   return std::chrono::year_month_day{std::chrono::year{2026}, std::chrono::December, std::chrono::day{day}};
@@ -116,9 +116,9 @@ std::string ReminderBytes(std::int64_t changed, bool unseen) {
 }
 
 void TestTheReminderRuleKeepsTheUsersChangeThenTheLater() {
-  using Kind = remote::MirrorSyncEngine::Settlement::Kind;
+  using Kind = remote::Settlement::Kind;
   const auto settle = [](std::optional<std::string> local, std::optional<std::string> host) {
-    return notes::SettleNoteConflict(remote::MirrorSyncEngine::ConflictSides{
+    return notes::SettleNoteConflict(remote::ConflictSides{
                                          .path = ".reminders/General/plan.md",
                                          .base = ReminderBytes(1, false),
                                          .local = std::move(local),
@@ -149,7 +149,7 @@ void TestTheReminderRuleKeepsTheUsersChangeThenTheLater() {
              settle(ReminderBytes(1, false), std::string("damaged")) == Kind::KeepLocal &&
              settle(std::string("damaged"), std::nullopt) == Kind::TakeHost,
          "a damaged side loses");
-  Expect(notes::SettleNoteConflict(remote::MirrorSyncEngine::ConflictSides{
+  Expect(notes::SettleNoteConflict(remote::ConflictSides{
                                        .path = "General/plan.md", .base = {}, .local = "a\n", .host = "b\n"})
                  .kind == Kind::KeepBoth,
          "a note is still settled as a note");
