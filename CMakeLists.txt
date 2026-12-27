@@ -932,6 +932,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/git/AutomaticGitRefreshPacer.cpp
   src/workspace/git/GitRepositoryService.cpp
   src/workspace/git/PatchApplyService.cpp
+  src/workspace/persistence/EarlierCopyEdits.cpp
   src/workspace/persistence/PersistenceService.cpp
   src/workspace/persistence/RecordLoadNews.cpp
   src/workspace/persistence/RecentsService.cpp

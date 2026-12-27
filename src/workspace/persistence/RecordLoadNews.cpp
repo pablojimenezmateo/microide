@@ -58,7 +58,18 @@ std::string DescribeRecordLoadNews(std::span<const RecordLoadNews> news) {
                                (earlier_copy ? "; the copy from the save before is used." : "; starting without what it held."));
     }
   }
+  if (const std::string names = NamesOf(news, [](const auto& record) { return record.kind == Kind::OlderEditsLeftOut; });
+      !names.empty()) {
+    const bool one = std::count_if(news.begin(), news.end(), [&](const auto& record) {
+                       return record.kind == Kind::OlderEditsLeftOut;
+                     }) == 1;
+    AppendSentence(text, "Unsaved edits to " + names + " in that copy are older than the " +
+                             (one ? "file" : "files") + " and were left out.");
+  }
   for (const RecordLoadNews& record : news) {
+    if (record.kind == Kind::OlderEditsLeftOut) {
+      continue;
+    }
     AppendSentence(text, record.kind == Kind::SetAside ? "The damaged file is kept as " + record.file.string() + "."
                                                        : record.file.string() + ": " + record.reason + ".");
   }

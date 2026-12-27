@@ -2545,7 +2545,7 @@ void TestWorkspaceShellSessionKeepsTheUnsavedTextsThatFitItTogether() {
   }
   microide::workspace::PersistenceService persistence;
   microide::workspace::PersistedProjectSessionState session;
-  Expect(persistence.LoadProjectSession(microide::workspace::ProjectStateDirectory(root) / "session", &session),
+  Expect(persistence.LoadProjectSession(microide::workspace::ProjectStateDirectory(root) / "session", &session, root),
          "the session was written (three unsaved texts with a budget each and none together were one record over "
          "the limit: the write failed and none of them was kept)");
   std::vector<std::string> kept;
@@ -3023,7 +3023,7 @@ void TestWorkspaceShellSessionStoresTheUnsavedTextOfASplitBufferOnce() {
   {
     microide::workspace::PersistenceService persistence;
     microide::workspace::PersistedProjectSessionState session;
-    Expect(persistence.LoadProjectSession(microide::workspace::ProjectStateDirectory(root) / "session", &session) &&
+    Expect(persistence.LoadProjectSession(microide::workspace::ProjectStateDirectory(root) / "session", &session, root) &&
                session.groups.size() == 3,
            "the session holds the three panes");
     std::size_t records_with_unsaved_text = 0;
@@ -3819,7 +3819,7 @@ void TestWorkspaceShellRestoreSessionKeepsADiffsUnsavedTextWhenTheDiffIsGone() {
     const std::filesystem::path session_path = microide::workspace::ProjectStateDirectory(root) / "session";
     microide::workspace::PersistenceService persistence;
     microide::workspace::PersistedProjectSessionState session;
-    Expect(persistence.LoadProjectSession(session_path, &session) && session.groups.size() == 1 &&
+    Expect(persistence.LoadProjectSession(session_path, &session, {}) && session.groups.size() == 1 &&
                session.groups[0].tabs.size() == 1 && session.groups[0].tabs[0].kind == "compare",
            "the session holds the one compare record");
     Expect(session.groups[0].tabs[0].dirty_snapshot, "which carries the unsaved text");
