@@ -454,20 +454,12 @@ class PluginHost {
   const std::vector<std::string>& CommandNames() const;
   const std::vector<SidebarProviderInfo>& SidebarProviders() const;
   const SidebarProviderInfo* FindSidebarProvider(std::string_view id) const;
-  bool SnapshotSidebar(std::string_view id,
-                       std::vector<SidebarItem>* items,
-                       std::string* error_message = nullptr);
   bool ConfirmSidebarItem(std::string_view id,
                           const SidebarItem& item,
                           std::string* error_message = nullptr);
   bool ToggleSidebarItem(std::string_view id,
                          const SidebarItem& item,
                          std::string* error_message = nullptr);
-  bool QueryHover(const std::filesystem::path& path,
-                  std::size_t line,
-                  std::size_t column,
-                  HoverResult* result,
-                  std::string* error_message = nullptr) const;
   std::vector<std::filesystem::path> DataDirectories(std::string_view subdirectory) const;
   const std::vector<ContributedMenuEntry>& ContributedMenuEntries() const;
   const std::vector<ContributedKeybinding>& ContributedKeybindings() const;
@@ -486,12 +478,6 @@ class PluginHost {
   std::function<SaveParticipantOutcome()> PrepareSaveParticipants(const std::filesystem::path& path,
                                                                   std::string text) const;
   void SetSaveParticipantDeadlineForTesting(std::chrono::milliseconds deadline);
-  std::vector<CompletionCandidate> QueryCompletions(std::string_view language_id,
-                                                    const std::filesystem::path& path,
-                                                    std::size_t line,
-                                                    std::size_t column,
-                                                    std::string_view trigger_character = {},
-                                                    std::string* error_message = nullptr) const;
   void QueryCompletionsAsync(
       std::string language_id,
       std::filesystem::path path,
@@ -538,23 +524,6 @@ class PluginHost {
   void SnapshotSidebarAsync(
       std::string id,
       std::function<void(bool, std::vector<SidebarItem>, std::string)> on_result);
-  std::vector<CodeActionCandidate> QueryCodeActions(std::string_view language_id,
-                                                    const std::filesystem::path& path,
-                                                    std::size_t start_line,
-                                                    std::size_t start_column,
-                                                    std::size_t end_line,
-                                                    std::size_t end_column,
-                                                    std::string* error_message = nullptr) const;
-  bool QuerySignatureHelp(std::string_view language_id,
-                          const std::filesystem::path& path,
-                          std::size_t line,
-                          std::size_t column,
-                          SignatureHelpResult* result,
-                          std::string* error_message = nullptr) const;
-  std::vector<DocumentSymbolNode> QueryDocumentSymbols(
-      std::string_view language_id,
-      const std::filesystem::path& path,
-      std::string* error_message = nullptr) const;
   bool DiscoverTests(std::string_view provider_id,
                      const std::filesystem::path& path,
                      std::vector<TestCase>* tests,

@@ -2,6 +2,7 @@
 
 #include "plugin/PluginHost.h"
 #include "plugin/PluginSurfaceInterop.h"
+#include "support/PluginQueries.h"
 
 #include <cmath>
 #include <filesystem>
@@ -246,11 +247,11 @@ void TestPluginSurfaceCoverageRegistersEverySurface() {
 
   std::string err;
   PluginHost::HoverResult hover;
-  Expect(host.QueryHover(readme, 1, 1, &hover, &err), "hover provider should dispatch");
+  Expect(QueryHover(host, readme, 1, 1, &hover), "hover provider should dispatch");
 
-  Expect(!host.QueryCompletions(lang, readme, 1, 1, ".", &err).empty(),
+  Expect(!QueryCompletions(host, lang, readme, 1, 1, ".", &err).empty(),
          "completion provider should dispatch");
-  Expect(!host.QueryCodeActions(lang, readme, 1, 1, 1, 1, &err).empty(),
+  Expect(!QueryCodeActions(host, lang, readme, 1, 1, 1, 1, &err).empty(),
          "code-action provider should dispatch");
   std::size_t definitions = 0;
   host.QueryDefinitionAsync(std::string(lang), readme, 1, 1,
@@ -265,10 +266,10 @@ void TestPluginSurfaceCoverageRegistersEverySurface() {
                             });
   Expect(references != 0, "references provider should dispatch");
   PluginHost::SignatureHelpResult signature;
-  Expect(host.QuerySignatureHelp(lang, readme, 1, 1, &signature, &err) &&
+  Expect(QuerySignatureHelp(host, lang, readme, 1, 1, &signature, &err) &&
              !signature.signatures.empty(),
          "signature-help provider should dispatch");
-  Expect(!host.QueryDocumentSymbols(lang, readme, &err).empty(),
+  Expect(!QueryDocumentSymbols(host, lang, readme, &err).empty(),
          "document-symbols provider should dispatch");
 
   std::string save_text = "lower\n";
