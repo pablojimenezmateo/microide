@@ -760,7 +760,11 @@ host notices when the link drops.
   root is recreated as a link, a link outside the root becomes a regular file
   holding the target's content (read-only; a save to it is refused with a clear
   message), and a directory link is listed but not descended (loop guard). This
-  is a stated limitation, not a to-do.
+  is a stated limitation, not a to-do. One rule on both ends says which links stay
+  inside (`LinkTargetStaysInRoot`): not absolute, no more leading `..` than the
+  link has folders above it, and no `..` after a named folder, which could itself
+  be a link. The client refuses a row that breaks it, as it refuses a path outside
+  the root.
 
   **The local writer resolves before it writes.** Validating the manifest row's
   path string against the mirror root is not sufficient once in-root symlinks are

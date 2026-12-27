@@ -4,6 +4,7 @@
 #include "util/ByteCodec.h"
 
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace microide::tests {
@@ -96,6 +97,40 @@ void TestRemoteManifestRejectsUnsafePaths() {
   Expect(decoded.size() == 1, "a refused chunk leaves nothing behind");
 }
 
+ManifestRow LinkRow(std::string path, std::string target) {
+  ManifestRow row;
+  row.path = std::move(path);
+  row.kind = ManifestEntryKind::Symlink;
+  row.mode = 0777;
+  row.link_target = std::move(target);
+  return row;
+}
+
+void TestRemoteManifestRejectsLinksOutOfTheRoot() {
+  const auto decodes = [](const ManifestRow& row, bool* outside) {
+    std::string bytes;
+    EncodeManifestRows(&row, 1, bytes);
+    std::vector<ManifestRow> decoded;
+    return DecodeManifestRows(bytes, decoded, outside);
+  };
+  for (const auto& [path, target] : std::vector<std::pair<std::string, std::string>>{
+           {"x", "/home/me/.ssh/id_rsa"},
+           {"x", "../outside"},
+           {"a/b/x", "../../../outside"},
+           {"x", "a/up/../outside"},
+           {"a/x", "../b/../../outside"}}) {
+    bool outside = false;
+    Expect(!decodes(LinkRow(path, target), &outside) && outside,
+           "a link the host names out of the project is refused as a path outside it: " + path + " -> " + target);
+  }
+  for (const auto& [path, target] : std::vector<std::pair<std::string, std::string>>{
+           {"x", "a.txt"}, {"d/loop", "."}, {"d/up", ".."}, {"a/b/x", "../../c/d"}, {"x", "./a//b/"}, {"x", "..a"}}) {
+    bool outside = false;
+    Expect(decodes(LinkRow(path, target), &outside) && !outside,
+           "a link inside the project is taken: " + path + " -> " + target);
+  }
+}
+
 void TestRemoteManifestRejectsMalformedBytes() {
   std::vector<ManifestRow> rows = {FileRow("a", "1"), FileRow("ab", "2")};
   std::string bytes;
@@ -137,6 +172,7 @@ void TestRemoteManifestForgedCountReservesNoMoreThanAChunk() {
 void RegisterRemoteManifestTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteManifest/RoundTrip", TestRemoteManifestRoundTrip);
   AddTest(tests, "RemoteManifest/RejectsUnsafePaths", TestRemoteManifestRejectsUnsafePaths);
+  AddTest(tests, "RemoteManifest/RejectsLinksOutOfTheRoot", TestRemoteManifestRejectsLinksOutOfTheRoot);
   AddTest(tests, "RemoteManifest/RejectsMalformedBytes", TestRemoteManifestRejectsMalformedBytes);
   AddTest(tests, "RemoteManifest/ForgedCountReservesNoMoreThanAChunk",
           TestRemoteManifestForgedCountReservesNoMoreThanAChunk);
