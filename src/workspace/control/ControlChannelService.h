@@ -65,6 +65,17 @@ struct ControlPersistenceState {
   int file_reads_in_flight = 0;
 };
 
+struct ControlNoteClock {
+  struct Reminder {
+    std::string note;
+    std::int64_t due = 0;
+    bool unseen = false;
+  };
+  std::int64_t now = 0;
+  std::int64_t ahead_seconds = 0;
+  std::vector<Reminder> reminders;
+};
+
 class ControlChannelService {
  public:
   struct CommandOutcome {
@@ -91,11 +102,13 @@ class ControlChannelService {
     std::function<std::vector<SettingInfo>()> settings;
     std::function<std::optional<std::string>(std::string_view id)> setting_value;
     std::function<ControlPersistenceState()> persistence;
+    std::function<ControlNoteClock(std::int64_t advance_seconds)> note_clock;
     std::function<std::string_view()> lsp_readiness;
     std::function<void()> request_frame;
   };
 
   static constexpr std::size_t kMaxControlQueryEntries = 10000;
+  static constexpr std::int64_t kMaxNoteClockAdvanceSeconds = 10LL * 366 * 24 * 60 * 60;
 
   ControlChannelService() = default;
   ~ControlChannelService();

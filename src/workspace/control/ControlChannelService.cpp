@@ -524,6 +524,28 @@ util::JsonValue ControlChannelService::HandleQuery(const std::string& verb,
     result["sites"] = util::JsonValue(std::move(sites));
     return util::JsonValue(std::move(result));
   }
+  if (verb == "note-clock") {
+    const std::int64_t advance = args.IsObject() && args.HasKey("advance") ? args["advance"].AsInt(-1) : 0;
+    if (advance < 0 || advance > kMaxNoteClockAdvanceSeconds || !operations_.note_clock) {
+      *ok = false;
+      *error = "note-clock: advance is a number of seconds from 0 to " + std::to_string(kMaxNoteClockAdvanceSeconds);
+      return util::JsonValue(nullptr);
+    }
+    const ControlNoteClock clock = operations_.note_clock(advance);
+    util::JsonArray reminders;
+    for (const ControlNoteClock::Reminder& reminder : clock.reminders) {
+      util::JsonObject row;
+      row["note"] = util::JsonValue(reminder.note);
+      row["due"] = util::JsonValue(reminder.due);
+      row["unseen"] = util::JsonValue(reminder.unseen);
+      reminders.push_back(util::JsonValue(std::move(row)));
+    }
+    util::JsonObject result;
+    result["now"] = util::JsonValue(clock.now);
+    result["aheadSeconds"] = util::JsonValue(clock.ahead_seconds);
+    result["reminders"] = util::JsonValue(std::move(reminders));
+    return util::JsonValue(std::move(result));
+  }
   *ok = false;
   *error = "unknown query \"" + verb + "\"";
   return util::JsonValue(nullptr);
