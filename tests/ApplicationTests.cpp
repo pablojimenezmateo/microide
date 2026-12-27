@@ -5,6 +5,7 @@
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <future>
 #include <algorithm>
 #include <tuple>
 #include <thread>
@@ -457,6 +458,39 @@ void TestARenderDeviceEventIsLoggedAndRepaintsTheWindow() {
   util::SetLogSink(nullptr);
 }
 
+void TestTheTexturesOfALostDeviceAreDropped() {
+  EnsureDummySdlVideoInitialized();
+  TemporaryDirectory temp_dir;
+  HeadlessHomeGuard homes(temp_dir.path());
+  const std::filesystem::path project = temp_dir.path() / "project";
+  std::filesystem::create_directories(project);
+  app::AppStartupOptions options = HeadlessStartupOptions();
+  options.project_path = project;
+  app::Application application(options);
+  Expect(ApplicationTestAccess::Initialize(application), "headless Initialize() should succeed");
+  ApplicationTestAccess::Render(application);
+  workspace::WorkspaceShell& shell = ApplicationTestAccess::Shell(application);
+  render::SurfaceTextureCache& pictures = workspace::WorkspaceShell::TestAccess::RasterCache(shell);
+  std::promise<void> decoded;
+  pictures.Request(7, render::SurfaceTextureCache::RasterFormat::Rgba8, std::vector<std::byte>(16, std::byte{0x40}), 2,
+                   2);
+  workspace::WorkspaceShell::TestAccess::MediaExecutor(shell).Post([&decoded] { decoded.set_value(); });
+  decoded.get_future().wait();
+  pictures.Upload(ApplicationTestAccess::Renderer(application));
+  Expect(pictures.cached_count() == 1, "fixture: a picture has a texture");
+  const std::size_t text_generation = workspace::WorkspaceShell::TestAccess::ChromeText(shell).MetricsGeneration();
+
+  SDL_Event event{};
+  event.type = SDL_EVENT_RENDER_TARGETS_RESET;
+  (void)ApplicationTestAccess::HandleEvent(application, event);
+  Expect(pictures.cached_count() == 1, "a target reset costs the targets alone");
+  event.type = SDL_EVENT_RENDER_DEVICE_RESET;
+  (void)ApplicationTestAccess::HandleEvent(application, event);
+  Expect(pictures.cached_count() == 0, "the picture's texture went away with the device");
+  Expect(workspace::WorkspaceShell::TestAccess::ChromeText(shell).MetricsGeneration() != text_generation,
+         "and so did every texture that holds text");
+}
+
 void TestExposeRePresentsRetainedSceneInsteadOfRerendering() {
   EnsureDummySdlVideoInitialized();
   TemporaryDirectory temp_dir;
@@ -855,6 +889,7 @@ AddTest(tests, "Application/ALateWakeIsDescribed", TestALateWakeIsDescribed);
           TestHeadlessRendersRetainedSceneFrame);
   AddTest(tests, "Application/SceneTextureSurvivesScaledLogicalPresentation",
           TestSceneTextureSurvivesScaledLogicalPresentation);
+  AddTest(tests, "Application/TheTexturesOfALostDeviceAreDropped", TestTheTexturesOfALostDeviceAreDropped);
   AddTest(tests, "Application/ARenderDeviceEventIsLoggedAndRepaintsTheWindow",
           TestARenderDeviceEventIsLoggedAndRepaintsTheWindow);
   AddTest(tests, "Application/ExposeRePresentsRetainedSceneInsteadOfRerendering",

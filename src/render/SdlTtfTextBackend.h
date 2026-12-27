@@ -41,6 +41,7 @@ class SdlTtfTextBackend final : public TextRendererBackend {
 
   const char* Name() const override { return "sdl3_ttf"; }
   void SetPresentationScale(float scale_x, float scale_y) override;
+  void DropTextures() override;
   void SetFontPointSize(float points) override;
   bool SetFontFamily(std::string_view family) override;
   bool SetFontStyle(util::FontStyle style) override;

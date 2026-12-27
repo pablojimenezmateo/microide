@@ -123,6 +123,9 @@
   static render::SurfaceTextureCache& RasterCache(WorkspaceShell& shell) {
     return shell.surface_texture_cache_;
   }
+  static project::ProjectBackgroundExecutor& MediaExecutor(WorkspaceShell& shell) {
+    return shell.media_background_executor_;
+  }
   static bool HasPluginPresentation(const WorkspaceShell& shell) {
     return shell.context_.current_project_state.plugin_presentation_if_present() != nullptr;
   }

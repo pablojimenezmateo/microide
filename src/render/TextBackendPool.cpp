@@ -57,10 +57,19 @@ void TextBackendPool::Bind(SDL_Renderer* renderer, float scale_x, float scale_y)
   }
   scale_x_ = scale_x;
   scale_y_ = scale_y;
-  ++scale_epoch_;
+  ++texture_epoch_;
   for (const Entry& entry : entries_) {
     if (const std::shared_ptr<TextRendererBackend> backend = entry.backend.lock()) {
       backend->SetPresentationScale(scale_x_, scale_y_);
+    }
+  }
+}
+
+void TextBackendPool::DropTextures() {
+  ++texture_epoch_;
+  for (const Entry& entry : entries_) {
+    if (const std::shared_ptr<TextRendererBackend> backend = entry.backend.lock()) {
+      backend->DropTextures();
     }
   }
 }

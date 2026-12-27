@@ -163,7 +163,7 @@ class TextRenderer {
   mutable std::deque<std::string_view> width_cache_order_;
   mutable StringTextureCache texture_cache_;
   mutable const TextRendererBackend* width_cache_backend_ = nullptr;
-  mutable std::uint64_t width_cache_scale_epoch_ = 0;
+  mutable std::uint64_t cache_texture_epoch_ = 0;
   mutable std::size_t width_cache_queries_ = 0;
   mutable std::size_t width_cache_hits_ = 0;
   mutable std::size_t measured_bytes_ = 0;

@@ -113,6 +113,7 @@
   float UiScale() const { return ui_scale_; }
   render::TextClipPadding PartialRedrawClipPadding() const;
   void SetWindowPresentationState(WindowPresentationState state);
+  void DropRenderDeviceTextures();
   std::optional<WindowPresentationState> CurrentWindowPresentationState() const;
   void SetDialogWindow(SDL_Window* window) { dialog_window_ = window; }
   SDL_HitTestResult WindowHitTest(float x, float y) const;
