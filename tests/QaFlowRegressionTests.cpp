@@ -3589,6 +3589,26 @@ void TestSelectingAnotherConflictRepaintsTheOneWithAnEmptySide() {
                       "the conflict with an empty side no longer selected");
 }
 
+void TestTheDiagnosticSeverityFloorHoldsInAComparison() {
+  FlowFixture fixture("left.cpp", "int alpha = 1;\n");
+  const std::filesystem::path right = fixture.root / "right.cpp";
+  WriteFile(right, "int beta = 1;\n");
+  (void)TestAccess::PublishDiagnostics(
+      fixture.shell, "qa", right,
+      {editor::Diagnostic{.range = editor::SelectionRange{.start = {.line = 0, .column = 4},
+                                                          .end = {.line = 0, .column = 8}},
+                          .severity = editor::DiagnosticSeverity::Hint,
+                          .message = "unused"}});
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "compare-files left.cpp right.cpp"), "the comparison opens");
+  TestAccess::SettleCompareLoads(fixture.shell);
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the comparison");
+  Expect(TestAccess::DiffPaneDiagnosticCount(fixture.shell, 0) == 1, "fixture: the hint is shown");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "set-setting diagnostics.min_severity error"),
+         "only errors are asked for");
+  fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), "the hint withdrawn from the comparison");
+  Expect(TestAccess::DiffPaneDiagnosticCount(fixture.shell, 0) == 0, "a hint is under the floor in a comparison too");
+}
+
 void TestADraggedTextsDropMarkStandsAtTheWrappedRowUnderThePointer() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -14145,6 +14165,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestGitSidebarRowDamageFollowsEveryStateTransition);
   AddTest(tests, "QaFlowRegression/SelectingAnotherConflictRepaintsTheOneWithAnEmptySide",
           TestSelectingAnotherConflictRepaintsTheOneWithAnEmptySide);
+  AddTest(tests, "QaFlowRegression/TheDiagnosticSeverityFloorHoldsInAComparison",
+          TestTheDiagnosticSeverityFloorHoldsInAComparison);
   AddTest(tests, "QaFlowRegression/ADraggedTextsDropMarkStandsAtTheWrappedRowUnderThePointer",
           TestADraggedTextsDropMarkStandsAtTheWrappedRowUnderThePointer);
   AddTest(tests, "QaFlowRegression/MergeRowDamageFollowsEveryStateTransition",

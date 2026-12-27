@@ -1342,7 +1342,8 @@ void WorkspaceShell::PrepareCompareFrontPaneUnits(FramePrepPass& pass, EditorPan
   }
   if (compare.right_editable && !compare.right_viewport.path().empty() && !compare.right_viewport.dirty()) {
     if (const auto* published = project_state.diagnostics_store.FindByPathKey(compare.right_viewport.path_key())) {
-      diff_paint.diagnostics = *published;
+      diff_paint.diagnostics =
+          editor::FilterDiagnosticsAtLeastSeverity(*published, panes.min_severity, diff_paint.filtered_diagnostics);
     }
     if (const auto* presentation = project_state.plugin_presentation_if_present()) {
       diff_paint.decorations = presentation->decorations.FindByPathKey(compare.right_viewport.path_key());
@@ -1410,7 +1411,8 @@ void WorkspaceShell::PrepareMergeFrontPaneUnits(FramePrepPass& pass, EditorPanes
   }
   if (!merge.result_viewport.path().empty() && !merge.result_viewport.dirty()) {
     if (const auto* published = project_state.diagnostics_store.FindByPathKey(merge.result_viewport.path_key())) {
-      diff_paint.diagnostics = *published;
+      diff_paint.diagnostics =
+          editor::FilterDiagnosticsAtLeastSeverity(*published, panes.min_severity, diff_paint.filtered_diagnostics);
     }
   }
   PaintFingerprint surface_key;

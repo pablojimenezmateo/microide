@@ -313,6 +313,7 @@ struct DiffSurfacePaint {
   bool header_menu_open = false;
   std::optional<SDL_FPoint> pointer;
   std::optional<editor::EditorBlameOverlay> blame;
+  std::vector<editor::PublishedDiagnostic> filtered_diagnostics;
   std::span<const editor::PublishedDiagnostic> diagnostics;
   const editor::FileDecorations* decorations = nullptr;
 };
