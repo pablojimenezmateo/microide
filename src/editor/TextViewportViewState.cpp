@@ -849,12 +849,12 @@ std::size_t TextViewport::ResolveSoftWrapCursorColumnForTargetRow(std::size_t pr
 }
 
 WrapRowAffinity TextViewport::AffinityForRowLanding(std::size_t row_index,
-                                                    std::size_t visual_column) const {
+                                                    const TextPosition& landed) const {
   if (!soft_wrap_) {
     return WrapRowAffinity::kNextRow;
   }
   const WrappedRowLayout row = WrappedRowAt(row_index);
-  if (visual_column != row.visual_end) {
+  if (VisualColumnAt(landed.line, landed.column) != row.visual_end) {
     return WrapRowAffinity::kNextRow;
   }
   if (row_index + 1 >= WrappedRowCount() ||
@@ -1086,7 +1086,7 @@ void TextViewport::AdvanceCaretVertical(TextPosition& caret,
       ResolveSoftWrapCursorColumnForTargetRow(preferred_column, target_row);
   caret.line = target.line_index;
   caret.column = TextColumnAtVisualColumn(target.line_index, target_visual_column);
-  affinity = AffinityForRowLanding(target_row, target_visual_column);
+  affinity = AffinityForRowLanding(target_row, caret);
 }
 
 void TextViewport::EnsureDocument() {

@@ -265,13 +265,10 @@ TextViewport::VisualHit TextViewport::ResolveVisualHit(int visual_row, int visua
   const std::size_t local = hit_col > layout.indent ? hit_col - layout.indent : 0;
   const std::size_t clamped_local = std::min<std::size_t>(local, width);
   const std::size_t target_visual = layout.visual_start + clamped_local;
+  const TextPosition landed{layout.line_index, TextColumnAtVisualColumn(layout.line_index, target_visual)};
   return VisualHit{
-      .position =
-          LogicalPosition{
-              .line = layout.line_index,
-              .column = TextColumnAtVisualColumn(layout.line_index, target_visual),
-          },
-      .affinity = AffinityForRowLanding(clamped_row, target_visual),
+      .position = LogicalPosition{.line = landed.line, .column = landed.column},
+      .affinity = AffinityForRowLanding(clamped_row, landed),
   };
 }
 

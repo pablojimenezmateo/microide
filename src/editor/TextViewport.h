@@ -843,7 +843,7 @@ class TextViewport {
                                  std::size_t caret_visual) const;
   std::size_t ResolveSoftWrapCursorColumnForTargetRow(std::size_t preferred_column,
                                                       std::size_t target_row) const;
-  WrapRowAffinity AffinityForRowLanding(std::size_t row_index, std::size_t visual_column) const;
+  WrapRowAffinity AffinityForRowLanding(std::size_t row_index, const TextPosition& landed) const;
   struct ViewLineBounds {
     std::size_t first = 0;
     std::size_t last = 0;

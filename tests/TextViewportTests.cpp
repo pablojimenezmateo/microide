@@ -6985,6 +6985,40 @@ void TestTextViewportRevealingAnUnmovedCaretDoesNotScroll() {
   }
 }
 
+void TestTextViewportSoftWrapUpLeavesARowBelowOneEndingInATab() {
+  TextViewport viewport;
+  viewport.LoadContent("abcde\tfghijklmn", "/tmp/soft-wrap-tab-row-up.txt");
+  viewport.SetViewportSize(10, 8);
+  viewport.SetSoftWrap(true);
+  viewport.MoveCursorTo(0, 13);
+  Expect(viewport.cursor_visual_row() == 1,
+         "the caret starts on the second wrapped row, not row " +
+             std::to_string(viewport.cursor_visual_row()));
+
+  viewport.MoveCursorVertical(-1);
+  Expect(viewport.cursor_visual_row() == 0,
+         "Up from the row below a row ending in a tab reaches that row, not row " +
+             std::to_string(viewport.cursor_visual_row()) + " column " +
+             std::to_string(viewport.cursor_column()));
+}
+
+void TestTextViewportSoftWrapClickOnARowEndingInATabStaysOnThatRow() {
+  TextViewport viewport;
+  viewport.LoadContent("abcde\tfghijklmn", "/tmp/soft-wrap-tab-row-click.txt");
+  viewport.SetViewportSize(10, 8);
+  viewport.SetSoftWrap(true);
+  viewport.MoveCursorTo(0, 13);
+  Expect(viewport.cursor_visual_row() == 1,
+         "the caret starts on the second wrapped row, not row " +
+             std::to_string(viewport.cursor_visual_row()));
+
+  viewport.MoveCursorToVisualHit(0, 7);
+  Expect(viewport.cursor_line() == 0 && viewport.cursor_visual_row() == 0,
+         "a click inside the tab that ends the first row leaves the caret on that row, not row " +
+             std::to_string(viewport.cursor_visual_row()) + " column " +
+             std::to_string(viewport.cursor_column()));
+}
+
 void RegisterTextViewportTests(std::vector<TestCase>& tests) {
   AddTest(tests, "TextViewport/SerializingADocumentJoinsItsLinesWithItsLineEnding",
           TestSerializingADocumentJoinsItsLinesWithItsLineEnding);
@@ -7462,6 +7496,10 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverEveryEditKind",
           TestTextViewportEmptyLineDeleteIsNotTreatedAsNoOp);
   AddTest(tests, "TextViewport/RevealingAnUnmovedCaretDoesNotScroll",
           TestTextViewportRevealingAnUnmovedCaretDoesNotScroll);
+  AddTest(tests, "TextViewport/SoftWrapUpLeavesARowBelowOneEndingInATab",
+          TestTextViewportSoftWrapUpLeavesARowBelowOneEndingInATab);
+  AddTest(tests, "TextViewport/SoftWrapClickOnARowEndingInATabStaysOnThatRow",
+          TestTextViewportSoftWrapClickOnARowEndingInATabStaysOnThatRow);
 }
 
 }
