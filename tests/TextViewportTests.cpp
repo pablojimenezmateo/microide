@@ -7173,6 +7173,16 @@ void TestTextViewportReplaceAllWithALoneCarriageReturnKeepsTheCaretInTheDocument
   Expect(viewport.CaretBoundsFault().empty(), "no caret fault: " + viewport.CaretBoundsFault());
 }
 
+void TestTextViewportReplaceAllOnAPlaceholderMakesItARealBuffer() {
+  TextViewport viewport;
+  viewport.SetPlaceholderText("abc");
+  Expect(viewport.is_placeholder(), "the buffer starts as a placeholder");
+  Expect(viewport.ReplaceAllRanges({SelectionRange{{0, 0}, {0, 1}}}, "x").value_or(0) == 1,
+         "the placeholder accepts the replacement");
+  Expect(viewport.lines().LineView(0) == "xbc", "the replacement changed the text");
+  Expect(!viewport.is_placeholder(), "an edited buffer is no longer a placeholder");
+}
+
 void RegisterTextViewportTests(std::vector<TestCase>& tests) {
   AddTest(tests, "TextViewport/SerializingADocumentJoinsItsLinesWithItsLineEnding",
           TestSerializingADocumentJoinsItsLinesWithItsLineEnding);
@@ -7666,6 +7676,8 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverEveryEditKind",
           TestTextViewportAHeadLineEditThatChangesTheLanguageRehighlights);
   AddTest(tests, "TextViewport/ReplaceAllWithALoneCarriageReturnKeepsTheCaretInTheDocument",
           TestTextViewportReplaceAllWithALoneCarriageReturnKeepsTheCaretInTheDocument);
+  AddTest(tests, "TextViewport/ReplaceAllOnAPlaceholderMakesItARealBuffer",
+          TestTextViewportReplaceAllOnAPlaceholderMakesItARealBuffer);
 }
 
 }

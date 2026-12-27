@@ -404,6 +404,7 @@ void TextViewport::CommitLineRangeEdit(std::size_t first_changed_line,
   document_->lines.ReplaceLineRange(first_changed_line, before_changed_lines.size(),
                                     after_changed_lines);
   document_->dirty = true;
+  document_->placeholder = false;
   document_->undo_history.ClearRedo();
   RefreshEncoding();
   InvalidateLayoutCaches();
