@@ -170,6 +170,11 @@ class ServerClient:
         self.send(REQUEST, self._next, json.dumps({"method": method, "params": params}).encode())
         return self._next
 
+    def write_file(self, path: Any, content: bytes, expect: Any = "any", **more: Any) -> dict[str, Any]:
+        """`file/write`: the content goes ahead of the request that names it."""
+        self.send(WRITE_DATA, self._next + 1, content)
+        return self.request("file/write", {"path": path, "expect": expect, **more})
+
     def notify(self, method: str, params: Any = None) -> None:
         self.send(NOTIFICATION, 0, json.dumps({"method": method, "params": params}).encode())
 

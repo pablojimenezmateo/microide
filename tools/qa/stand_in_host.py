@@ -38,6 +38,14 @@ class StandInHost:
         self.spec = f"{name}:{self.root}"
         self.connects_with()
 
+    def folder(self, relative: str) -> Path:
+        """A folder in the host's home, each level the user's alone whatever the umask."""
+        path = self.home
+        for part in Path(relative).parts:
+            path /= part
+            path.mkdir(mode=0o700, exist_ok=True)
+        return path
+
     def connects_with(self, *environment: str) -> None:
         """The app's ssh is this host's from now on, with fake-ssh's `environment` switches."""
         words = ["env", f"FAKE_SSH_HOME={self.home}", f"PATH={self.tools}:{os.environ['PATH']}", *environment, str(FAKE_SSH)]

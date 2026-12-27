@@ -244,6 +244,57 @@ def flow_cli_modes(app: q.App) -> None:
     step(app, "the modes that read what a running app left")
 
 
+def summary_rows(log: str, channel: str) -> list[tuple[float, float, float, int, str]]:
+    """The rows of `channel`'s summary: self, main-thread, total and longest ms, calls, label.
+
+    >>> summary_rows("[perf]   1.500  1.000  2.000  0.900  0.5000  4  Render\\n[perf] summary: 1 labels\\n", "perf")
+    [(1.5, 1.0, 2.0, 4, 'Render')]
+    """
+    number = r"\s+(\d+\.\d+)"
+    return [(float(own), float(main), float(total), int(calls), label) for own, main, total, calls, label in
+            re.findall(rf"^\[{channel}\]{number}{number}{number}\s+\d+\.\d+\s+\d+\.\d+\s+(\d+)  (.+)$", log, re.MULTILINE)]
+
+
+def flow_cli_perf_summary(app: q.App) -> None:
+    """The timings a developer asks for by environment: a line for each scope that took
+    long enough, and at the end a table ranked by what each cost by itself."""
+    def quit_with(**environment: str) -> str:
+        app.env.update(environment)
+        app.restart()
+        app.send("open", "README.md")
+        app.key("ctrl+End")
+        app.type("timed\n")
+        app.key("ctrl+z")
+        app.settle(0.5)
+        log = Path(app.log_path)
+        app.send("quit")
+        app.proc.wait(30)
+        for name in environment:
+            del app.env[name]
+        app.restart()
+        return log.read_text(errors="replace")
+
+    log = quit_with(MICROIDE_PERF_SUMMARY="1", MICROIDE_STARTUP_SUMMARY="1")
+    for channel in ("perf", "startup"):
+        rows = summary_rows(log, channel)
+        said = re.search(rf"^\[{channel}\] summary: (\d+) labels, (\d+) calls, ([\d.]+) ms self total", log, re.MULTILINE)
+        app.expect(said is not None and int(said[1]) == len(rows) > 3 and int(said[2]) == sum(row[3] for row in rows)
+                   and abs(float(said[3]) - sum(row[0] for row in rows)) < 1.0, f"the {channel} summary adds up",
+                   f"{said and said[0]} {len(rows)} rows")
+        app.expect([row[0] for row in rows] == sorted((row[0] for row in rows), reverse=True), f"{channel}: ranked by self time")
+        app.expect(all(own <= total + 0.001 and main <= own + 0.001 for own, main, total, _, _ in rows),
+                   f"{channel}: no scope costs more by itself than in all")
+    app.expect("main-thread scopes (what the user waits on):" in log, "what the user waits on is listed apart")
+
+    streamed = quit_with(MICROIDE_PERF_TRACE="1", MICROIDE_PERF_TRACE_MIN_MS="2")
+    lines = [line for line in streamed.splitlines() if line.startswith("[perf]")]
+    times = [float(found) for line in lines for found in re.findall(r"ms total \| +([\d.]+) ms \|", line)]
+    app.expect(len(lines) > 3 and not summary_rows(streamed, "perf"), "the trace is lines, without a table", f"{lines[:4]}")
+    app.expect(len(times) == len(lines) and all(took >= 2.0 for took in times), "and only what took as long as was asked for", f"{lines[:8]}")
+    step(app, "timings by environment")
+
+
 FLOWS: dict[str, Callable[[q.App], None]] = {
+    "cli-perf-summary": flow_cli_perf_summary,
     "cli-modes": flow_cli_modes,
 }
