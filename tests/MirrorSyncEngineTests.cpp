@@ -698,6 +698,30 @@ void TestMirrorReconnectToANewServerFlushesTheJournal() {
          "and the file is current, nothing left unsent");
 }
 
+void TestMirrorAFileMadeAgainWhileTheLinkWasDownComesWithTheReconnect() {
+  MirrorSession session;
+  WriteFile(session.host / "a.txt", "a\n");
+  session.Connect();
+  for (int i = 0; i < 6; ++i) {
+    session.Sync();
+  }
+  using TreeOp = project::FileWriteGate::TreeOp;
+  remote::MirrorWriteGate gate(*session.store, *session.engine);
+  Expect(gate.ApplyTreeOps(std::vector<TreeOp>{{.kind = TreeOp::Kind::Delete, .path = session.Tree("a.txt")}}).ok,
+         "the file is deleted here");
+  session.engine->Flush();
+  Expect(!std::filesystem::exists(session.host / "a.txt"), "and on the host");
+
+  session.connection->Replace(nullptr);
+  WriteFile(session.host / "a.txt", "made again\n");
+  session.client = session.StartServer();
+  session.connection->Replace(session.client);
+  session.Sync();
+  Expect(session.store->manifest_id() < 6, "the new link's listings are numbered from the start");
+  Expect(std::filesystem::exists(session.Tree("a.txt")) && ReadFile(session.Tree("a.txt")) == "made again\n",
+         "a listing asked for after the delete holds the file, whatever number the delete was answered with");
+}
+
 pid_t PidIn(const std::filesystem::path& pid_file) {
   const std::string text = ReadFile(pid_file);
   const std::optional<std::int64_t> pid = util::ParseInt64(text.substr(0, text.find('\n')));
@@ -3334,6 +3358,8 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
           TestMirrorIgnoresAWatchRowOlderThanItsFolderDelete);
   AddTest(tests, "MirrorSyncEngine/IgnoresAWatchRowOlderThanItsKeepLocal",
           TestMirrorIgnoresAWatchRowOlderThanItsKeepLocal);
+  AddTest(tests, "MirrorSyncEngine/AFileMadeAgainWhileTheLinkWasDownComesWithTheReconnect",
+          TestMirrorAFileMadeAgainWhileTheLinkWasDownComesWithTheReconnect);
   AddTest(tests, "MirrorSyncEngine/ReconnectToANewServerFlushesTheJournal",
           TestMirrorReconnectToANewServerFlushesTheJournal);
   AddTest(tests, "MirrorSyncEngine/AClosedConnectionGivesAQueuedJobNoClient",

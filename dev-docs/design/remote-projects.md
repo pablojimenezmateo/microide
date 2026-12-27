@@ -1052,7 +1052,10 @@ host notices when the link drops.
   removed or moved away on the host (a folder is one prefix) with that id, skips a
   row at or below it, and forgets the record once a listing or batch passes it.
   A write keeps the same id on its entry (`pushed_manifest`, persisted) because
-  there the entry survives.
+  there the entry survives. Ids start again with every server, so a full listing
+  is never compared by id: it was asked for after every removal and write the host
+  had answered, so it settles them all. Batches are compared by id; the server
+  sends a connection none before its first listing.
 - **The engine's own writes into `tree/` are not external changes locally
   either.** A pull is a temp+rename into the mirror, and the local
   `FileIndexWatcher` and the editor's external-change sweep see it like any other

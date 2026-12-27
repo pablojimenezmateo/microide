@@ -906,6 +906,7 @@ void MirrorSyncEngine::SyncNow(std::optional<UntrackedFiles> swept) {
     Changed();
     return;
   }
+  removed_on_host_.Clear();
   DropRefusedHostPaths(manifest->rows, nullptr);
   if (options_.policy.follow_host_renames) {
     FollowHostRenames(manifest->rows, RemovedFromHost(store_, manifest->rows, nullptr));
@@ -948,7 +949,6 @@ void MirrorSyncEngine::SyncNow(std::optional<UntrackedFiles> swept) {
                 .held = held_deletes_.size(),
                 .branch_event = InBranchEvent()});
   store_.set_manifest_id(manifest->id);
-  removed_on_host_.ForgetListedBefore(manifest->id);
   SetError({});
   ListPending();
   Save();
