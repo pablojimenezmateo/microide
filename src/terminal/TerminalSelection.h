@@ -59,10 +59,6 @@ class TerminalSelectionTextBuilder {
   bool pending_ = false;
   bool done_ = false;
 };
-bool TerminalSelectionContainsCell(const TerminalSelectionBounds& selection,
-                                   std::size_t row,
-                                   std::size_t column);
-
 std::optional<TerminalSelectionBounds> TerminalWordBoundsAt(const TerminalLine& line,
                                                             std::size_t row,
                                                             std::size_t column);

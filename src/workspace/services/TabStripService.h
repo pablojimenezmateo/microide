@@ -174,11 +174,6 @@ class TabStripService {
       LayoutMode layout_mode,
       const MeasureWidthFn& measure_width,
       std::span<const WorkspaceOutputChannels::ChannelInfo> channels) const;
-  std::vector<VisibleStripTab> ComputeVisibleTerminalTabs(
-      const ProjectWorkspaceState& state,
-      const SDL_FRect& panel_header,
-      LayoutMode layout_mode,
-      const MeasureWidthFn& measure_width) const;
   bool BottomPanelTabIsTerminal(const ProjectWorkspaceState& state,
                                 std::size_t model_index,
                                 std::span<const WorkspaceOutputChannels::ChannelInfo> channels) const;

@@ -808,50 +808,6 @@ const std::vector<VisibleStripTab>& TabStripService::ComputeVisibleBottomPanelTa
   return cache.tabs;
 }
 
-std::vector<VisibleStripTab> TabStripService::ComputeVisibleTerminalTabs(
-    const ProjectWorkspaceState& state,
-    const SDL_FRect& panel_header,
-    LayoutMode layout_mode,
-    const MeasureWidthFn& measure_width) const {
-  if (state.terminal_tabs.empty()) {
-    return {};
-  }
-
-  std::vector<std::size_t> terminal_indices;
-  std::vector<float> widths;
-  std::vector<std::string> display_titles;
-  std::vector<std::string> tooltip_labels;
-  terminal_indices.reserve(state.terminal_tabs.size());
-  widths.reserve(state.terminal_tabs.size());
-  display_titles.reserve(state.terminal_tabs.size());
-  tooltip_labels.reserve(state.terminal_tabs.size());
-  const bool mixed = TerminalsAreMixed(state);
-  for (std::size_t i = 0; i < state.terminal_tabs.size(); ++i) {
-    const TerminalTabState* terminal_tab = state.terminal_tabs[i].get();
-    const TerminalPaneState* pane = terminal_tab != nullptr ? terminal_tab->active() : nullptr;
-    if (pane == nullptr) {
-      continue;
-    }
-
-    std::string label = TerminalTabLabel(state, *terminal_tab, *pane, mixed);
-    terminal_indices.push_back(i);
-    display_titles.push_back(label);
-    tooltip_labels.push_back(std::move(label));
-    widths.push_back(TerminalTabWidth(measure_width, display_titles.back(), TerminalTabMarksAttention(*terminal_tab),
-                                      pane->session.failed_exit_code()));
-  }
-
-  const float tab_y = panel_header.y + 2.0f;
-  const float tab_height = std::max(0.0f, panel_header.h - 2.0f);
-  const float gap = kWorkspaceDividerThickness;
-  const float start_x = panel_header.x;
-  const SDL_FRect new_tab_rect = BottomPanelTerminalNewTabRect(layout_mode, panel_header);
-  const float max_tab_x = std::max(start_x, new_tab_rect.x - 8.0f);
-  return BuildVisibleStripTabs(widths, start_x, gap, max_tab_x, 0, tab_y, tab_height,
-                               terminal_indices, state.active_terminal_tab_index, display_titles,
-                               tooltip_labels);
-}
-
 bool TabStripService::BottomPanelTabIsTerminal(
     const ProjectWorkspaceState& state,
     std::size_t model_index,

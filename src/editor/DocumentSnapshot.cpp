@@ -14,22 +14,6 @@ DocumentSnapshot DocumentSnapshot::FromText(std::string text, std::size_t line_c
   return FromSpans(std::move(spans), {std::move(owned)}, line_count);
 }
 
-DocumentSnapshot DocumentSnapshot::FromLines(const std::vector<std::string>& lines) {
-  std::size_t bytes = lines.empty() ? 0 : lines.size() - 1;
-  for (const std::string& line : lines) {
-    bytes += line.size();
-  }
-  std::string text;
-  text.reserve(bytes);
-  for (std::size_t i = 0; i < lines.size(); ++i) {
-    if (i != 0) {
-      text.push_back('\n');
-    }
-    text.append(lines[i]);
-  }
-  return FromText(std::move(text), lines.size());
-}
-
 DocumentSnapshot DocumentSnapshot::FromSpans(std::vector<std::string_view> spans,
                                              std::vector<std::shared_ptr<const void>> owners,
                                              std::size_t line_count) {
