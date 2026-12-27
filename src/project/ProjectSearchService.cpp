@@ -191,19 +191,6 @@ void LineSearch::Add(std::string_view line) {
   }
 }
 
-std::vector<ProjectSearchResult> SearchLines(const ProjectSearchMatcher& matcher,
-                                             std::size_t line_count,
-                                             const std::function<std::string_view(std::size_t)>& line_at,
-                                             const std::string& relative_path_string,
-                                             std::size_t file_index,
-                                             std::size_t max_results) {
-  LineSearch search(matcher, relative_path_string, file_index, max_results);
-  for (std::size_t line_index = 0; line_index < line_count && !search.full(); ++line_index) {
-    search.Add(line_at(line_index));
-  }
-  return search.Take();
-}
-
 ProjectSearchService::~ProjectSearchService() {
   Stop();
 }

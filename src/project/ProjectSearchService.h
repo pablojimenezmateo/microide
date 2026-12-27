@@ -132,13 +132,6 @@ class LineSearch {
   std::vector<ProjectSearchResult> results_;
 };
 
-std::vector<ProjectSearchResult> SearchLines(const ProjectSearchMatcher& matcher,
-                                             std::size_t line_count,
-                                             const std::function<std::string_view(std::size_t)>& line_at,
-                                             const std::string& relative_path_string,
-                                             std::size_t file_index,
-                                             std::size_t max_results);
-
 struct ProjectSearchCompletion {
   std::string error;
   bool truncated = false;
