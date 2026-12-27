@@ -432,6 +432,21 @@ data-only plugins: their commands, surfaces and reloads), and the former command
 fuzzer's `commands` and `editor`. The chord source presses two-stroke bindings
 (`Ctrl+K Ctrl+O`) as two strokes.
 
+**Two fixtures the sources draw from.** The terminal source types the lines of
+`TERMINAL_SCREEN` at the shell: what a full-screen program does and no prompt
+does (scroll margins, insert and delete, tab stops, the caret's shape, the
+pointer's shape, both palettes), and the kitty keyboard protocol as such a
+program uses it -- flags pushed, asked for with the answer read, set, added to
+and taken from, popped once more than were pushed, and twenty pushes against
+the stack's depth -- so the keys the run types next are encoded under those
+flags. The reading view's file (`MARKDOWN_BLOCKS`, seeded with the pictures of
+`seed_markdown_images`) names five pictures that `png_bytes` writes: two that
+draw (one wider than any pane, in a subfolder), one cut short in its pixels,
+one that is a header and nothing else, and one whose header claims 70000 x
+70000. The decoder must draw the first two and show the others as broken
+without a texture of the claimed size; the standing oracles judge it (memory,
+stall, crash, stale paint).
+
 **Kills at a named boundary.** Half of the `kill9` source's kills are the app's
 own: after the crash-safety flush has staged everything, the oracle picks a
 durable-write boundary the app has passed (the `crash-points` query: by site and
