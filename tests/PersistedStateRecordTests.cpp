@@ -1035,9 +1035,10 @@ void TestPersistedStateProjectSessionRoundTripsRandomContent() {
     {
       microide::workspace::EditorSplitTree tree;
       for (std::size_t g = 1; g < group_count; ++g) {
-        tree.InsertLeaf(next(g), next(2) == 0 ? microide::workspace::EditorSplitOrientation::Horizontal
-                                              : microide::workspace::EditorSplitOrientation::Vertical,
-                        next(2) == 0);
+        const std::size_t leaf = next(g);
+        const auto orientation = next(2) == 0 ? microide::workspace::EditorSplitOrientation::Horizontal
+                                              : microide::workspace::EditorSplitOrientation::Vertical;
+        tree.InsertLeaf(leaf, orientation, next(2) == 0);
       }
       session.split_tree = tree.Flatten();
     }

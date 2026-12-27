@@ -1362,6 +1362,8 @@ void TestAHunkOfAFileWithLoneCarriageReturnsStages() {
   repo.ExpectEveryHunkStages("x\ra\r\nb\nc\n", "x\ra\r\nB\nc\n", "a hunk below a lone carriage return");
   repo.ExpectEveryHunkStages("p\rq\nr\n", "p\rQ\nr\n", "a change after a lone carriage return in its line");
   repo.ExpectEveryHunkStages("p\rq\nr\ns\nt\nu\n", "P\rq\nr\ns\nt\nU\n", "a change before a lone carriage return");
+  repo.ExpectEveryHunkStages("  x\rgamma\rbeta\r\nbeta\r\n", "gamma\r  x\rgamma\rbeta\r\nbeta\r\n",
+                             "a lone carriage return added at the start of a line");
 }
 
 void TestRandomEditsWithMixedLineEndingsStage() {
@@ -1393,7 +1395,8 @@ void TestRandomEditsWithMixedLineEndingsStage() {
     for (std::size_t e = 0, edits = 1 + next(3); e < edits; ++e) {
       const std::size_t kind = next(3);
       if (kind == 0 || edited.empty()) {
-        edited.insert(edited.begin() + static_cast<std::ptrdiff_t>(next(edited.size() + 1)), line());
+        const auto place = static_cast<std::ptrdiff_t>(next(edited.size() + 1));
+        edited.insert(edited.begin() + place, line());
       } else if (kind == 1) {
         edited.erase(edited.begin() + static_cast<std::ptrdiff_t>(next(edited.size())));
       } else {
