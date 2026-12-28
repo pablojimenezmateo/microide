@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import microide_qa as q
-import server_wire as wire
+from server_client import server_beside
 
 HERE = Path(__file__).resolve().parent
 FAKE_SSH = HERE.parents[1] / "tests" / "fixtures" / "remote" / "fake-ssh"
@@ -65,7 +65,7 @@ class StandInHost:
         """The host's server answers through `altered_server.py`, which applies `rules`."""
         self.rules.write_text(json.dumps(rules))
         self.set("remote.server_command", shlex.join([sys.executable, str(HERE / "altered_server.py"), str(self.rules),
-                                                      wire.server_beside(self.app)]))
+                                                      server_beside(self.app)]))
 
     def open(self) -> None:
         """Opens the project anew: one that was open is closed, so nothing of an
@@ -110,7 +110,7 @@ class StandInHost:
         with contextlib.suppress(q.QaFailure):
             self.app.send("remote-disconnect", self.name)
         installed = self.home / SERVER
-        server = str(installed) if installed.exists() else wire.server_beside(self.app)
+        server = str(installed) if installed.exists() else server_beside(self.app)
         environment = {key: value for key, value in self.app.tool_env.items() if not key.startswith("XDG_")}
         with contextlib.suppress(subprocess.TimeoutExpired):
             subprocess.run([server, "stop"], env={**environment, "HOME": str(self.home)}, capture_output=True, timeout=20)

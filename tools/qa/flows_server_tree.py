@@ -12,6 +12,7 @@ from typing import Callable, Iterator
 
 import microide_qa as q
 import server_wire as wire
+from server_client import ServerClient
 from flows_common import step
 from flows_server import HostServer
 
@@ -19,7 +20,7 @@ from flows_server import HostServer
 class Mirror:
     """An editor's list of a host folder: the manifest, then the deltas applied to it."""
 
-    def __init__(self, app: q.App, client: wire.ServerClient):
+    def __init__(self, app: q.App, client: ServerClient):
         self.app, self.client = app, client
         self.listed: dict[str, wire.Row] = {}
         self._read = 0

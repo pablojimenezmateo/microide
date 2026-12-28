@@ -18,6 +18,7 @@ from typing import Any, Callable, Iterator
 
 import microide_qa as q
 import server_wire as wire
+from server_client import ServerClient, server_beside
 from flows_common import step
 
 COMMAND_SECONDS = 30.0
@@ -30,7 +31,7 @@ class HostServer:
 
     def __init__(self, app: q.App, home: str = "h"):
         self.app = app
-        self.binary = wire.server_beside(app)
+        self.binary = server_beside(app)
         self.home = app.work / home
         self.home.mkdir(mode=0o700)
         self.sockets = self.home / "s"
@@ -41,11 +42,11 @@ class HostServer:
         return subprocess.run([self.binary, *arguments], env=self.env if env is None else env, capture_output=True,
                               text=True, errors="replace", timeout=COMMAND_SECONDS * q.SLOW_FACTOR)
 
-    def attach(self, *arguments: str) -> wire.ServerClient:
-        return wire.ServerClient([self.binary, "attach", *arguments], self.env)
+    def attach(self, *arguments: str) -> ServerClient:
+        return ServerClient([self.binary, "attach", *arguments], self.env)
 
     @contextlib.contextmanager
-    def editor(self, *arguments: str, **hello: Any) -> Iterator[wire.ServerClient]:
+    def editor(self, *arguments: str, **hello: Any) -> Iterator[ServerClient]:
         """A client that has said hello, as a desktop editor unless `hello` says otherwise."""
         with self.attach(*arguments) as client:
             answer = client.hello(**{"profile": "desktop", **hello})
@@ -78,7 +79,7 @@ class HostServer:
         return False
 
 
-def _refused(app: q.App, client: wire.ServerClient, cases: list[tuple[str, Any, str]]) -> None:
+def _refused(app: q.App, client: ServerClient, cases: list[tuple[str, Any, str]]) -> None:
     for method, params, why in cases:
         said = client.refusal(method, params)
         app.expect(why in said, f"{method} {str(params)[:120]} is refused with {why!r}", f"{said!r}")
@@ -195,11 +196,11 @@ def flow_server_drops_broken_peers(app: q.App) -> None:
     step(app, "the broken peers")
 
 
-def _terminal_text(client: wire.ServerClient) -> bytes:
+def _terminal_text(client: ServerClient) -> bytes:
     return b"".join(frame.payload for frame in client.heard if frame.type == wire.TERM_FRAME)
 
 
-def _type(client: wire.ServerClient, handle: int, seq: int, text: bytes) -> None:
+def _type(client: ServerClient, handle: int, seq: int, text: bytes) -> None:
     """Bytes typed into a terminal: one event of kind Bytes (TerminalInputEvent::Kind)."""
     client.send(wire.TERM_INPUT, handle, bytes((5, seq, len(text))) + text)
 
@@ -253,11 +254,11 @@ def flow_server_processes(app: q.App) -> None:
     """Programs an editor runs on the host: input, output, exit code and signals reach
     it; one that cannot start says 127; one kept through a lost link is attached to
     again from where the output stopped, and ends when nobody comes back for it."""
-    def exits(client: wire.ServerClient) -> dict[int, dict]:
+    def exits(client: ServerClient) -> dict[int, dict]:
         return {frame.body()["params"].get("handle", frame.id): frame.body()["params"] for frame in client.heard
                 if frame.type == wire.NOTIFICATION and frame.body().get("method") == "proc/exit"}
 
-    def output(client: wire.ServerClient, handle: int) -> bytes:
+    def output(client: ServerClient, handle: int) -> bytes:
         return b"".join(f.payload for f in client.heard if f.type == wire.PROC_STDOUT and f.id == handle)
 
     with HostServer(app) as host:
