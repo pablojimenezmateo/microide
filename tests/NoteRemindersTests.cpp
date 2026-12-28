@@ -452,6 +452,84 @@ void TestClaimsRacingFromManyThreadsRingOnce() {
   }
 }
 
+void TestWhatAReminderBecomesWhenItIsChanged() {
+  const ReminderRepeat daily;
+  const notes::ReminderRecord pending{.due = 500, .repeat = daily, .unseen = false, .changed = 50};
+  const notes::ReminderRecord rung{.due = 500, .repeat = daily, .unseen = true, .changed = 100};
+  const notes::ReminderRecord spent{.due = 0, .repeat = std::nullopt, .unseen = true, .changed = 100};
+  Expect(notes::NewReminder({.due = 500, .repeat = daily}, 50) == pending, "a new reminder is pending from now on");
+  Expect(!notes::RemovedReminder(pending, 200).has_value(), "a removed reminder is gone");
+  Expect(notes::RemovedReminder(rung, 200) ==
+             notes::ReminderRecord{.due = 0, .repeat = std::nullopt, .unseen = true, .changed = 200},
+         "one that rang stays unseen until it is seen");
+  Expect(notes::SnoozedReminder(rung, 200) ==
+             notes::ReminderRecord{
+                 .due = 200 + notes::kReminderSnoozeSeconds, .repeat = daily, .unseen = false, .changed = 200},
+         "a snooze delays the occurrence that rang and keeps the schedule");
+  Expect(notes::SeenReminder(rung, 200) ==
+             notes::ReminderRecord{.due = 500, .repeat = daily, .unseen = false, .changed = 200},
+         "a repeating reminder that was seen is pending again");
+  Expect(!notes::SeenReminder(spent, 200).has_value(), "a spent one is forgotten");
+}
+
+void TestThePreviewAndTheRingSayWhen() {
+  ScopedTimeZone zone(kBerlin);
+  ExpectLabel(notes::ReminderPreview("plan", "2026-12-24 9:00", Now()), "Reminds about plan on Thu 24 Dec, 09:00.");
+  ExpectLabel(notes::ReminderPreview("plan", "every weekday 9:00", Now()),
+              "Reminds about plan every weekday 09:00, next on Fri 18 Dec, 09:00.");
+  ExpectLabel(notes::ReminderPreview("plan", "soonish", Now()),
+              "When should plan remind you? For example " + std::string(notes::kReminderWhenExamples) + ".");
+  Expect(!notes::RingsLate(Now(), Now() + 59) && notes::RingsLate(Now(), Now() + 60), "late begins a minute after");
+  ExpectLabel(notes::RingSummary("plan", Now(), Now(), false), "Reminder: plan");
+  ExpectLabel(notes::RingSummary("plan", Now(), Now() + kHour, true), "Reminder: plan, was due Thu 17 Dec, 10:00");
+}
+
+void TestAReminderFileIsWrittenOnlyWhenItChanges() {
+  TemporaryDirectory root;
+  project::FileWriteGate& gate = project::LocalFileWriteGate();
+  const std::filesystem::path file = root.path() / notes::ReminderFilePath("plan.md");
+  const auto keep = [](const std::optional<notes::ReminderRecord>& held) { return held; };
+  Expect(notes::ChangeReminderFile(gate, root.path(), "plan.md", keep) && !std::filesystem::exists(file),
+         "a note without a reminder stays without one");
+  Expect(notes::ChangeReminderFile(gate, root.path(), "plan.md", [](const auto&) { return std::optional(Pending(7)); }) &&
+             notes::ReadReminderFile(file) == Pending(7),
+         "a change is stored");
+  std::filesystem::permissions(file.parent_path(), std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec);
+  Expect(notes::ChangeReminderFile(gate, root.path(), "plan.md", keep), "a change to the same writes nothing");
+  std::filesystem::permissions(file.parent_path(), std::filesystem::perms::owner_all);
+  Expect(notes::ChangeReminderFile(gate, root.path(), "plan.md", [](const auto&) { return std::nullopt; }) &&
+             !std::filesystem::exists(file),
+         "and a removed one leaves no file");
+  Expect(!notes::ChangeReminderFile(gate, root.path(), "../plan.md", [](const auto&) { return std::optional(Pending(7)); }),
+         "nothing outside the notes is written");
+}
+
+void TestRemindersAreCarriedWithTheirNotes() {
+  TemporaryDirectory root;
+  const std::filesystem::path& notes_root = root.path();
+  Expect(notes::CarryReminders(notes_root, notes_root / "a.md", notes_root / "b.md").empty() &&
+             std::filesystem::is_empty(notes_root),
+         "without a reminder nothing is made");
+  const auto file = [&](std::string_view note) { return notes_root / notes::ReminderFilePath(note); };
+  const auto put = [&](std::string_view note, std::int64_t due) {
+    WriteFile(file(note), notes::EncodeReminderFile(Pending(due)));
+  };
+  put("a.md", 1);
+  put("Work/b.md", 2);
+  Expect(notes::CarryReminders(notes_root, notes_root / "a.md", notes_root / "Work" / "b.md").size() == 2 &&
+             notes::ReadReminderFile(file("Work/b.md")) == Pending(1) && !std::filesystem::exists(file("a.md")),
+         "a note's reminder replaces the one left at its new place");
+  put("Office/old.md", 3);
+  Expect(notes::CarryReminders(notes_root, notes_root / "Work", notes_root / "Office").size() == 2 &&
+             notes::ReadReminderFile(file("Office/b.md")) == Pending(1) &&
+             !std::filesystem::exists(file("Office/old.md")) && !std::filesystem::exists(file("Work/b.md")),
+         "and a folder takes the reminders of its notes along");
+  put("Office/gone.md", 4);
+  Expect(notes::CarryReminders(notes_root, notes_root / "plain.md", notes_root / "Office" / "gone.md").size() == 1 &&
+             !std::filesystem::exists(file("Office/gone.md")),
+         "a note without a reminder takes over none");
+}
+
 void RegisterNoteRemindersTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NoteReminders/ClockTimesAndDays", TestClockTimesAndDays);
   AddTest(tests, "NoteReminders/Durations", TestDurations);
@@ -461,6 +539,10 @@ void RegisterNoteRemindersTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NoteReminders/NextOccurrence", TestNextOccurrence);
   AddTest(tests, "NoteReminders/ValidRepeat", TestValidRepeat);
   AddTest(tests, "NoteReminders/Labels", TestLabels);
+  AddTest(tests, "NoteReminders/WhatAReminderBecomesWhenItIsChanged", TestWhatAReminderBecomesWhenItIsChanged);
+  AddTest(tests, "NoteReminders/ThePreviewAndTheRingSayWhen", TestThePreviewAndTheRingSayWhen);
+  AddTest(tests, "NoteReminders/AReminderFileIsWrittenOnlyWhenItChanges", TestAReminderFileIsWrittenOnlyWhenItChanges);
+  AddTest(tests, "NoteReminders/RemindersAreCarriedWithTheirNotes", TestRemindersAreCarriedWithTheirNotes);
   AddTest(tests, "NoteReminders/FirstNoteLine", TestFirstNoteLine);
   AddTest(tests, "NoteReminders/ReminderPathsNameANoteInsideTheNotes", TestReminderPathsNameANoteInsideTheNotes);
   AddTest(tests, "PersistedState/AReminderFileRoundTripsAndRefusesDamage", TestAReminderFileRoundTripsAndRefusesDamage);

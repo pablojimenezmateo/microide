@@ -5,6 +5,8 @@
 #include <atomic>
 #include <cerrno>
 #include <chrono>
+#include <cstdint>
+#include <ctime>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -24,6 +26,8 @@
 #include "mobile/ShownText.h"
 #include "platform/Trash.h"
 #include "project/NoteHistory.h"
+#include "project/NoteReminderFiles.h"
+#include "project/NoteReminders.h"
 #include "project/FileWriteGate.h"
 #include "project/NotesSyncPolicy.h"
 #include "project/remote/NotesHubConnection.h"
@@ -690,10 +694,11 @@ void TestARestoredNoteDoesNotReplaceAnother() {
   Expect(ReadFile(files.root / "n.md") == "new\n" && ReadFile(files.root / "n 2.md") == "old\n", "under a free name");
 }
 
-void PutInTrash(const Files& files, const std::string& id, const fs::path& deleted_from) {
+void PutInTrash(const Files& files, const std::string& id, const fs::path& deleted_from,
+                const std::string& year = "2126") {
   WriteFile(files.deleted / id, "old\n");
   WriteFile(files.deleted.parent_path() / "info" / (id + ".trashinfo"),
-            "[Trash Info]\nPath=" + deleted_from.string() + "\nDeletionDate=2126-01-02T03:04:05\n");
+            "[Trash Info]\nPath=" + deleted_from.string() + "\nDeletionDate=" + year + "-01-02T03:04:05\n");
 }
 
 void TestANoteWithTheLongestNameIsRestoredUnderAShorterOne() {
@@ -847,6 +852,279 @@ void TestChangesMadeInTheAppReachTheHub() {
          [&] { return "the hub has all four changes:\n" + phone.Describe(); });
 }
 
+namespace notes = project::notes;
+
+constexpr long long kThursdayAtTen = 1'797'501'600;
+constexpr long long kHour = 60 * 60;
+
+class InTimeZone {
+ public:
+  explicit InTimeZone(const char* zone) : env_("TZ", zone) {}
+
+ private:
+  struct ReadAgain {
+    ReadAgain() = default;
+    ReadAgain(const ReadAgain&) = delete;
+    ReadAgain& operator=(const ReadAgain&) = delete;
+    ~ReadAgain() { ::tzset(); }
+  };
+  ReadAgain read_again_;
+  ScopedEnvVar env_;
+};
+
+fs::path ReminderFile(const fs::path& root, std::string_view note) { return root / notes::ReminderFilePath(note); }
+
+std::optional<notes::ReminderRecord> ReminderAt(const fs::path& root, std::string_view note) {
+  return notes::ReadReminderFile(ReminderFile(root, note));
+}
+
+void PutReminder(const fs::path& root, std::string_view note, const notes::ReminderRecord& record) {
+  Expect(notes::StoreReminderFile(project::LocalFileWriteGate(), root, note, record), "the reminder is on disk");
+}
+
+notes::ReminderRecord DueAt(long long due) {
+  return notes::ReminderRecord{.due = due, .repeat = std::nullopt, .unseen = false, .changed = due - kHour};
+}
+
+std::string Listed(const Files& files, long long now) {
+  std::string text;
+  const JsonValue answer = Call(mi_notes_reminders(files.notes, now));
+  for (const JsonValue& reminder : answer["reminders"].AsArray()) {
+    text += reminder["note"].AsString() + (reminder["unseen"].AsBool() ? "! " : " ") + reminder["label"].AsString() + "\n";
+  }
+  return text;
+}
+
+struct Round {
+  std::string unseen;
+  long long next_due = 0;
+
+  bool operator==(const Round&) const = default;
+};
+
+Round RingDue(MiNotes* notes, long long now) {
+  const JsonValue answer = Call(mi_notes_ring_due(notes, now));
+  Round round{.unseen = {}, .next_due = answer["next_due"].AsInt()};
+  for (const JsonValue& reminder : answer["unseen"].AsArray()) {
+    round.unseen += (reminder["rings"].AsBool() ? "rings " : "stays ") + reminder["note"].AsString() + "|" +
+                    reminder["title"].AsString() + "|" + reminder["line"].AsString() + "\n";
+  }
+  return round;
+}
+
+void ExpectRound(const Round& got, const Round& wanted, const std::string& what) {
+  Expect(got == wanted, what + ", not\n" + got.unseen + "next " + std::to_string(got.next_due));
+}
+
+void TestAReminderIsSetChangedAndRemoved() {
+  const InTimeZone utc("UTC0");
+  const Files files;
+  WriteFile(files.root / "Work" / "plan.md", "plan\n");
+  ExpectDone(Call(mi_notes_remind(files.notes, "Work/plan.md", "2h", kThursdayAtTen)), "a reminder is set");
+  Expect(Listed(files, kThursdayAtTen) == "Work/plan.md 12:00\n", "it is pending: " + Listed(files, kThursdayAtTen));
+  ExpectDone(Call(mi_notes_remind(files.notes, "Work/plan.md", "every weekday 9:00", kThursdayAtTen)), "and changed");
+  Expect(Listed(files, kThursdayAtTen) == "Work/plan.md every weekday 09:00\n",
+         "a note has one reminder: " + Listed(files, kThursdayAtTen));
+  ExpectRefused(Call(mi_notes_remind(files.notes, "Work/plan.md", "today 9:00", kThursdayAtTen)),
+                "That time has already passed.");
+  ExpectRefused(Call(mi_notes_remind(files.notes, "Work/plan.md", " ", kThursdayAtTen)),
+                notes::DescribeWhenRefusal(notes::WhenRefusal::Empty));
+  ExpectRefused(Call(mi_notes_remind(files.notes, "Work", "2h", kThursdayAtTen)), "It is not there any more.");
+  ExpectRefused(Call(mi_notes_remind(files.notes, "../plan.md", "2h", kThursdayAtTen)), "It is not there any more.");
+  Expect(Listed(files, kThursdayAtTen) == "Work/plan.md every weekday 09:00\n", "a refusal changes nothing");
+  ExpectDone(Call(mi_notes_remove_reminder(files.notes, "Work/plan.md", kThursdayAtTen)), "it is removed");
+  Expect(Listed(files, kThursdayAtTen).empty() && !fs::exists(ReminderFile(files.root, "Work/plan.md")),
+         "and leaves no file");
+}
+
+void TestTheChoicesAndThePreviewAreTheDesktops() {
+  const InTimeZone utc("UTC0");
+  const JsonValue answer = Call(mi_reminder_choices());
+  const auto& choices = answer["choices"].AsArray();
+  Expect(choices.size() == notes::kReminderChoices.size(), "every choice of the desktop's menu is offered");
+  for (std::size_t i = 0; i < choices.size(); ++i) {
+    Expect(choices[i]["label"].AsString() == notes::kReminderChoices[i].label &&
+               notes::ParseReminderWhen(choices[i]["when"].AsString(), kThursdayAtTen).refusal == notes::WhenRefusal::None,
+           "with a time that can be set: " + util::SerializeJson(choices[i]));
+  }
+  Expect(Call(mi_reminder_preview("Work/plan.md", "tomorrow 9:00", kThursdayAtTen))["text"].AsString() ==
+             "Reminds about plan on Fri 18 Dec, 09:00.",
+         "a time is previewed for the note");
+  Expect(Call(mi_reminder_preview("Work/plan.md", "tomo", kThursdayAtTen))["text"].AsString().starts_with(
+             "When should plan remind you? For example "),
+         "and a time that is not read yet shows the examples");
+}
+
+void TestATooManiethReminderIsRefused() {
+  const Files files;
+  for (std::size_t i = 0; i <= notes::kMaxReminderFiles; ++i) {
+    WriteFile(files.root / ("n" + std::to_string(i) + ".md"), "x\n");
+  }
+  for (std::size_t i = 0; i < notes::kMaxReminderFiles; ++i) {
+    PutReminder(files.root, "n" + std::to_string(i) + ".md", DueAt(kThursdayAtTen + kHour));
+  }
+  const std::string one_more = "n" + std::to_string(notes::kMaxReminderFiles) + ".md";
+  ExpectRefused(Call(mi_notes_remind(files.notes, one_more, "2h", kThursdayAtTen)), notes::kTooManyReminders);
+  ExpectDone(Call(mi_notes_remind(files.notes, "n0.md", "2h", kThursdayAtTen)), "one that is set can be changed");
+}
+
+void TestADueReminderRingsOnceAndTheNextIsArmed() {
+  const InTimeZone utc("UTC0");
+  const Files files;
+  WriteFile(files.root / "plan.md", "\n# Ship the release\n");
+  WriteFile(files.root / "later.md", "later\n");
+  ExpectRound(RingDue(files.notes, kThursdayAtTen), {}, "without a reminder there is nothing to arm");
+  Expect(!fs::exists(files.root / ".sync"), "and nothing is written");
+  PutReminder(files.root, "plan.md", DueAt(kThursdayAtTen));
+  PutReminder(files.root, "later.md", DueAt(kThursdayAtTen + kHour));
+  ExpectRound(RingDue(files.notes, kThursdayAtTen - 1), {.unseen = {}, .next_due = kThursdayAtTen},
+              "before its time it is what is armed");
+  ExpectRound(RingDue(files.notes, kThursdayAtTen),
+              {.unseen = "rings plan.md|Reminder: plan|Ship the release\n", .next_due = kThursdayAtTen + kHour},
+              "at its time it rings and the next one is armed");
+  ExpectRound(RingDue(files.notes, kThursdayAtTen + 1),
+              {.unseen = "stays plan.md|Reminder: plan|Ship the release\n", .next_due = kThursdayAtTen + kHour},
+              "it stays until it is seen and does not ring again");
+  Expect(Listed(files, kThursdayAtTen) == "later.md 11:00\nplan.md! \n" ||
+             Listed(files, kThursdayAtTen) == "plan.md! \nlater.md 11:00\n",
+         "the list says which one rang: " + Listed(files, kThursdayAtTen));
+}
+
+void TestAnOverdueReminderRingsOnceAndSaysWhenItWasDue() {
+  const InTimeZone utc("UTC0");
+  const Files files;
+  WriteFile(files.root / "plan.md", "plan\n");
+  PutReminder(files.root, "plan.md",
+              {.due = kThursdayAtTen - kHour, .repeat = notes::ReminderRepeat{}, .unseen = false, .changed = 1});
+  const long long tomorrow_at_nine = kThursdayAtTen + 23 * kHour;
+  ExpectRound(RingDue(files.notes, kThursdayAtTen + 48 * kHour),
+              {.unseen = "rings plan.md|Reminder: plan, was due Thu 17 Dec, 09:00|plan\n",
+               .next_due = tomorrow_at_nine + 48 * kHour},
+              "the phone was off for two days: one ring, and the missed ones are skipped");
+}
+
+void TestASnoozeAndASeenReminderAreWritten() {
+  const Files files;
+  WriteFile(files.root / "plan.md", "plan\n");
+  const long long now = kThursdayAtTen + 60;
+  ExpectDone(Call(mi_notes_snooze_reminder(files.notes, "plan.md", now)), "nothing rang, nothing is snoozed");
+  Expect(!ReminderAt(files.root, "plan.md").has_value(), "and nothing is written");
+  PutReminder(files.root, "plan.md", DueAt(kThursdayAtTen));
+  ExpectDone(Call(mi_notes_see_reminder(files.notes, "plan.md", kThursdayAtTen - 1)), "the note is opened before its time");
+  Expect(ReminderAt(files.root, "plan.md") == DueAt(kThursdayAtTen), "which keeps the pending reminder");
+  (void)RingDue(files.notes, kThursdayAtTen);
+  ExpectDone(Call(mi_notes_snooze_reminder(files.notes, "plan.md", now)), "the ring is snoozed");
+  Expect(ReminderAt(files.root, "plan.md") == notes::ReminderRecord{.due = now + notes::kReminderSnoozeSeconds,
+                                                                    .repeat = std::nullopt,
+                                                                    .unseen = false,
+                                                                    .changed = now},
+         "for 15 minutes");
+  ExpectRound(RingDue(files.notes, now), {.unseen = {}, .next_due = now + notes::kReminderSnoozeSeconds},
+              "its notification goes and the snooze is armed");
+  Expect(RingDue(files.notes, now + notes::kReminderSnoozeSeconds).unseen.starts_with("rings plan.md"), "it rings again");
+  ExpectDone(Call(mi_notes_see_reminder(files.notes, "plan.md", now + kHour)), "and is seen");
+  Expect(!fs::exists(ReminderFile(files.root, "plan.md")), "which forgets a reminder that is spent");
+  ExpectRound(RingDue(files.notes, now + kHour), {}, "nothing is left to show or to arm");
+}
+
+void TestAReminderFollowsItsNote() {
+  const InTimeZone utc("UTC0");
+  const Files files;
+  WriteFile(files.root / "plan.md", "plan\n");
+  WriteFile(files.root / "Work" / "other.md", "other\n");
+  const notes::ReminderRecord reminder = DueAt(kThursdayAtTen + kHour);
+  PutReminder(files.root, "plan.md", reminder);
+  ExpectDone(Call(mi_notes_rename(files.notes, "plan.md", "release")), "the note is renamed");
+  ExpectDone(Call(mi_notes_move(files.notes, "release.md", "Work")), "and moved");
+  ExpectDone(Call(mi_notes_rename(files.notes, "Work", "Office")), "and its folder is renamed");
+  Expect(Listed(files, kThursdayAtTen) == "Office/release.md 11:00\n", "its reminder went along: " + Listed(files, kThursdayAtTen));
+  ExpectDone(Call(mi_notes_delete(files.notes, "Office/release.md")), "the note is deleted");
+  Expect(!fs::exists(ReminderFile(files.root, "Office/release.md")), "with its reminder");
+  Expect(Call(mi_notes_deleted(files.notes))["deleted"].AsArray().size() == 1, "which Recently deleted does not list");
+  ExpectRound(RingDue(files.notes, kThursdayAtTen + kHour), {}, "a deleted note does not ring");
+  ExpectDone(Call(mi_notes_restore(files.notes, "release.md")), "the note is restored");
+  Expect(ReminderAt(files.root, "Office/release.md") == reminder, "with its reminder");
+  ExpectDone(Call(mi_notes_delete(files.notes, "Office")), "its folder is deleted");
+  Expect(!fs::exists(files.root / notes::kRemindersFolder / "Office"), "with the reminders in it");
+  ExpectDone(Call(mi_notes_restore(files.notes, "Office")), "and restored");
+  Expect(ReminderAt(files.root, "Office/release.md") == reminder, "with them");
+}
+
+void TestARestoredNoteTakesNoReminderOfAnotherOne() {
+  const Files files;
+  WriteFile(files.root / "plan.md", "first\n");
+  PutReminder(files.root, "plan.md", DueAt(kThursdayAtTen));
+  ExpectDone(Call(mi_notes_delete(files.notes, "plan.md")), "a note with a reminder is deleted");
+  PutInTrash(files, "plan later.md", files.root / "plan.md");
+  ExpectDone(Call(mi_notes_restore(files.notes, "plan later.md")), "another of the same name is restored");
+  Expect(!ReminderAt(files.root, "plan.md").has_value(), "the first one's reminder stays with the first");
+  fs::remove(files.root / "plan.md");
+  PutInTrash(files, "plan earlier.md", files.root / "plan.md", "2001");
+  ExpectDone(Call(mi_notes_restore(files.notes, "plan earlier.md")), "and one that was deleted before both");
+  Expect(!ReminderAt(files.root, "plan.md").has_value(), "takes no reminder of a later one");
+  fs::remove(files.root / "plan.md");
+  ExpectDone(Call(mi_notes_restore(files.notes, "plan.md")), "the first one is restored");
+  Expect(ReminderAt(files.root, "plan.md") == DueAt(kThursdayAtTen), "with its own");
+}
+
+void TestReminderTimesFollowTheZoneThePhoneMovedTo() {
+  const Files files;
+  WriteFile(files.root / "plan.md", "plan\n");
+  PutReminder(files.root, "plan.md", DueAt(kThursdayAtTen + kHour));
+  {
+    const InTimeZone utc("UTC0");
+    Expect(Listed(files, kThursdayAtTen) == "plan.md 11:00\n", "in UTC: " + Listed(files, kThursdayAtTen));
+  }
+  const InTimeZone berlin("CET-1");
+  Expect(::setenv("TZ", "JST-9", 1) == 0, "the phone lands in Tokyo while the app runs");
+  const std::string there = Listed(files, kThursdayAtTen);
+  Expect(there == "plan.md 20:00\n", "the same moment there: " + there);
+  ExpectDone(Call(mi_notes_remind(files.notes, "plan.md", "21:00", kThursdayAtTen)), "a time is typed there");
+  Expect(ReminderAt(files.root, "plan.md")->due == kThursdayAtTen + 2 * kHour, "and read there");
+}
+
+void TestRemindersTravelBothWays() {
+  PhoneNotes phone;
+  phone.ChooseHub();
+  for (const char* name : {"set.md", "rang.md", "phone.md"}) {
+    WriteFile(phone.hub / name, "text\n");
+  }
+  PutReminder(phone.hub, "set.md", DueAt(kThursdayAtTen));
+  const notes::ReminderRecord rang = notes::RungReminder(DueAt(kThursdayAtTen - 1), kThursdayAtTen);
+  PutReminder(phone.hub, "rang.md", rang);
+  Expect(phone.Open()["ok"].AsBool() && phone.Synced(), [&] { return "the phone syncs:\n" + phone.Describe(); });
+  const std::string first = RingDue(phone.get(), kThursdayAtTen).unseen;
+  Expect(first.find("rings set.md") != std::string::npos, "a reminder set on the PC rings on the phone: " + first);
+  Expect(first.find("rings rang.md") != std::string::npos, "and so does one the PC rang before the sync: " + first);
+  Expect(RingDue(phone.get(), kThursdayAtTen + 1).unseen.find("rings") == std::string::npos, "each once");
+
+  const auto on_hub = [&](std::string_view note) { return ReminderAt(phone.hub, note); };
+  ExpectDone(Call(mi_notes_snooze_reminder(phone.get(), "set.md", kThursdayAtTen + 5)), "the phone snoozes");
+  ExpectDone(Call(mi_notes_remind(phone.get(), "phone.md", "1h", kThursdayAtTen)), "and sets one");
+  mi_notes_sync(phone.get());
+  Expect(phone.Wait([&](const JsonValue&) {
+    return on_hub("set.md") == notes::SnoozedReminder(notes::RungReminder(DueAt(kThursdayAtTen), kThursdayAtTen), kThursdayAtTen + 5) &&
+           on_hub("phone.md").has_value();
+  }),
+         [&] { return "the PC follows both:\n" + phone.Describe(); });
+
+  Expect(phone.Synced(), [&] { return "the phone settles:\n" + phone.Describe(); });
+  fs::remove(ReminderFile(phone.hub, "rang.md"));
+  mi_notes_sync(phone.get());
+  Expect(phone.Wait([&](const JsonValue&) { return !fs::exists(ReminderFile(phone.notes(), "rang.md")); }),
+         [&] { return "the PC saw its reminder:\n" + phone.Describe(); });
+  Expect(RingDue(phone.get(), kThursdayAtTen + 6).unseen.empty(), "and the phone has none left to show");
+
+  ExpectDone(Call(mi_notes_rename(phone.get(), "phone.md", "renamed")), "a note is renamed on the phone");
+  ExpectDone(Call(mi_notes_delete(phone.get(), "set.md")), "and another deleted");
+  mi_notes_sync(phone.get());
+  Expect(phone.Wait([&](const JsonValue&) {
+    return on_hub("renamed.md").has_value() && !fs::exists(ReminderFile(phone.hub, "phone.md")) &&
+           !fs::exists(ReminderFile(phone.hub, "set.md"));
+  }),
+         [&] { return "their reminders follow on the hub:\n" + phone.Describe(); });
+}
+
 }
 
 void RegisterMobileNotesTests(std::vector<TestCase>& tests) {
@@ -898,6 +1176,17 @@ void RegisterMobileNotesTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MobileNotes/AChangeThatArrivesWhileANoteIsWrittenIsKept",
           TestAChangeThatArrivesWhileANoteIsWrittenIsKept);
   AddTest(tests, "MobileNotes/ChangesMadeInTheAppReachTheHub", TestChangesMadeInTheAppReachTheHub);
+  AddTest(tests, "MobileNotes/AReminderIsSetChangedAndRemoved", TestAReminderIsSetChangedAndRemoved);
+  AddTest(tests, "MobileNotes/TheReminderChoicesAndThePreviewAreTheDesktops", TestTheChoicesAndThePreviewAreTheDesktops);
+  AddTest(tests, "MobileNotes/ATooManiethReminderIsRefused", TestATooManiethReminderIsRefused);
+  AddTest(tests, "MobileNotes/ADueReminderRingsOnceAndTheNextIsArmed", TestADueReminderRingsOnceAndTheNextIsArmed);
+  AddTest(tests, "MobileNotes/AnOverdueReminderRingsOnceAndSaysWhenItWasDue",
+          TestAnOverdueReminderRingsOnceAndSaysWhenItWasDue);
+  AddTest(tests, "MobileNotes/ASnoozeAndASeenReminderAreWritten", TestASnoozeAndASeenReminderAreWritten);
+  AddTest(tests, "MobileNotes/AReminderFollowsItsNote", TestAReminderFollowsItsNote);
+  AddTest(tests, "MobileNotes/ARestoredNoteTakesNoReminderOfAnotherOne", TestARestoredNoteTakesNoReminderOfAnotherOne);
+  AddTest(tests, "MobileNotes/ReminderTimesFollowTheZoneThePhoneMovedTo", TestReminderTimesFollowTheZoneThePhoneMovedTo);
+  AddTest(tests, "MobileNotes/RemindersTravelBothWays", TestRemindersTravelBothWays);
 }
 
 }

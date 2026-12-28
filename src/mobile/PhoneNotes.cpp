@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <climits>
+#include <iterator>
 #include <stop_token>
 #include <system_error>
 #include <utility>
@@ -154,10 +155,15 @@ void PhoneNotes::SyncWith(Hub hub) {
                        }},
       Link::Callbacks{.changed = changed_,
                       .materialized =
-                          [this](const std::vector<std::string>&) {
+                          [this](const std::vector<std::string>& paths) {
                             {
                               std::lock_guard lock(mutex_);
                               ++revision_;
+                              for (const std::string& path : paths) {
+                                if (std::optional<std::string> note = notes::ReminderNoteOf(path)) {
+                                  pulled_reminders_.insert(std::move(*note));
+                                }
+                              }
                             }
                             changed_();
                           },
@@ -300,13 +306,15 @@ PhoneNotes::Problem PhoneNotes::Rename(std::string_view path, std::string_view n
 }
 
 PhoneNotes::Problem PhoneNotes::RenameEntry(const Entry& entry, const std::filesystem::path& to) {
-  const Change change(*this, {entry.path, to});
+  const Change change(*this, {entry.path, to, notes::ReminderPlace(root_, entry.path), notes::ReminderPlace(root_, to)});
   std::error_code error;
   if (!notes::RenameEntryExclusive(entry.path, to, &error)) {
     return CouldNot("rename", entry.folder, entry.name, error);
   }
   notes::CarryHistory(root_, entry.path, to);
-  change.Report({.ops = {TreeOp{.kind = TreeOp::Kind::Rename, .path = entry.path, .new_path = to}}, .written = {}});
+  notes::SyncedChanges done{.ops = notes::CarryReminders(root_, entry.path, to), .written = {}};
+  done.ops.push_back(TreeOp{.kind = TreeOp::Kind::Rename, .path = entry.path, .new_path = to});
+  change.Report(done);
   return std::nullopt;
 }
 
@@ -332,14 +340,18 @@ PhoneNotes::Problem PhoneNotes::Move(std::string_view path, std::string_view des
 }
 
 PhoneNotes::Problem PhoneNotes::MoveNote(const Entry& note, const std::filesystem::path& destination) {
-  const Change change(*this, {note.path, notes::AttachmentsFolder(note.path.parent_path()),
-                              destination / note.path.filename(), notes::AttachmentsFolder(destination)});
+  const std::filesystem::path to = destination / note.path.filename();
+  const Change change(*this, {note.path, notes::AttachmentsFolder(note.path.parent_path()), to,
+                              notes::AttachmentsFolder(destination), notes::ReminderPlace(root_, note.path),
+                              notes::ReminderPlace(root_, to)});
   const notes::NoteMoveResult result = notes::MoveNote(note.path, destination, {});
   if (!result.moved.has_value()) {
     return CouldNot("move", false, note.name, result.error);
   }
   notes::CarryHistory(root_, result.moved->from, result.moved->to);
-  change.Report(notes::ChangesOf(*result.moved));
+  notes::SyncedChanges done = notes::ChangesOf(*result.moved);
+  std::ranges::move(notes::CarryReminders(root_, result.moved->from, result.moved->to), std::back_inserter(done.ops));
+  change.Report(done);
   if (!result.moved->left_in_source.empty()) {
     return "Could not remove the attachment " + notes::QuotedNoteName(result.moved->left_in_source.front()) +
            " from the note's old folder";
@@ -355,16 +367,26 @@ PhoneNotes::Problem PhoneNotes::Delete(std::string_view path) {
   const std::filesystem::path folder = entry->path.parent_path();
   const std::vector<std::string> attachments =
       entry->folder ? std::vector<std::string>{} : notes::OrphanedAttachments(folder, entry->path, {});
-  const Change change(*this, {entry->path, notes::AttachmentsFolder(folder)});
-  const notes::TrashedNote trashed =
-      notes::TrashNoteWithAttachments(entry->path, attachments, [this](const std::filesystem::path& deleted) {
-        return platform::MovePathToTrashFolder(trash_, deleted, deleted);
-      });
+  const std::filesystem::path reminders = notes::ReminderPlace(root_, entry->path);
+  const Change change(*this, {entry->path, notes::AttachmentsFolder(folder), reminders});
+  const notes::TrashMover trash = [this](const std::filesystem::path& deleted) {
+    return platform::MovePathToTrashFolder(trash_, deleted, deleted);
+  };
+  notes::TrashedNote trashed = notes::TrashNoteWithAttachments(entry->path, attachments, trash);
   if (!trashed.result.ok) {
     return "Could not delete the " + Noun(entry->folder) + " " + notes::QuotedNoteName(entry->name) + ": " +
            trashed.result.error_message;
   }
-  change.Report({.ops = trashed.ops, .written = {}});
+  std::error_code error;
+  const bool had_reminders = std::filesystem::exists(reminders, error);
+  const bool kept_reminders = had_reminders && !trash(reminders).ok;
+  if (had_reminders && !kept_reminders) {
+    trashed.ops.push_back(TreeOp{.kind = TreeOp::Kind::Trash, .path = reminders});
+  }
+  change.Report({.ops = std::move(trashed.ops), .written = {}});
+  if (kept_reminders) {
+    return "Could not delete the reminder of the " + Noun(entry->folder) + " " + notes::QuotedNoteName(entry->name);
+  }
   if (!trashed.kept_attachments.empty()) {
     return "Could not delete the attachment " + notes::QuotedNoteName(trashed.kept_attachments.front()) +
            " of the note " + notes::QuotedNoteName(entry->name);
@@ -407,7 +429,7 @@ PhoneNotes::Problem PhoneNotes::Restore(std::string_view id) {
     return CouldNot("restore", is_folder, name, error);
   }
   const std::filesystem::path& place = *free;
-  const Change change(*this, {place, notes::AttachmentsFolder(place.parent_path())});
+  const Change change(*this, {place, notes::AttachmentsFolder(place.parent_path()), notes::ReminderPlace(root_, place)});
   const platform::TrashOperationResult restored = platform::RestoreFromTrash(*item, place);
   if (!restored.ok) {
     return "Could not restore the " + Noun(is_folder) + " " + notes::QuotedNoteName(name) + ": " + restored.error_message;
@@ -416,6 +438,7 @@ PhoneNotes::Problem PhoneNotes::Restore(std::string_view id) {
   if (!is_folder) {
     RestoreAttachments(place, done);
   }
+  RestoreReminders(*item, place, done);
   change.Report(done);
   return std::nullopt;
 }
@@ -434,6 +457,32 @@ void PhoneNotes::RestoreAttachments(const std::filesystem::path& note, notes::Sy
       done.written.push_back(item.deleted_from);
     }
   }
+}
+
+void PhoneNotes::RestoreReminders(const platform::TrashedPath& deleted, const std::filesystem::path& place,
+                                  notes::SyncedChanges& done) const {
+  const std::filesystem::path reminders = notes::ReminderPlace(root_, deleted.deleted_from);
+  std::vector<platform::TrashedPath> items = platform::ListTrashFolder(trash_);
+  std::ranges::sort(items, {}, &platform::TrashedPath::deleted_at);
+  const auto next_note = std::ranges::find_if(items, [&](const platform::TrashedPath& item) {
+    return item.deleted_from == deleted.deleted_from && item.deleted_at > deleted.deleted_at;
+  });
+  const auto with_it = std::ranges::find_if(items, [&](const platform::TrashedPath& item) {
+    return item.deleted_from == reminders && item.deleted_at >= deleted.deleted_at &&
+           (next_note == items.end() || item.deleted_at < next_note->deleted_at);
+  });
+  const std::filesystem::path restored = notes::ReminderPlace(root_, place);
+  if (with_it == items.end() || !platform::RestoreFromTrash(*with_it, restored).ok) {
+    return;
+  }
+  std::error_code error;
+  if (!std::filesystem::is_directory(restored, error)) {
+    done.written.push_back(restored);
+    return;
+  }
+  notes::SyncedChanges inside = notes::EverythingIn(restored);
+  std::ranges::move(inside.ops, std::back_inserter(done.ops));
+  std::ranges::move(inside.written, std::back_inserter(done.written));
 }
 
 void PhoneNotes::RemoveDeletedBefore(std::chrono::system_clock::time_point cutoff) const {
@@ -562,6 +611,101 @@ PhoneNotes::Problem PhoneNotes::ToggleTask(std::string_view path, std::uint32_t 
   return ProblemOf(note->path, Rewrite(note->path, [&](const std::optional<std::string>& current) {
                      return current.has_value() ? WithTaskToggled(*current, line, shown) : std::nullopt;
                    }));
+}
+
+std::vector<notes::ReminderFile> PhoneNotes::Reminders() const { return notes::ReadReminderFolder(root_).reminders; }
+
+PhoneNotes::Problem PhoneNotes::ChangeReminder(std::string_view path, const notes::ReminderChange& change) const {
+  if (!notes::NamesANote(path)) {
+    return std::string(kGone);
+  }
+  const bool stored = WithGate(
+      [&](project::FileWriteGate& gate) { return notes::ChangeReminderFile(gate, root_, path, change); });
+  return stored ? std::nullopt
+                : Problem("Could not save the reminder of the note " +
+                          notes::QuotedNoteName(std::filesystem::path(path).stem().string()) + ".");
+}
+
+PhoneNotes::Problem PhoneNotes::Remind(std::string_view path, std::string_view when, std::int64_t now) {
+  const std::optional<Entry> note = EntryAt(path);
+  if (!note.has_value() || note->folder) {
+    return std::string(kGone);
+  }
+  const notes::ParsedWhen parsed = notes::ParseReminderWhen(when, now);
+  if (parsed.refusal != notes::WhenRefusal::None) {
+    return notes::DescribeWhenRefusal(parsed.refusal);
+  }
+  const std::vector<notes::ReminderFile> set = Reminders();
+  if (set.size() >= notes::kMaxReminderFiles && std::ranges::find(set, path, &notes::ReminderFile::note) == set.end()) {
+    return std::string(notes::kTooManyReminders);
+  }
+  return ChangeReminder(path, [&](const std::optional<notes::ReminderRecord>&) {
+    return std::optional(notes::NewReminder(parsed.schedule, now));
+  });
+}
+
+PhoneNotes::Problem PhoneNotes::RemoveReminder(std::string_view path, std::int64_t now) {
+  return ChangeReminder(path, [now](const std::optional<notes::ReminderRecord>& held) {
+    return held.has_value() && held->due != 0 ? notes::RemovedReminder(*held, now) : held;
+  });
+}
+
+PhoneNotes::Problem PhoneNotes::SnoozeReminder(std::string_view path, std::int64_t now) {
+  return ChangeReminder(path, [now](const std::optional<notes::ReminderRecord>& held) {
+    return held.has_value() && held->unseen ? std::optional(notes::SnoozedReminder(*held, now)) : held;
+  });
+}
+
+PhoneNotes::Problem PhoneNotes::SeeReminder(std::string_view path, std::int64_t now) {
+  return ChangeReminder(path, [now](const std::optional<notes::ReminderRecord>& held) {
+    return held.has_value() && held->unseen ? notes::SeenReminder(*held, now) : held;
+  });
+}
+
+PhoneNotes::ReminderRound PhoneNotes::RingDue(std::int64_t now) {
+  std::set<std::string, std::less<>> ringing;
+  {
+    std::lock_guard lock(mutex_);
+    ringing = std::exchange(pulled_reminders_, {});
+  }
+  std::vector<notes::ReminderFile> reminders = Reminders();
+  std::vector<notes::ReminderRingClaim> claims;
+  for (const notes::ReminderFile& reminder : reminders) {
+    if (reminder.record.due != 0 && reminder.record.due <= now) {
+      claims.push_back(notes::ReminderRingClaim{.note = reminder.note,
+                                                .expected = reminder.record,
+                                                .rung = notes::RungReminder(reminder.record, now)});
+    }
+  }
+  for (notes::ReminderRingOutcome& outcome :
+       WithGate([&](project::FileWriteGate& gate) { return notes::ClaimReminderRings(gate, root_, claims); })) {
+    const auto claimed = std::ranges::find(reminders, outcome.note, &notes::ReminderFile::note);
+    if (!outcome.on_disk.has_value()) {
+      reminders.erase(claimed);
+      continue;
+    }
+    claimed->record = *outcome.on_disk;
+    if (outcome.won) {
+      ringing.insert(std::move(outcome.note));
+    }
+  }
+  ReminderRound round;
+  for (const auto& [note, record] : reminders) {
+    if (record.due > now && (!round.next_due.has_value() || record.due < *round.next_due)) {
+      round.next_due = record.due;
+    }
+    if (!record.unseen) {
+      continue;
+    }
+    const std::filesystem::path path = root_ / note;
+    const std::string text = util::ReadTextFile(path).value_or(std::string());
+    round.unseen.push_back(UnseenReminder{
+        .note = note,
+        .title = notes::RingSummary(path.stem().string(), record.changed, now, notes::RingsLate(record.changed, now)),
+        .line = std::string(notes::FirstNoteLine(text)),
+        .rings = ringing.contains(note)});
+  }
+  return round;
 }
 
 NoteRewrite PhoneNotes::Rewrite(const std::filesystem::path& note, const NoteEdit& edit) const {

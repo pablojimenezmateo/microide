@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -60,6 +61,20 @@ struct ReminderFolder {
 [[nodiscard]] ReminderFolder ReadReminderFolder(const std::filesystem::path& notes_root);
 [[nodiscard]] bool StoreReminderFile(FileWriteGate& gate, const std::filesystem::path& notes_root,
                                      std::string_view note, const std::optional<ReminderRecord>& record);
+
+[[nodiscard]] ReminderRecord NewReminder(const ReminderSchedule& schedule, std::int64_t now);
+[[nodiscard]] std::optional<ReminderRecord> RemovedReminder(ReminderRecord held, std::int64_t now);
+[[nodiscard]] ReminderRecord SnoozedReminder(ReminderRecord held, std::int64_t now);
+[[nodiscard]] std::optional<ReminderRecord> SeenReminder(ReminderRecord held, std::int64_t now);
+
+using ReminderChange = std::function<std::optional<ReminderRecord>(const std::optional<ReminderRecord>& held)>;
+[[nodiscard]] bool ChangeReminderFile(FileWriteGate& gate, const std::filesystem::path& notes_root,
+                                      std::string_view note, const ReminderChange& change);
+[[nodiscard]] std::filesystem::path ReminderPlace(const std::filesystem::path& notes_root,
+                                                  const std::filesystem::path& note_or_folder);
+[[nodiscard]] std::vector<FileWriteGate::TreeOp> CarryReminders(const std::filesystem::path& notes_root,
+                                                                const std::filesystem::path& from,
+                                                                const std::filesystem::path& to);
 
 [[nodiscard]] ReminderRecord RungReminder(const ReminderRecord& due, std::int64_t now);
 [[nodiscard]] std::vector<ReminderRingOutcome> ClaimReminderRings(FileWriteGate& gate,

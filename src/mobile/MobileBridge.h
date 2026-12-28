@@ -93,6 +93,14 @@ MI_EXPORT char* mi_notes_append(MiNotes* notes, MiText path, MiText text);
 MI_EXPORT char* mi_notes_save(MiNotes* notes, MiText path, MiText base, MiText text);
 MI_EXPORT int mi_notes_was_saved(MiNotes* notes, MiText path, MiText base, MiText text);
 MI_EXPORT char* mi_notes_toggle_task(MiNotes* notes, MiText path, int line, MiText shown);
+MI_EXPORT char* mi_reminder_choices(void);
+MI_EXPORT char* mi_reminder_preview(MiText note, MiText when, long long now);
+MI_EXPORT char* mi_notes_reminders(MiNotes* notes, long long now);
+MI_EXPORT char* mi_notes_remind(MiNotes* notes, MiText path, MiText when, long long now);
+MI_EXPORT char* mi_notes_remove_reminder(MiNotes* notes, MiText path, long long now);
+MI_EXPORT char* mi_notes_snooze_reminder(MiNotes* notes, MiText path, long long now);
+MI_EXPORT char* mi_notes_see_reminder(MiNotes* notes, MiText path, long long now);
+MI_EXPORT char* mi_notes_ring_due(MiNotes* notes, long long now);
 
 MI_EXPORT void mi_free(char* text);
 

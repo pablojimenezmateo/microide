@@ -139,6 +139,20 @@ internal fun noteBlockFrom(json: JSONObject): NoteBlock {
 internal fun noteReadingFrom(json: JSONObject): NoteReading =
     NoteReading(json.getString("text"), json.getJSONArray("blocks").objects { noteBlockFrom(it) })
 
+internal fun reminderChoicesFrom(json: JSONObject): List<ReminderChoice> =
+    json.getJSONArray("choices").objects { ReminderChoice(it.getString("label"), it.getString("when")) }
+
+internal fun noteRemindersFrom(json: JSONObject): List<NoteReminder> =
+    json.getJSONArray("reminders").objects { NoteReminder(it.getString("note"), it.getString("label"), it.getBoolean("unseen")) }
+
+internal fun reminderRoundFrom(json: JSONObject): ReminderRound =
+    ReminderRound(
+        unseen = json.getJSONArray("unseen").objects {
+            UnseenReminder(it.getString("note"), it.getString("title"), it.getString("line"), it.getBoolean("rings"))
+        },
+        nextDue = json.getLong("next_due").takeIf { it != 0L },
+    )
+
 internal fun deletedNotesFrom(json: JSONObject): List<DeletedNote> =
     json.getJSONArray("deleted").objects {
         DeletedNote(it.getString("id"), it.getString("name"), it.getString("folder"), it.getBoolean("is_folder"), it.getLong("deleted_ms"))

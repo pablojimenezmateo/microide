@@ -17,7 +17,6 @@ namespace microide::workspace {
 
 inline constexpr std::string_view kNoteReminderNotificationPrefix = "note.reminder:";
 inline constexpr std::string_view kNoteReminderAlarmFailedKey = "note.reminder.alarm";
-inline constexpr std::string_view kTooManyNoteReminders = "Too many reminders are set: remove one first.";
 
 struct NoteReminderServiceTestAccess;
 
@@ -81,8 +80,6 @@ class NoteReminderService {
   [[nodiscard]] static project::notes::ReminderRecord RecordOf(const Reminder& reminder);
   [[nodiscard]] static bool Usable(const Reminder& reminder);
   [[nodiscard]] static std::string NoteName(const std::filesystem::path& note);
-  [[nodiscard]] static std::string PromptPreview(const std::filesystem::path& note, std::string_view when,
-                                                 std::int64_t now);
 
  private:
   friend struct NoteReminderServiceTestAccess;
@@ -91,6 +88,7 @@ class NoteReminderService {
   [[nodiscard]] std::filesystem::path PathOf(std::string_view key) const;
   Reminder* FindKey(std::string_view key);
   void EraseKey(std::string_view key);
+  void Hold(const std::string& key, const std::optional<project::notes::ReminderRecord>& record);
   void FollowFolderRename(const std::filesystem::path& from, const std::filesystem::path& to);
   [[nodiscard]] std::vector<Reminder*> RemindersUnder(std::string_view folder);
   enum class Firing : std::uint8_t { WhileRunning, AtLaunch };

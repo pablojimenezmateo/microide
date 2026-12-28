@@ -8,13 +8,8 @@
 #include "util/InvokeIfSet.h"
 
 namespace microide::workspace {
-namespace {
 
 namespace notes = project::notes;
-
-constexpr std::int64_t kOverdueAfterSeconds = 60;
-
-}
 
 NoteReminderService::NoteReminderService(std::filesystem::path notes_root, Operations operations)
     : notes_root_(std::move(notes_root).lexically_normal()), operations_(std::move(operations)) {}
@@ -84,6 +79,14 @@ NoteReminderService::Reminder ReminderOf(std::string note, const notes::Reminder
       .changed = record.changed};
 }
 
+}
+
+void NoteReminderService::Hold(const std::string& key, const std::optional<notes::ReminderRecord>& record) {
+  if (record.has_value()) {
+    *FindKey(key) = ReminderOf(key, *record);
+  } else {
+    EraseKey(key);
+  }
 }
 
 void NoteReminderService::Restore(std::vector<project::notes::ReminderFile> files, LaunchRings rings) {
@@ -177,17 +180,13 @@ bool NoteReminderService::Set(const std::filesystem::path& note, const Schedule&
       (schedule.repeat.has_value() && !notes::ValidReminderRepeat(*schedule.repeat))) {
     return false;
   }
-  Reminder* reminder = FindKey(*key);
-  if (reminder == nullptr) {
+  if (FindKey(*key) == nullptr) {
     if (reminders_.size() >= notes::kMaxReminderFiles) {
       return false;
     }
-    reminder = &reminders_.emplace_back(Reminder{.note = *key});
+    reminders_.push_back(Reminder{.note = *key});
   }
-  reminder->due = schedule.due;
-  reminder->repeat = schedule.repeat;
-  reminder->unseen = false;
-  reminder->changed = Now();
+  Hold(*key, notes::NewReminder(schedule, Now()));
   if (operations_.dismiss) {
     operations_.dismiss(NotificationKey(*key));
   }
@@ -201,24 +200,9 @@ std::string NoteReminderService::Remind(const std::filesystem::path& note, std::
     return notes::DescribeWhenRefusal(parsed.refusal);
   }
   if (!Set(note, parsed.schedule)) {
-    return KeyOf(note).has_value() ? std::string(kTooManyNoteReminders) : "Only a note can have a reminder.";
+    return KeyOf(note).has_value() ? std::string(notes::kTooManyReminders) : "Only a note can have a reminder.";
   }
   return {};
-}
-
-std::string NoteReminderService::PromptPreview(const std::filesystem::path& note, std::string_view when,
-                                               std::int64_t now) {
-  const notes::ParsedWhen parsed = notes::ParseReminderWhen(when, now);
-  const std::string name = NoteName(note);
-  if (parsed.refusal != notes::WhenRefusal::None) {
-    return "When should " + name + " remind you? For example " + std::string(notes::kReminderWhenExamples) + ".";
-  }
-  const std::string next = notes::ReminderDateLabel(parsed.schedule.due, now);
-  if (parsed.schedule.repeat.has_value()) {
-    return "Reminds about " + name + " " + notes::ReminderRepeatLabel(*parsed.schedule.repeat) + ", next on " +
-           next + ".";
-  }
-  return "Reminds about " + name + " on " + next + ".";
 }
 
 bool NoteReminderService::Remove(const std::filesystem::path& note) {
@@ -227,12 +211,7 @@ bool NoteReminderService::Remove(const std::filesystem::path& note) {
   if (reminder == nullptr || reminder->due == 0) {
     return false;
   }
-  reminder->due = 0;
-  reminder->repeat.reset();
-  reminder->changed = Now();
-  if (!reminder->unseen) {
-    EraseKey(*key);
-  }
+  Hold(*key, notes::RemovedReminder(RecordOf(*reminder), Now()));
   Committed({*key});
   return true;
 }
@@ -243,9 +222,7 @@ bool NoteReminderService::Snooze(const std::filesystem::path& note) {
   if (reminder == nullptr || !reminder->unseen) {
     return false;
   }
-  reminder->due = Now() + notes::kReminderSnoozeSeconds;
-  reminder->unseen = false;
-  reminder->changed = Now();
+  Hold(*key, notes::SnoozedReminder(RecordOf(*reminder), Now()));
   if (operations_.dismiss) {
     operations_.dismiss(NotificationKey(*key));
   }
@@ -262,13 +239,9 @@ bool NoteReminderService::MarkSeen(const std::filesystem::path& note) {
   if (reminder == nullptr || !reminder->unseen) {
     return false;
   }
-  reminder->unseen = false;
-  reminder->changed = Now();
+  Hold(*key, notes::SeenReminder(RecordOf(*reminder), Now()));
   if (operations_.dismiss) {
     operations_.dismiss(NotificationKey(*key));
-  }
-  if (reminder->due == 0) {
-    EraseKey(*key);
   }
   Committed({*key});
   return true;
@@ -432,10 +405,8 @@ void NoteReminderService::Announce(const Reminder& reminder, std::int64_t was_du
                                    Firing firing) {
   const std::filesystem::path note = PathOf(reminder.note);
   const std::string name = NoteName(note);
-  std::string summary = "Reminder: " + name;
-  if (firing == Firing::AtLaunch || now - was_due >= kOverdueAfterSeconds) {
-    summary += ", was due " + notes::ReminderDateLabel(was_due, now);
-  }
+  std::string summary =
+      notes::RingSummary(name, was_due, now, firing == Firing::AtLaunch || notes::RingsLate(was_due, now));
   if (operations_.notify) {
     const std::string path = note.string();
     operations_.notify(NotificationService::Request{

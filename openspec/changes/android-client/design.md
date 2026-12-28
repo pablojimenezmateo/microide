@@ -328,12 +328,39 @@ list. With the setting off no link and no service exist.
 
 ### D8. Reminders
 
-After reminders travel as files, the phone reads them from the synced tree and
-schedules each next due time as an exact alarm, re-armed after a sync, an edit
-and a reboot. A due reminder is a notification with Snooze 15 min and Open Note.
-Setting one uses `NoteReminders`' parser and label, so the typed phrases and the
-preview are the desktop's. Acknowledging or snoozing writes the reminder's
-file; other machines follow at their next sync.
+After reminders travel as files, the phone reads them from the synced tree. Every
+decision is C++ shared with the desktop: the parser, labels, choices, preview and
+ring wording (`project/NoteReminders`), and what setting, removing, snoozing,
+seeing and ringing make of a reminder's record, the claim of a ring, and a
+reminder's move with its note (`project/NoteReminderFiles`).
+
+Kotlin has one step, `carryOut(round)`: `mi_notes_ring_due` claims what is due and
+answers the unseen reminders and the next due time; the step then posts, leaves or
+takes down one notification per note and arms the one alarm for the next due time.
+The step is idempotent, so it runs whenever something may have changed: after the
+notes open, when the app comes to the screen, after a change made in the app, after
+a sync that brought files (before a background sync reports that it is over), at the
+alarm, and at a reboot, an app update, a change of clock or time zone and a grant of
+exact alarms.
+
+- One alarm for all notes, exact when the user allows it (`SCHEDULE_EXACT_ALARM`,
+  off by default from Android 14), inexact otherwise. The app says once that
+  reminders may ring late, with the way to the setting. Android ends the app and
+  drops its exact alarms when the user takes the permission back, and tells it
+  nothing: the next start or background sync arms the inexact one.
+- No reminder, no cost: `ReminderReceiver` is disabled in the manifest and enabled
+  only while a reminder is pending or unseen, so without one no reboot or clock
+  change starts the app.
+- The alarm, Snooze 15 min and a dismissal use the open app's notes, or open the
+  notes for the moment without a link. The file they write is synced later.
+- A reminder overdue at a reboot or a start rings at once. A desktop waits there for
+  its first sync; the phone may have no network for days, and a ring that a PC
+  already acknowledged is taken down by the next sync.
+- An unseen reminder whose notification is gone (a reboot) is shown again silently.
+- `POST_NOTIFICATIONS` is asked for when the user sets a reminder. When
+  notifications are off the app says that reminders cannot be shown.
+- A deleted note's reminder goes to the phone's Recently deleted with it, unlisted,
+  and comes back with it, as the desktop's Undo does.
 
 ### D9. Building and testing here
 

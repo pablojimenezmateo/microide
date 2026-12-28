@@ -7,6 +7,7 @@ import dev.pjimenez.microide.bridge.KeyKind
 import dev.pjimenez.microide.bridge.KeyRing
 import dev.pjimenez.microide.bridge.Notes
 import dev.pjimenez.microide.deviceName
+import dev.pjimenez.microide.reminders.attendReminders
 import dev.pjimenez.microide.ui.NotesPlace
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -40,6 +41,7 @@ class NotesSyncJob : JobService() {
             PeriodicSync.onWifi(this, params.network),
             open = { bridge.openNotes(device) },
             link = { notes: Notes -> bridge.linkNotes(notes, keys.keystoreKey(KeyKind.Background)) },
+            attend = { notes: Notes -> attendReminders(applicationContext, notes) },
         ) {
             release()
             jobFinished(params, false)

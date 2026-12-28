@@ -237,6 +237,36 @@ bool StoreReminderFile(FileWriteGate& gate, const std::filesystem::path& notes_r
   return PlaceReminderFile(gate, file, *record);
 }
 
+ReminderRecord NewReminder(const ReminderSchedule& schedule, std::int64_t now) {
+  return ReminderRecord{.due = schedule.due, .repeat = schedule.repeat, .unseen = false, .changed = now};
+}
+
+std::optional<ReminderRecord> RemovedReminder(ReminderRecord held, std::int64_t now) {
+  if (!held.unseen) {
+    return std::nullopt;
+  }
+  held.due = 0;
+  held.repeat.reset();
+  held.changed = now;
+  return held;
+}
+
+ReminderRecord SnoozedReminder(ReminderRecord held, std::int64_t now) {
+  held.due = now + kReminderSnoozeSeconds;
+  held.unseen = false;
+  held.changed = now;
+  return held;
+}
+
+std::optional<ReminderRecord> SeenReminder(ReminderRecord held, std::int64_t now) {
+  if (held.due == 0) {
+    return std::nullopt;
+  }
+  held.unseen = false;
+  held.changed = now;
+  return held;
+}
+
 ReminderRecord RungReminder(const ReminderRecord& due, std::int64_t now) {
   ReminderRecord rung = due;
   rung.unseen = true;
@@ -283,6 +313,50 @@ class RingLock {
   bool held_ = false;
 };
 
+}
+
+bool ChangeReminderFile(FileWriteGate& gate, const std::filesystem::path& notes_root, std::string_view note,
+                        const ReminderChange& change) {
+  if (notes_root.empty() || !NamesANote(note)) {
+    return false;
+  }
+  const RingLock lock(notes_root);
+  const std::optional<ReminderRecord> held =
+      ReadReminderFile(notes_root / std::filesystem::path(ReminderFilePath(note)));
+  const std::optional<ReminderRecord> next = change(held);
+  return next == held || StoreReminderFile(gate, notes_root, note, next);
+}
+
+std::filesystem::path ReminderPlace(const std::filesystem::path& notes_root,
+                                    const std::filesystem::path& note_or_folder) {
+  return notes_root / kRemindersFolder / note_or_folder.lexically_relative(notes_root);
+}
+
+std::vector<FileWriteGate::TreeOp> CarryReminders(const std::filesystem::path& notes_root,
+                                                  const std::filesystem::path& from,
+                                                  const std::filesystem::path& to) {
+  using TreeOp = FileWriteGate::TreeOp;
+  std::vector<TreeOp> done;
+  const std::filesystem::path source = ReminderPlace(notes_root, from);
+  const std::filesystem::path target = ReminderPlace(notes_root, to);
+  std::error_code error;
+  if (!std::filesystem::exists(notes_root / kRemindersFolder, error)) {
+    return done;
+  }
+  const RingLock lock(notes_root);
+  if (std::filesystem::remove_all(target, error) > 0 && !error) {
+    done.push_back(TreeOp{.kind = TreeOp::Kind::Delete, .path = target});
+  }
+  if (!std::filesystem::exists(source, error)) {
+    return done;
+  }
+  std::filesystem::create_directories(target.parent_path(), error);
+  if (RenameEntryExclusive(source, target, &error)) {
+    done.push_back(TreeOp{.kind = TreeOp::Kind::Rename, .path = source, .new_path = target});
+  } else {
+    util::Log("note reminders: a reminder could not follow its note to " + target.string() + ": " + error.message());
+  }
+  return done;
 }
 
 std::vector<ReminderRingOutcome> ClaimReminderRings(FileWriteGate& gate, const std::filesystem::path& notes_root,

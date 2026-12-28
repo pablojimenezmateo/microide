@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <ctime>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -12,6 +13,7 @@
 #include "mobile/HostsStore.h"
 #include "mobile/MobileBridge.h"
 #include "mobile/PhoneNotes.h"
+#include "project/NoteReminders.h"
 #include "project/remote/NotesHubOverStream.h"
 #include "util/JsonValue.h"
 #include "util/WakePipe.h"
@@ -48,6 +50,11 @@ std::int64_t UnixMillis(std::chrono::system_clock::time_point time) {
 std::int64_t UnixMillis(std::filesystem::file_time_type time) {
   return UnixMillis(std::chrono::time_point_cast<std::chrono::system_clock::duration>(
       std::chrono::file_clock::to_sys(time)));
+}
+
+std::int64_t InTheZoneOfToday(long long now) {
+  ::tzset();
+  return now;
 }
 
 char* Outcome(const PhoneNotes::Problem& problem) {
@@ -271,6 +278,61 @@ int mi_notes_was_saved(MiNotes* notes, MiText path, MiText base, MiText text) {
 
 char* mi_notes_toggle_task(MiNotes* notes, MiText path, int line, MiText shown) {
   return Outcome(notes->phone.ToggleTask(Text(path), static_cast<std::uint32_t>(line), Text(shown)));
+}
+
+char* mi_reminder_choices(void) {
+  JsonArray choices;
+  for (const auto& [label, when] : microide::project::notes::kReminderChoices) {
+    choices.push_back(JsonObject{{"label", std::string(label)}, {"when", std::string(when)}});
+  }
+  return mobile::Done(JsonObject{{"choices", std::move(choices)}});
+}
+
+char* mi_reminder_preview(MiText note, MiText when, long long now) {
+  const std::string name = std::filesystem::path(Text(note)).stem().string();
+  return mobile::Done(
+      JsonObject{{"text", microide::project::notes::ReminderPreview(name, Text(when), InTheZoneOfToday(now))}});
+}
+
+char* mi_notes_reminders(MiNotes* notes, long long now) {
+  const std::int64_t at = InTheZoneOfToday(now);
+  JsonArray reminders;
+  for (const auto& [note, record] : notes->phone.Reminders()) {
+    std::string label;
+    if (record.due != 0) {
+      label = microide::project::notes::ReminderLabel({.due = record.due, .repeat = record.repeat}, at);
+    }
+    reminders.push_back(JsonObject{{"note", note}, {"label", std::move(label)}, {"unseen", record.unseen}});
+  }
+  return mobile::Done(JsonObject{{"reminders", std::move(reminders)}});
+}
+
+char* mi_notes_remind(MiNotes* notes, MiText path, MiText when, long long now) {
+  return Outcome(notes->phone.Remind(Text(path), Text(when), InTheZoneOfToday(now)));
+}
+
+char* mi_notes_remove_reminder(MiNotes* notes, MiText path, long long now) {
+  return Outcome(notes->phone.RemoveReminder(Text(path), now));
+}
+
+char* mi_notes_snooze_reminder(MiNotes* notes, MiText path, long long now) {
+  return Outcome(notes->phone.SnoozeReminder(Text(path), now));
+}
+
+char* mi_notes_see_reminder(MiNotes* notes, MiText path, long long now) {
+  return Outcome(notes->phone.SeeReminder(Text(path), now));
+}
+
+char* mi_notes_ring_due(MiNotes* notes, long long now) {
+  PhoneNotes::ReminderRound round = notes->phone.RingDue(InTheZoneOfToday(now));
+  JsonArray unseen;
+  for (PhoneNotes::UnseenReminder& reminder : round.unseen) {
+    unseen.push_back(JsonObject{{"note", std::move(reminder.note)},
+                                {"title", std::move(reminder.title)},
+                                {"line", std::move(reminder.line)},
+                                {"rings", reminder.rings}});
+  }
+  return mobile::Done(JsonObject{{"unseen", std::move(unseen)}, {"next_due", round.next_due.value_or(0)}});
 }
 
 }

@@ -33,6 +33,9 @@ class Phone:
         read = self._run(f'cat "files/notes/{relative}"')
         return read.stdout if read.returncode == 0 else None
 
+    def holds(self, relative):
+        return self._run(f'test -f "files/notes/{relative}"').returncode == 0
+
     def write(self, relative, text):
         written = self._run(f'cat > "files/notes/{relative}"', text)
         if written.returncode != 0:
@@ -243,6 +246,30 @@ def stopped_app_flow(machines, device, package):
     await_background_links(sshd, 1, "with the app back on the screen")
 
 
+def reminder_flow(machines, device, end_in_background, package):
+    log("two machines: a reminder set on the PC rings on the phone with the app closed, a snooze there reaches the PC")
+    note = f"{FOLDER}/reminded.md"
+    reminder = f".reminders/{note}"
+    device.shell(f"pm grant {package} android.permission.POST_NOTIFICATIONS")
+    machines.pc.write(note, "call the plumber\n")
+    machines.everywhere(note, "call the plumber\n")
+    end_in_background(device)
+    machines.pc.command("open", str(machines.pc.notes / note))
+    machines.pc.command("notes-remind", "2m")
+    due = machines.pc.reminder(note)["due"]
+    machines.pc.sync()
+    run_periodic_sync(machines, device, package, reminder, "closed")
+    machines.wait(f"the phone holds {reminder}", lambda: {"phone": machines.phone.holds(reminder)}, True)
+    end_in_background(device)
+    device.shell("cmd statusbar expand-notifications")
+    device.wait_start("Reminder: reminded", timeout=180)
+    device.tap("Snooze 15 min")
+    device.shell("cmd statusbar collapse")
+    device.shell(f"am start -W -n {package}/.MainActivity")
+    device.wait("Hosts")
+    machines.wait("the PC's reminder is snoozed", lambda: {"PC": machines.pc.reminder(note).get("due", 0) > due}, True)
+
+
 def two_machine_flows(device, sshd, pc, package, end_in_background):
     hub = sshd.home / ".local/share/microide/notes"
     machines = Machines(sshd, hub, pc, Phone(device, package))
@@ -258,3 +285,5 @@ def two_machine_flows(device, sshd, pc, package, end_in_background):
     device.wait("Hosts")
     stopped_app_flow(machines, device, package)
     closed_app_flow(machines, device, end_in_background, package)
+    device.wait("Hosts")
+    reminder_flow(machines, device, end_in_background, package)

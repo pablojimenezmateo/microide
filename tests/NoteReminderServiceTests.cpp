@@ -166,7 +166,7 @@ void TestTheCapIsReported() {
     Expect(h.service.Set(kRoot / "General" / ("n" + std::to_string(i) + ".md"), {.due = h.now + 60}),
            "a reminder below the cap is set");
   }
-  Expect(h.service.Remind(kPlan, "1h") == workspace::kTooManyNoteReminders, "a reminder past the cap is refused");
+  Expect(h.service.Remind(kPlan, "1h") == notes::kTooManyReminders, "a reminder past the cap is refused");
   Expect(h.service.Remind(kRoot / "General" / "n0.md", "2h").empty(), "replacing an existing one is not");
   Expect(h.service.Remind(kPlan, "whenever") == notes::DescribeWhenRefusal(notes::WhenRefusal::Unreadable),
          "an unreadable time says so");

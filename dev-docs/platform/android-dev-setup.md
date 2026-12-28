@@ -112,7 +112,8 @@ its own (`tools/android/pc_client.py`). `tools/android/two_machines.py` then has
 both machines edit one note (a merge), change the same line (the phone's text in a
 conflict copy, shown as kept twice), delete a note each way (the PC's delete in the
 phone's Recently deleted), edit while the sshd is stopped, and sync with the app
-closed (the periodic job, run through `cmd jobscheduler run`). Each step waits, with
+closed (the periodic job, run through `cmd jobscheduler run`), and last lets a
+reminder set on the PC ring on the phone with the app closed and snoozes it there. Each step waits, with
 a bound, for what it expects on the hub, the PC and the phone. Its host is a
 private sshd on a free loopback port, with its HOME under
 `~/.cache/microide-android-qa` and this tree's `microide-server` installed there;
@@ -123,6 +124,18 @@ are stopped whatever happens; a failure saves a screenshot to the out directory.
 `--serial` drives an emulator that is already up (no boot, no instrumentation
 tests, left running): the quick loop while writing a flow. The keys flows wait out
 the 1 min unlock window twice, so a run takes about 6 minutes after the boot.
+
+## The app's permissions
+
+| permission | used for | asked |
+| --- | --- | --- |
+| `INTERNET`, `ACCESS_NETWORK_STATE` | the hosts; whether a background sync is on Wi-Fi | never, granted at install |
+| `RECEIVE_BOOT_COMPLETED` | the hourly sync's job and the reminders' alarm after a reboot | never, granted at install |
+| `POST_NOTIFICATIONS` | a reminder's notification | when the user sets a reminder |
+| `SCHEDULE_EXACT_ALARM` | a reminder on time | the app says once that it is off, with the way to the setting |
+
+`adb shell dumpsys alarm | grep dev.pjimenez.microide` shows the one alarm; without a
+reminder there is none, and `ReminderReceiver` is disabled.
 
 ## The bridge's tests on Linux
 

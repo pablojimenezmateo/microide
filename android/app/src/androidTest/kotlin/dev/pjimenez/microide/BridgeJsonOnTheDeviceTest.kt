@@ -6,9 +6,13 @@ import dev.pjimenez.microide.bridge.hostFrom
 import dev.pjimenez.microide.bridge.hostTerminalFrom
 import dev.pjimenez.microide.bridge.hostTerminalsFrom
 import dev.pjimenez.microide.bridge.keyCheckFrom
+import dev.pjimenez.microide.bridge.noteRemindersFrom
 import dev.pjimenez.microide.bridge.notesNewsFrom
 import dev.pjimenez.microide.bridge.notesSyncFrom
+import dev.pjimenez.microide.bridge.reminderChoicesFrom
+import dev.pjimenez.microide.bridge.reminderRoundFrom
 import dev.pjimenez.microide.bridge.savedKeysFrom
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -77,6 +81,22 @@ class BridgeJsonOnTheDeviceTest {
     fun anAnswerSaysWhetherItIsOkAndARefusalSaysWhy() {
         assertThrows(JSONException::class.java) { answer("{}") }
         assertThrows(JSONException::class.java) { answer("""{"ok":false}""") }
+    }
+
+    @Test
+    fun aReminderWithoutAnyOfItsFieldsIsAnError() {
+        val round = """{"unseen":[{"note":"a.md","title":"Reminder: a","line":"","rings":true}],"next_due":0}"""
+        assertEveryFieldIsRequired(round) { reminderRoundFrom(it) }
+        assertNull("no reminder is pending", reminderRoundFrom(JSONObject(round)).nextDue)
+        assertEveryFieldIsRequired("""{"note":"a.md","title":"Reminder: a","line":"","rings":true}""") {
+            reminderRoundFrom(JSONObject(round).put("unseen", JSONArray().put(it)))
+        }
+        assertEveryFieldIsRequired("""{"note":"a.md","label":"14:30","unseen":false}""") {
+            noteRemindersFrom(JSONObject().put("reminders", JSONArray().put(it)))
+        }
+        assertEveryFieldIsRequired("""{"label":"Remind in 1 Hour","when":"1h"}""") {
+            reminderChoicesFrom(JSONObject().put("choices", JSONArray().put(it)))
+        }
     }
 
     @Test

@@ -105,4 +105,20 @@ object NativeBridge {
     @JvmStatic external fun notesWasSaved(handle: Long, path: String, base: String, text: String): Boolean
 
     @JvmStatic external fun notesToggleTask(handle: Long, path: String, line: Int, shown: String): String
+
+    @JvmStatic external fun reminderChoices(): String
+
+    @JvmStatic external fun reminderPreview(note: String, typed: String, now: Long): String
+
+    @JvmStatic external fun notesReminders(handle: Long, now: Long): String
+
+    @JvmStatic external fun notesRemind(handle: Long, path: String, typed: String, now: Long): String
+
+    @JvmStatic external fun notesRemoveReminder(handle: Long, path: String, now: Long): String
+
+    @JvmStatic external fun notesSnoozeReminder(handle: Long, path: String, now: Long): String
+
+    @JvmStatic external fun notesSeeReminder(handle: Long, path: String, now: Long): String
+
+    @JvmStatic external fun notesRingDue(handle: Long, now: Long): String
 }

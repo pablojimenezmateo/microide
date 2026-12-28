@@ -92,6 +92,10 @@ class PcClient:
         path = self.notes / relative
         return path.read_text() if path.is_file() else None
 
+    def reminder(self, relative):
+        held = self.app.query("note-clock")["reminders"]
+        return next((reminder for reminder in held if reminder["note"] == relative), {})
+
     def copies(self, relative):
         path = self.notes / relative
         return sorted(copy.read_text() for copy in path.parent.glob(f"{path.stem} (conflict*{path.suffix}"))
