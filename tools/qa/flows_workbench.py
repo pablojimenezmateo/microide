@@ -726,7 +726,41 @@ def flow_maximized_terminal_survives(app: q.App) -> None:
     app.expect(not app.ui()["panel"]["maximized"], "and restores on request")
 
 
+def flow_commit_warnings(app: q.App) -> None:
+    """Committing what the checks warn about asks first: Cancel commits nothing and
+    keeps the message, Commit Anyway makes the commit with only what is staged."""
+    subject = "qa: " + "a subject longer than a log line shows " * 2 + "end"
+    write(app, "src/main.cpp", read(app, "src/main.cpp") + "// staged\n")
+    git(app, "add", "src/main.cpp")
+    write(app, "src/main.cpp", read(app, "src/main.cpp") + "// not staged\n")
+    write(app, "notes/untracked.txt", "left out\n")
+    before = git(app, "rev-parse", "HEAD").strip()
+    app.key("ctrl+shift+g")
+    app.wait_until(lambda: any(e["name"].startswith("row:git/Staged") for e in app.elements("row")), 5.0, "the staged group")
+    app.click_named("button:git/commit")
+    field = app.wait_for("field:git/subject", 3.0)
+    if not app.expect(field is not None, "Commit opens the message panel"):
+        return
+    app.click(*app.center(field))
+    app.type(subject)
+    for choice in ("Cancel", "Commit Anyway"):
+        app.key("ctrl+Return")
+        if not app.wait_until(lambda: bool(app.elements("button", f"button:prompt/{choice}")), 5.0, f"the warnings to be asked about ({choice})"):
+            return
+        step(app, f"asked, {choice}", 0.2)
+        app.click_named(f"button:prompt/{choice}")
+        app.wait_until(lambda: not app.elements("button", "button:prompt/"), 3.0, f"{choice} to close the question")
+        if choice == "Cancel":
+            app.settle(0.3)
+            app.expect(git(app, "rev-parse", "HEAD").strip() == before, "Cancel commits nothing")
+            app.expect(app.field_text("field:git/subject") == subject, "and keeps the message", app.field_text("field:git/subject"))
+    app.wait_until(lambda: git(app, "log", "-1", "--format=%s").strip() == subject, 6.0, "the commit to be made")
+    made = git(app, "show", "HEAD")
+    app.expect("+// staged" in made and "not staged" not in made and "left out" not in made, "with only what was staged", made)
+
+
 FLOWS: dict[str, Callable[[q.App], None]] = {
+    "wb-commit-warnings": flow_commit_warnings,
     "wb-quick-open": flow_quick_open,
     "wb-command-palette": flow_command_palette,
     "wb-tree": flow_tree,

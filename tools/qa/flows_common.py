@@ -187,6 +187,30 @@ def wait_toasts_clear(app: q.App) -> None:
     app.wait_until(lambda: not messages(app), 6.0, "the earlier toasts to expire")
 
 
+def recent_notifications(app: q.App) -> list[dict]:
+    """Every notification posted lately, the ones that left the screen too."""
+    return app.query("notifications", {"recent": True})
+
+
+def install_plugins(app: q.App, sources: dict[str, str]) -> str:
+    """Writes `<name>/init.lua` for every source into the instance's own plugin
+    folder and reloads, as a plugin's author does; the summary the reload posts.
+    From the recent notifications, by posting number: a toast can be gone, or an
+    earlier reload's still there, when the next poll looks at the screen."""
+    for name, source in sources.items():
+        folder = app.work / "config" / "microide" / "plugins" / name
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "init.lua").write_text(source)
+    posted = max((n.get("seq", 0) for n in recent_notifications(app)), default=0)
+    app.send("plugins-reload")
+
+    def summary() -> str:
+        return next((n["message"] for n in recent_notifications(app)
+                     if n.get("seq", 0) > posted and " plugin" in n["message"] and "Loaded " in n["message"]), "")
+    app.wait_until(lambda: bool(summary()), 15.0, "the plugins to be loaded again")
+    return summary()
+
+
 # ---- window size ---------------------------------------------------------------
 
 def resize_window(app: q.App, width: int, height: int) -> None:

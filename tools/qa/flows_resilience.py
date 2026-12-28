@@ -259,7 +259,53 @@ def flow_state_dump(app: q.App) -> None:
                "a config dump counts the setting the session wrote")
 
 
+def flow_quit_cannot_keep_text(app: q.App) -> None:
+    """Quitting while the session cannot be written (the disk is full for it)
+    would lose unsaved text, so it asks: Cancel stays, Save all writes the files
+    of every project, the one behind included, and then quits."""
+    assert app.project is not None
+    behind = app.work / "behind"
+    (behind / "notes").mkdir(parents=True)
+    (behind / "notes" / "far.txt").write_text("far\n")
+    app.send("project-open", str(behind))
+    app.wait_until(lambda: len(app.query("projects") or []) == 2, 8.0, "the second project to open")
+    app.send("open", str(behind / "notes" / "far.txt"))
+    app.wait_until(lambda: app.text() == "far\n", 5.0, "its file to open")
+    app.click_text(1, 1)
+    app.query("crash-points", {"arm": "fail=ENOSPC:durable.renaming@session#0"})
+    app.type("edited ")
+    app.send("project-open", str(app.project))
+    open_file(app, "notes/near.txt", "near\n")
+    app.click_text(1, 1)
+    app.type("edited ")
+    app.wait_until(lambda: app.text() == "edited near\n", 3.0, "the edit to land")
+
+    def choose(choice: str) -> bool:
+        if not app.wait_until(lambda: app.ui().get("modal") == "unsaved-prompt", 5.0, "the quit to ask"):
+            return False
+        button = next((e for e in app.elements("button", prefix="button:prompt/") if e.get("label", "").startswith(choice)), None)
+        if app.expect(button is not None, f"the prompt offers {choice}", f"{app.elements('button', prefix='button:prompt/')}"):
+            app.click(*app.center(button))
+        return button is not None
+
+    app.send("quit")
+    if not choose("Cancel"):
+        return
+    app.wait_until(lambda: app.ui().get("modal") is None, 3.0, "Cancel to stay")
+    app.expect(app.text() == "edited near\n" and read(app, "notes/near.txt") == "near\n", "with everything as it was")
+    step(app, "stayed", 0.2)
+    app.send("quit")
+    if not choose("Save"):
+        return
+    app.expect(app.wait_gone(15.0 * q.SLOW_FACTOR), "Save all writes and quits")
+    app.expect(read(app, "notes/near.txt") == "edited near\n", "the front project's file is saved", read(app, "notes/near.txt"))
+    app.expect((behind / "notes" / "far.txt").read_text() == "edited far\n", "and the one behind it",
+               (behind / "notes" / "far.txt").read_text())
+    app.crash_and_relaunch()
+
+
 FLOWS: dict[str, Callable[[q.App], None]] = {
+    "quit-cannot-keep-text": flow_quit_cannot_keep_text,
     "state-dump": flow_state_dump,
     "big-repo": flow_big_repo,
     "huge-file": flow_huge_file,
