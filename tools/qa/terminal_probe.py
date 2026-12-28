@@ -20,6 +20,7 @@ from pathlib import Path
 ANSWER_SECONDS = 10.0
 RESET = "\x1bc\x1b[?1049h\x1b[H"
 CURSOR = "\x1b[6n"
+FOCUS_REPORTS_ON = "\x1b[?1004h"
 
 
 def cursor_cases(rows: int, columns: int) -> list[tuple[str, tuple[int, int]]]:
@@ -63,16 +64,25 @@ def reply_cases() -> list[tuple[str, str]]:
 
 class Terminal:
     def __init__(self) -> None:
-        self.input, self.output = sys.stdin.fileno(), sys.stdout.fileno()
+        self.input, self.output = 0, 1
+        self.asked_for_focus_reports = False
 
     def ask(self, sent: str, pattern: str) -> str:
-        """What answers `sent`: as far as `pattern`, or all there was."""
+        """What answers `sent`: as far as `pattern`, or all there was. A program that
+        asked for focus reports is told at once whether it has the focus, before the
+        answer or after it (soak 1cd9de84ec88): such a report is not part of one."""
+        self.asked_for_focus_reports |= FOCUS_REPORTS_ON in sent
         os.write(self.output, sent.encode())
         got = ""
         while not re.fullmatch(pattern, got):
             if not select.select([self.input], [], [], ANSWER_SECONDS)[0]:
                 break
-            got += os.read(self.input, 1024).decode(errors="replace")
+            came = os.read(self.input, 1024).decode(errors="replace")
+            if not came:
+                break
+            got += came
+            if self.asked_for_focus_reports:
+                got = re.sub(r"\x1b\[[IO]", "", got)
         return got
 
 
