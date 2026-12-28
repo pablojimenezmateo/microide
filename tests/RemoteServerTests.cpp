@@ -46,6 +46,7 @@
 #include <linux/sock_diag.h>
 #include <netinet/tcp.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -385,6 +386,16 @@ void TestAttachStartsOnDemandAndTheServerIdlesOut() {
          "the on-demand server idles out and removes its socket");
 }
 
+bool PipeTakesNoMore(int read_end) {
+  const int write_end =
+      ::open(("/proc/self/fd/" + std::to_string(read_end)).c_str(), O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+  Expect(write_end >= 0, "the pipe's other end opens");
+  pollfd room{write_end, POLLOUT, 0};
+  const int ready = ::poll(&room, 1, 0);
+  ::close(write_end);
+  return ready == 0;
+}
+
 void TestAttachDeliversWhatAClientThatStoppedReadingSaid() {
   ShortTempDir temp;
   const std::filesystem::path dir = temp.path() / "s";
@@ -405,15 +416,21 @@ void TestAttachDeliversWhatAClientThatStoppedReadingSaid() {
     while (::send(server, output.data(), output.size(), MSG_NOSIGNAL) > 0) {
     }
   };
-  const int pipe_bytes = ::fcntl(attach.stdout_fd(), F_GETPIPE_SZ);
-  Expect(WaitUntil(
-             [&] {
-               keep_sending();
-               int unread = 0;
-               return ::ioctl(attach.stdout_fd(), FIONREAD, &unread) == 0 && unread >= pipe_bytes;
-             },
-             std::chrono::seconds(20)),
-         "the server sends more than the client, which reads nothing, has room for");
+  const std::string uneven(3000, 'u');
+  Expect(::send(server, uneven.data(), uneven.size(), MSG_NOSIGNAL) == static_cast<ssize_t>(uneven.size()),
+         "the server starts with a piece that fills no whole page");
+  Await(
+      [&] {
+        int unread = 0;
+        return ::ioctl(attach.stdout_fd(), FIONREAD, &unread) == 0 && unread == static_cast<int>(uneven.size());
+      },
+      "attach passes that piece on by itself");
+  Await(
+      [&] {
+        keep_sending();
+        return PipeTakesNoMore(attach.stdout_fd());
+      },
+      "the server sends more than the client, which reads nothing, has room for");
 
   Expect(attach.Write("close it"), "the client says its last words");
   attach.CloseStdin();

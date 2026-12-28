@@ -30,7 +30,7 @@ tests/RemoteHostViewTests.cpp	2
 tests/RemoteLauncherTests.cpp	21
 tests/RemotePeerTests.cpp	15
 tests/RemoteProcessTests.cpp	7
-tests/RemoteServerTests.cpp	28
+tests/RemoteServerTests.cpp	27
 tests/RemoteTerminalRestoreTests.cpp	19
 tests/RemoteTerminalTests.cpp	64
 tests/RemoteWorkspaceTests.cpp	6
