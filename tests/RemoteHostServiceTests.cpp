@@ -2991,6 +2991,43 @@ void TestOpenFolderOnHostEditsTheHostTree() {
   RemoveFakeMaster(target);
 }
 
+void TestAMirrorWhoseRecordIsDamagedSaysSoInTheStatus() {
+  FakeSshHost host;
+  const std::filesystem::path host_root = host.home / "src" / "damaged";
+  WriteFile(host_root / "main.c", "int main(void) { return 0; }\n");
+  const std::string target = "dev@fake-damaged-" + std::to_string(::getpid());
+  const std::string spec = target + ":" + host_root.string();
+  std::filesystem::path meta;
+  {
+    WorkspaceShell first;
+    PointAtFakeHost(first, host);
+    Expect(WorkspaceShellTestAccess::ExecuteCommandLine(first, "remote-open " + spec), "the remote folder opens");
+    Await([&] {
+                 Pump(first);
+                 return MirrorIsSynced(first);
+               },
+          "the mirror fills from the host");
+    meta = WorkspaceShellTestAccess::ProjectRoot(first).parent_path() / "meta";
+  }
+  for (const char* record : {"state", "state.bak"}) {
+    WriteFile(meta / record, "junk");
+  }
+  WorkspaceShell shell;
+  PointAtFakeHost(shell, host);
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open " + spec), "it opens again");
+  const auto remote_status = [&] { return WorkspaceShellTestAccess::ControlQuery(shell, "status")["remote"]; };
+  Await([&] {
+               Pump(shell);
+               return WhatTheShellSaid(shell).find("is unreadable") != std::string::npos;
+             },
+        "the user is told that the record cannot be read");
+  Expect(remote_status()["error"].AsString().find("is unreadable") != std::string::npos,
+         "the status gives the same reason: " + util::SerializeJson(remote_status()));
+  Expect(remote_status()["state"].AsString() == "sync-failed",
+         "and does not say it is still syncing: " + util::SerializeJson(remote_status()));
+  RemoveFakeMaster(target);
+}
+
 void TestASaveIntoAMirrorFromALocalProjectReachesTheHost() {
   FakeSshHost host;
   const std::filesystem::path host_root = host.home / "src" / "routed";
@@ -3242,6 +3279,8 @@ void RegisterRemoteHostServiceTests(std::vector<TestCase>& tests) {
           TestRemoveMirrorDeletesAClosedMirrorAndKeepsUnsentSaves);
   AddTest(tests, "RemoteHostService/OpenFolderOnHostEditsTheHostTree",
           TestOpenFolderOnHostEditsTheHostTree);
+  AddTest(tests, "RemoteHostService/AMirrorWhoseRecordIsDamagedSaysSoInTheStatus",
+          TestAMirrorWhoseRecordIsDamagedSaysSoInTheStatus);
   AddTest(tests, "RemoteHostService/ASaveIntoAMirrorFromALocalProjectReachesTheHost",
           TestASaveIntoAMirrorFromALocalProjectReachesTheHost);
 }

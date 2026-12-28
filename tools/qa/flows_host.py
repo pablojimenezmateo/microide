@@ -364,6 +364,8 @@ def flow_host_damaged_mirror(app: q.App) -> None:
             host.open()
             app.wait_until(lambda: any(f"{meta / 'state'} is unreadable" in said for said in messages(app)), 15.0,
                            "the unreadable record to be named")
+            app.wait_until(lambda: host.remote().get("state") == "sync-failed", 10.0, "the status to say that the sync failed")
+            app.expect("is unreadable" in host.remote().get("error", ""), "and why", f"{host.remote()}")
             app.expect((mirror / "main.txt").read_text() == "changed on the host\n", "the files here are as they were")
             app.expect((host.root / "main.txt").read_text() == "changed on the host\n", "and those on the host")
         app.send("project-close")
