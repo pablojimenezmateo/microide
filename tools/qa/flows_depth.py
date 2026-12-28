@@ -77,8 +77,10 @@ def flow_terminal_programs(app: q.App) -> None:
     step(app, "less quit", 0.3)
 
     # vim: insert mode, Escape, an ex command writing the file.
-    app.type("vim -u NONE -N -n vimmed.txt\n")
-    app.wait_until(lambda: "vimmed.txt" in _screen(app, 60) or "~" in _screen(app, 60), 5.0, "vim to start")
+    started_by = "vim -u NONE -N -n vimmed.txt"
+    app.type(started_by + "\n")
+    app.wait_until(lambda: "\n~" in _screen(app, 60) and started_by not in _screen(app, 60), 15.0,
+                   "vim to show its own screen")
     step(app, "vim", 0.5)
     app.key("i")
     step(app, "vim insert", 0.2)
@@ -89,11 +91,13 @@ def flow_terminal_programs(app: q.App) -> None:
     vimmed = app.project / "notes" / "vimmed.txt"
     app.wait_until(lambda: vimmed.exists() and vimmed.read_text() == "written by vim\n", 5.0,
                    "vim to write the file")
+    app.wait_until(lambda: started_by in _screen(app, 60), 5.0, "vim to give the shell its screen back")
     step(app, "vim quit", 0.4)
 
     # Mouse reporting (X10 / SGR off): the click reaches the program as ESC [ M.
     # Press and release: two 6-byte reports, read together so neither reaches the prompt.
-    app.type("printf '\\033[?1000h'; read -rsn12 m; printf '\\033[?1000l'; printf 'got:%q\\n' \"$m\"\n")
+    app.type("printf '\\033[?1000h'; printf 'mouse-%s\\n' on; read -rsn12 m; printf '\\033[?1000l'; printf 'got:%q\\n' \"$m\"\n")
+    app.wait_until(lambda: "mouse-on" in _screen(app, 20), 5.0, "the program to ask for the mouse")
     step(app, "mouse reporting on", 0.6)
     geometry = app.ui().get("terminal") or {}
     if geometry:
