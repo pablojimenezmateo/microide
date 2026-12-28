@@ -575,7 +575,7 @@ TextViewport::ViewState TextViewport::CaptureViewStateImpl(bool with_secondary_c
       .cursor_line = cursor_line_,
       .cursor_column = cursor_column_,
       .preferred_column = preferred_column_,
-      .top = TopPlaceForHistory(),
+      .top = multi_site_edit_ ? static_cast<RowPlace>(multi_site_top_) : TopPlaceForHistory(),
       .horizontal_scroll = horizontal_scroll_,
       .selection_anchor = selection_anchor_,
       .secondary_carets = {},
@@ -715,7 +715,9 @@ void TextViewport::ApplyHistoryEntry(const HistoryEntry& entry, bool forward) {
   UpdateWrappedRowsAfterEdit(start_line, removed_count, inserted_count,
                              entry.is_inline ? entry.start_column
                                              : TextLayoutCache::kNoEditColumn);
-  ScrollToPlace(state.top);
+  if (!multi_site_edit_) {
+    ScrollToPlace(state.top);
+  }
   SettleCaretAfterEdit();
 }
 

@@ -693,6 +693,10 @@ class TextViewport {
    public:
     explicit MultiSiteEdit(TextViewport& viewport) : viewport_(viewport) {
       previous_ = viewport_.multi_site_edit_;
+      if (!previous_) {
+        viewport_.multi_site_top_ = viewport_.TopPlaceForHistory();
+        revision_before_ = viewport_.document_->content_revision;
+      }
       viewport_.multi_site_edit_ = true;
     }
     MultiSiteEdit(const MultiSiteEdit&) = delete;
@@ -702,12 +706,16 @@ class TextViewport {
       if (!previous_) {
         viewport_.SettleDeferredLineWidth();
         viewport_.FlushPendingWrapSplice();
+        if (viewport_.document_->content_revision != revision_before_) {
+          viewport_.ScrollToPlace(viewport_.multi_site_top_);
+        }
       }
     }
 
    private:
     TextViewport& viewport_;
     bool previous_ = false;
+    std::uint64_t revision_before_ = 0;
   };
   ViewState CaptureViewStateImpl(bool with_secondary_carets) const;
   void RestoreViewState(const ViewState& state);
@@ -1010,6 +1018,7 @@ class TextViewport {
   std::vector<AppliedLineMove> last_applied_line_moves_;
   std::uint64_t undo_group_base_revision_ = 0;
   detail::NotTransferred<bool> multi_site_edit_;
+  detail::NotTransferred<RowPlace> multi_site_top_;
   std::vector<WrapSplice> pending_wrap_splices_;
   std::optional<DeferredLineWidth> deferred_line_width_;
   detail::NotTransferred<const FoldingModel*> folding_model_;

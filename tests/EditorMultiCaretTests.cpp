@@ -1376,6 +1376,32 @@ void TestAddCaretAboveLeadsUpward() {
          "and the original stays as a secondary");
 }
 
+void TestTypingAtManyCaretsOfOneLineCopiesTheLineAFewTimes() {
+  constexpr std::size_t kCarets = 400;
+  TextViewport viewport;
+  viewport.LoadContent(std::string(kCarets * 2, '.') + "\n", "/tmp/mc-one-line.txt");
+  viewport.SetViewportSize(40, 80);
+  viewport.SetSoftWrap(true);
+  viewport.MoveCursorTo(0, 0);
+  std::vector<TextPosition> secondaries;
+  for (std::size_t i = 1; i < kCarets; ++i) {
+    secondaries.push_back({0, i * 2});
+  }
+  viewport.SetSecondaryCarets(secondaries);
+  viewport.InsertText("x");
+  (void)viewport.visual_line_count();
+
+  const auto materializations = [] {
+    return util::ReadPerformanceCounter(util::PerfCounterId::EditorLineMaterializations);
+  };
+  const std::uint64_t before = materializations();
+  viewport.InsertText("x");
+  (void)viewport.visual_line_count();
+  const std::uint64_t copies = materializations() - before;
+  Expect(copies <= 8, "a keystroke at " + std::to_string(kCarets) + " carets of one line copied it " +
+                          std::to_string(copies) + " times");
+}
+
 void TestTypingAtManyCaretsCopiesTheCaretSetLinearly() {
   constexpr std::size_t kCarets = 2000;
   std::string text;
@@ -1553,6 +1579,8 @@ void RegisterEditorMultiCaretTests(std::vector<TestCase>& tests) {
           TestAddCaretBelowStepsOneWrappedRow);
   AddTest(tests, "EditorMultiCaret/AddCaretAboveLeadsUpward", TestAddCaretAboveLeadsUpward);
   AddTest(tests, "EditorMultiCaret/AddCaretsAtSelectedLineEnds", TestAddCaretsAtSelectedLineEnds);
+  AddTest(tests, "EditorMultiCaret/TypingAtManyCaretsOfOneLineCopiesTheLineAFewTimes",
+          TestTypingAtManyCaretsOfOneLineCopiesTheLineAFewTimes);
   AddTest(tests, "EditorMultiCaret/TypingAtManyCaretsCopiesTheCaretSetLinearly",
           TestTypingAtManyCaretsCopiesTheCaretSetLinearly);
   AddTest(tests, "EditorMultiCaret/AddCaretsAtLineEndsIgnoresTheTrailingLineStart",
