@@ -687,6 +687,14 @@ void CompareInteractionCoordinator::CopyMergeSideSnippet(bool incoming) {
       util::SerializeLinesStreaming(lines, merge_tab->result_line_ending));
 }
 
+bool CompareInteractionCoordinator::StageMergeResult(const MergeTabState& merge, bool result_exists) const {
+  const auto stage = [this](const std::filesystem::path& path) {
+    return operations_.stage_merge_result_path && operations_.stage_merge_result_path(path);
+  };
+  const bool renamed = merge.follows_index && merge.index_path != merge.output_path;
+  return (!renamed || stage(merge.index_path)) && ((renamed && !result_exists) || stage(merge.output_path));
+}
+
 void CompareInteractionCoordinator::MarkMergeResolved() {
   MergeTabState* merge_tab = operations_.active_merge_tab();
   if (merge_tab == nullptr || merge_tab->output_path.empty()) {
@@ -758,8 +766,7 @@ void CompareInteractionCoordinator::MarkMergeResolved() {
       operations_.request_frame();
       return;
     }
-    if (!operations_.stage_merge_result_path ||
-        !operations_.stage_merge_result_path(merge_tab->output_path)) {
+    if (!StageMergeResult(*merge_tab, false)) {
       restore_working_file();
       merge_tab->status_message = "Git could not mark the file resolved.";
       operations_.request_frame();
@@ -808,8 +815,7 @@ void CompareInteractionCoordinator::MarkMergeResolved() {
     return;
   }
 
-  if (!operations_.stage_merge_result_path ||
-      !operations_.stage_merge_result_path(merge_tab->output_path)) {
+  if (!StageMergeResult(*merge_tab, true)) {
     merge_tab->status_message = "Git could not mark the file resolved.";
     operations_.request_frame();
     return;

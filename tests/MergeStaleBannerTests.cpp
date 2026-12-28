@@ -268,6 +268,30 @@ void TestARenameThatDropsAnotherFilesEditsKeepsAConflictsSides() {
   Expect(std::ranges::equal(merge->merge->model.incoming_lines, incoming), "with the sides git gave it");
 }
 
+void TestARenamedConflictIsStillTheSameConflict() {
+  OpenConflictMerge open(CreateBothModifiedConflictRepo());
+  TestAccess::RefreshGitSidebar(open.shell);
+  Expect(SettleGitSidebarRefresh(open.shell), "a refresh before the rename settles");
+  const std::filesystem::path renamed = open.fixture.output.parent_path() / "renamed.txt";
+  TestAccess::PrepareRenamePrompt(open.shell, open.fixture.output, "renamed.txt");
+  TestAccess::ConfirmPromptSurface(open.shell);
+  Expect(std::filesystem::exists(renamed) && open.merge().output_path == renamed, "the merge follows the rename");
+  TestAccess::RefreshGitSidebar(open.shell);
+  Expect(SettleGitSidebarRefresh(open.shell), "the refresh after the rename settles");
+  Expect(!open.BannerKind().has_value(), "git still has the conflict it had, so nothing is stale");
+
+  for (std::size_t i = 0; i < open.merge().conflicts.size(); ++i) {
+    open.merge().selected_hunk = i;
+    TestAccess::ApplyMergeChoice(open.shell, compare::MergeChoice::Current);
+  }
+  TestAccess::MarkMergeResolved(open.shell);
+  Expect(open.merge().marked_resolved, "Mark Resolved succeeds: '" + open.merge().status_message + "'");
+  Expect(RunCommand("test -z \"$(git -C '" + open.fixture.root.string() + "' ls-files -u)\"") == 0,
+         "and git has no unmerged file left under the old name");
+  Expect(RunGitCommand(open.fixture.root, {"ls-files", "--error-unmatch", renamed.filename().string()}) == 0,
+         "while the new name is staged");
+}
+
 void TestAMergeUnderItsBannerIsPaintedWhereItIsClicked() {
   OpenConflictMerge open(CreateBothModifiedConflictRepo());
   open.WriteTheResultElsewhere("written elsewhere\n");
@@ -327,6 +351,7 @@ void RegisterMergeStaleBannerTests(std::vector<TestCase>& tests) {
           TestARenameThatDropsAnotherFilesEditsKeepsAConflictsSides);
   AddTest(tests, "MergeStale/AMergeUnderItsBannerIsPaintedWhereItIsClicked",
           TestAMergeUnderItsBannerIsPaintedWhereItIsClicked);
+  AddTest(tests, "MergeStale/ARenamedConflictIsStillTheSameConflict", TestARenamedConflictIsStillTheSameConflict);
   AddTest(tests, "MergeStale/AMergeHeadWrittenAfterTheConflictIsNoOtherMerge",
           TestAMergeHeadWrittenAfterTheConflictIsNoOtherMerge);
 }

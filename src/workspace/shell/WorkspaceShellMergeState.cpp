@@ -489,7 +489,7 @@ void WorkspaceShell::InvalidateStaleMergeTabs() {
       MergeTabState& merge_tab = tab.merge.value();
       const bool was_stale = merge_tab.index_stale || merge_tab.external_result_stale;
       if (const std::optional<MergeIndexConflict> current =
-              merge_tab.follows_index ? IndexConflictOf(repository, project.root, merge_tab.output_path)
+              merge_tab.follows_index ? IndexConflictOf(repository, project.root, merge_tab.index_path)
                                       : std::nullopt;
           current.has_value()) {
         if (!merge_tab.expected_index.has_value()) {
@@ -546,6 +546,7 @@ void WorkspaceShell::FinalizeGitMergeTab(MergeTabState& merge_tab,
   merge_tab.file_conflict = merge_tab.model.file_conflict;
 
   merge_tab.follows_index = true;
+  merge_tab.index_path = path;
   merge_tab.expected_index = entry.has_value()
                                  ? IndexConflictOf(repository_state, context_.current_project_state.root, path)
                                  : std::nullopt;

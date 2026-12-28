@@ -271,6 +271,7 @@ struct MergeTabState {
   compare::MergeSidesPresent sides_present;
   std::size_t remaining_conflicted_files = 0;
   bool follows_index = false;
+  std::filesystem::path index_path;
   std::optional<MergeIndexConflict> expected_index;
   std::optional<std::uint64_t> disk_result_tick;
   bool base_pane_visible = false;
