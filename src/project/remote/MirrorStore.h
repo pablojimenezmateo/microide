@@ -20,6 +20,8 @@
 
 namespace microide::project::remote {
 
+enum class UnrecordedFiles { All, NotIgnoredByGit };
+
 class MirrorStore {
  public:
   struct RemoteContent {
@@ -201,7 +203,7 @@ class MirrorStore {
     bool empty() const { return unsent == 0 && only_here == 0; }
   };
   LocalWork LocalWorkNotOnHost() const;
-  std::vector<std::string> TakeUnrecordedFiles() { return std::exchange(unrecorded_, {}); }
+  std::vector<std::string> TakeUnrecordedFiles(UnrecordedFiles taken);
   void FindUnrecordedFiles();
   void RecordLocal(std::string_view path, Entry& entry) const;
   [[nodiscard]] bool TakeLocalIfItIsTheHosts(std::string_view path, Entry& entry) const;

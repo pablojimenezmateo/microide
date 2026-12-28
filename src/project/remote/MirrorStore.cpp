@@ -16,6 +16,7 @@
 #include "platform/AppDirectories.h"
 #include "platform/DirectoryWalk.h"
 #include "platform/RuntimePaths.h"
+#include "project/ProjectTraversalFilter.h"
 #include "project/remote/TreeFiles.h"
 #include "util/CrashPoint.h"
 #include "util/ByteCodec.h"
@@ -502,6 +503,17 @@ std::optional<MirrorStore::Contents> MirrorStore::Load(std::string* error) const
   std::optional<Contents> contents = LoadRecorded(error);
   SweepTree(contents.has_value() ? &contents->entries : nullptr, contents.has_value() ? &contents->unrecorded : nullptr);
   return contents;
+}
+
+std::vector<std::string> MirrorStore::TakeUnrecordedFiles(UnrecordedFiles taken) {
+  std::vector<std::string> files = std::exchange(unrecorded_, {});
+  if (taken == UnrecordedFiles::NotIgnoredByGit && !files.empty()) {
+    ProjectTraversalFilter filter = ProjectTraversalFilter::OfGitIgnoreFiles(tree_);
+    std::erase_if(files, [&](const std::string& relative) {
+      return !filter.Includes(tree_ / relative, platform::PathType::RegularFile);
+    });
+  }
+  return files;
 }
 
 void MirrorStore::FindUnrecordedFiles() {

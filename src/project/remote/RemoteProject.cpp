@@ -65,7 +65,7 @@ bool RemoteProject::WriteRecord(const std::filesystem::path& tree, const RemoteP
 
 RemoteProject::RemoteProject(Config config, Listener listener)
     : config_(std::move(config)), listener_(std::move(listener)) {
-  config_.engine.policy.keep_git_ignored_files_here = true;
+  config_.engine.policy.unrecorded_files = UnrecordedFiles::NotIgnoredByGit;
   const std::string host = config_.session.target.Display();
   const std::string& root = config_.session.workspace_root;
   std::filesystem::path directory = config_.mirror_directory.empty()
