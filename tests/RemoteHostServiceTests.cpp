@@ -3028,6 +3028,33 @@ void TestAMirrorWhoseRecordIsDamagedSaysSoInTheStatus() {
   RemoveFakeMaster(target);
 }
 
+void TestOpeningADisconnectedHostFolderAgainConnectsIt() {
+  FakeSshHost host;
+  const std::filesystem::path host_root = host.home / "src" / "again";
+  WriteFile(host_root / "main.c", "int main(void) { return 0; }\n");
+  const std::string target = "dev@fake-again-" + std::to_string(::getpid());
+  const std::string open = "remote-open " + target + ":" + host_root.string();
+  WorkspaceShell shell;
+  PointAtFakeHost(shell, host);
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, open), "the remote folder opens");
+  Await([&] {
+               Pump(shell);
+               return MirrorIsSynced(shell);
+             },
+        "the mirror fills from the host");
+  DisconnectAndWait(shell, target);
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, open), "it is opened again");
+  const auto segment = [&] {
+    return WorkspaceShellTestAccess::StatusBarSegmentText(shell, StatusBarSegmentId::Remote);
+  };
+  Await([&] {
+               Pump(shell);
+               return segment().find("disconnected") == std::string::npos && MirrorIsSynced(shell);
+             },
+        [&] { return "which connects it, and it syncs: '" + segment() + "'"; });
+  RemoveFakeMaster(target);
+}
+
 void TestASaveIntoAMirrorFromALocalProjectReachesTheHost() {
   FakeSshHost host;
   const std::filesystem::path host_root = host.home / "src" / "routed";
@@ -3281,6 +3308,8 @@ void RegisterRemoteHostServiceTests(std::vector<TestCase>& tests) {
           TestOpenFolderOnHostEditsTheHostTree);
   AddTest(tests, "RemoteHostService/AMirrorWhoseRecordIsDamagedSaysSoInTheStatus",
           TestAMirrorWhoseRecordIsDamagedSaysSoInTheStatus);
+  AddTest(tests, "RemoteHostService/OpeningADisconnectedHostFolderAgainConnectsIt",
+          TestOpeningADisconnectedHostFolderAgainConnectsIt);
   AddTest(tests, "RemoteHostService/ASaveIntoAMirrorFromALocalProjectReachesTheHost",
           TestASaveIntoAMirrorFromALocalProjectReachesTheHost);
 }

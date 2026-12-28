@@ -163,12 +163,22 @@ std::optional<std::pair<remote::RemoteHostTarget, std::string>> RemoteHostServic
   return std::make_pair(std::move(*target), std::move(normalized));
 }
 
+RemoteHostService::Project* RemoteHostService::ConnectOpenProject(const std::filesystem::path& tree) {
+  const auto existing = projects_.find(tree);
+  if (existing == projects_.end()) {
+    return nullptr;
+  }
+  existing->second.project->session().Connect();
+  PostApplyProject(tree);
+  return &existing->second;
+}
+
 RemoteHostService::Project* RemoteHostService::OpenProject(const remote::RemoteHostTarget& target,
                                                            const std::string& host_root,
                                                            std::string* error) {
   const std::filesystem::path tree = remote::RemoteProject::DefaultTree(target.Display(), host_root);
-  if (const auto existing = projects_.find(tree); existing != projects_.end()) {
-    return &existing->second;
+  if (Project* open = ConnectOpenProject(tree); open != nullptr) {
+    return open;
   }
   if (removing_.contains(tree)) {
     *error = "its mirror is being removed";
@@ -240,11 +250,8 @@ std::optional<project::ProjectLocality> RemoteHostService::LocalityFor(const pro
   if (remote_id == nullptr) {
     return std::nullopt;
   }
-  const std::filesystem::path root = id.IoRoot();
-  if (const auto existing = projects_.find(root); existing != projects_.end()) {
-    existing->second.project->session().Connect();
-    PostApplyProject(root);
-    return RoutedLocality(*existing->second.project);
+  if (const Project* open = ConnectOpenProject(id.IoRoot()); open != nullptr) {
+    return RoutedLocality(*open->project);
   }
   std::string error;
   const std::optional<remote::RemoteHostTarget> target =
