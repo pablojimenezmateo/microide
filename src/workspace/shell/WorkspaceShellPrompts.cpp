@@ -7,6 +7,7 @@
 #include "workspace/coordinators/WorkspaceCommandLineCoordinator.h"
 
 #include "editor/BreakpointStore.h"
+#include "project/NoteReminders.h"
 #include "workspace/services/EditorTabService.h"
 #include "workspace/actions/WorkspaceActionCoordinator.h"
 #include "workspace/WorkspaceUiText.h"
@@ -316,8 +317,8 @@ std::string WorkspaceShell::PromptSurfaceMessage() const {
     case PromptSurfaceState::Action::RenameNote:
       return NotesNamePromptDetail(context_.prompts.surface.action, context_.prompts.surface.path);
     case PromptSurfaceState::Action::NoteReminder:
-      return NoteReminderService::PromptPreview(context_.prompts.surface.path, context_.prompts.surface.input.text(),
-                                                glue_->note_reminders->Now());
+      return project::notes::ReminderPreview(NoteReminderService::NoteName(context_.prompts.surface.path),
+                                             context_.prompts.surface.input.text(), glue_->note_reminders->Now());
   }
   return {};
 }

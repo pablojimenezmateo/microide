@@ -20,6 +20,7 @@ constexpr std::int64_t kSecondsPerMinute = 60;
 constexpr std::int64_t kSecondsPerHour = 60 * kSecondsPerMinute;
 constexpr std::int64_t kSecondsPerDay = 24 * kSecondsPerHour;
 constexpr std::int64_t kMaxReminderDelay = 3660 * kSecondsPerDay;
+constexpr std::int64_t kLateAfterSeconds = 60;
 constexpr int kMinutesPerDay = 24 * 60;
 constexpr int kDaysPerWeek = 7;
 constexpr int kNearDays = 6;
@@ -543,6 +544,28 @@ std::string ReminderLabel(const ReminderSchedule& schedule, std::int64_t now) {
   const bool on_an_occurrence =
       schedule.repeat.has_value() && NextReminderOccurrence(*schedule.repeat, schedule.due - 1) == schedule.due;
   return on_an_occurrence ? ReminderRepeatLabel(*schedule.repeat) : LocalTimeLabel(schedule.due, now);
+}
+
+std::string ReminderPreview(std::string_view note_name, std::string_view when, std::int64_t now) {
+  const ParsedWhen parsed = ParseReminderWhen(when, now);
+  if (parsed.refusal != WhenRefusal::None) {
+    return std::format("When should {} remind you? For example {}.", note_name, kReminderWhenExamples);
+  }
+  const std::string next = ReminderDateLabel(parsed.schedule.due, now);
+  if (parsed.schedule.repeat.has_value()) {
+    return std::format("Reminds about {} {}, next on {}.", note_name, ReminderRepeatLabel(*parsed.schedule.repeat), next);
+  }
+  return std::format("Reminds about {} on {}.", note_name, next);
+}
+
+bool RingsLate(std::int64_t was_due, std::int64_t now) { return now - was_due >= kLateAfterSeconds; }
+
+std::string RingSummary(std::string_view note_name, std::int64_t was_due, std::int64_t now, bool late) {
+  std::string summary = std::format("Reminder: {}", note_name);
+  if (late) {
+    summary += ", was due " + ReminderDateLabel(was_due, now);
+  }
+  return summary;
 }
 
 std::string_view FirstNoteLine(std::string_view note_text) {

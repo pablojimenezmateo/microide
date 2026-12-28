@@ -4,6 +4,7 @@
 #include <array>
 
 #include "plugin/PluginHost.h"
+#include "project/NoteReminders.h"
 
 namespace microide::workspace {
 
@@ -540,12 +541,15 @@ MenuItemSpec OverflowMenuItem(const ToolbarItem& item) {
 
 namespace {
 
+MenuItemSpec ReminderMenuItem(const project::notes::ReminderChoice& choice) {
+  return MenuItem(ActionId::RemindAboutNote, choice.label, {}, {choice.when, {}}, 1);
+}
+
 std::span<const MenuItemSpec> NotesContextMenuItems(TreeContextTargetKind target) {
   static const auto kNoteRowItems = std::to_array<MenuItemSpec>({
-      MenuItem(ActionId::RemindAboutNote, "Remind in 15 Minutes", {}, std::array<std::string_view, 2>{"15m", {}}, 1),
-      MenuItem(ActionId::RemindAboutNote, "Remind in 1 Hour", {}, std::array<std::string_view, 2>{"1h", {}}, 1),
-      MenuItem(ActionId::RemindAboutNote, "Remind Tomorrow at 9:00", {},
-               std::array<std::string_view, 2>{"tomorrow 9:00", {}}, 1),
+      ReminderMenuItem(project::notes::kReminderChoices[0]),
+      ReminderMenuItem(project::notes::kReminderChoices[1]),
+      ReminderMenuItem(project::notes::kReminderChoices[2]),
       MenuItem(ActionId::RemindAboutNote, "Remind Me…"),
       MenuItem(ActionId::RemoveNoteReminder, "Remove Reminder"),
       MenuSeparator(),
