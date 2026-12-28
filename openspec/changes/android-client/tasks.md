@@ -101,7 +101,7 @@ needs `notes-folders-and-sync` phase 2 landed, phase 6 needs its phase 3.
 - [x] 6.1 Read reminders from the synced tree; exact alarms; re-arm after sync, edit and boot
 - [x] 6.2 The notification with Snooze 15 min and Open Note; acknowledging writes the reminder's file
 - [x] 6.3 Set, change and remove on the phone with the desktop's parser and preview
-- [ ] 6.4 QA: a reminder set on a PC rings on the phone with the app closed; a snooze on the phone moves it on the PC
+- [x] 6.4 QA: a reminder set on a PC rings on the phone with the app closed; a snooze on the phone moves it on the PC
 
 ## Workflow follow-up
 
