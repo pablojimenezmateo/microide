@@ -263,7 +263,7 @@ def reminder_flow(machines, device, end_in_background, package):
     end_in_background(device)
     device.shell("cmd statusbar expand-notifications")
     device.wait_start("Reminder: reminded", timeout=180)
-    device.tap("Snooze 15 min")
+    device.tap_notification_action("Snooze 15 min")
     device.shell("cmd statusbar collapse")
     device.shell(f"am start -W -n {package}/.MainActivity")
     device.wait("Hosts")

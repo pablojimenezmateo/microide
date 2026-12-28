@@ -113,6 +113,10 @@ class Device:
     def tap(self, text, timeout=30):
         self.tap_node(self.wait(text, timeout))
 
+    def tap_notification_action(self, title, timeout=30):
+        drawn = title.casefold()
+        self.tap_node(self.find(lambda shown: shown.casefold() == drawn, f"the notification action {title!r}", timeout))
+
     def fill(self, index, value):
         fields = [node for node in self.nodes() if node["field"]]
         if len(fields) <= index:
