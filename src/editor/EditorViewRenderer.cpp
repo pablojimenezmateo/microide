@@ -266,7 +266,6 @@ const std::vector<IndentGuideRun>* EditorViewRenderer::ResolveIndentGuides(
     const FoldingModel* folding_model) const {
   util::PerformanceTrace::Scope scope("EditorViewRenderer::Render::IndentGuides");
   const auto& lines = viewport.lines();
-  const std::size_t scroll_line = viewport.scroll_line();
   const std::size_t cursor_line = viewport.cursor_line();
   const std::vector<IndentGuideRun>* indent_guides_to_paint = nullptr;
   const std::size_t indent_width =
@@ -278,12 +277,9 @@ const std::vector<IndentGuideRun>* EditorViewRenderer::ResolveIndentGuides(
       [&](const IndentGuidesCacheEntry& entry) {
         return entry.viewport == &viewport &&
                entry.content_revision == viewport.content_revision() &&
-               entry.layout_shape_revision == viewport.layout_shape_revision() &&
-               entry.fold_revision == viewport.folding_revision() &&
                entry.fold_emphasis_revision == fold_emphasis_revision &&
-               entry.scroll_line == scroll_line &&
-               entry.visible_rows_count == visible_rows_for_guides.size() &&
-               entry.indent_width == indent_width && entry.caret_line == cursor_line;
+               entry.tab_size == viewport.tab_size() && entry.indent_width == indent_width &&
+               entry.caret_line == cursor_line && entry.visible_lines == visible_rows_for_guides;
       });
   if (cache_it != indent_guides_cache_entries_.end()) {
     indent_guides_to_paint = &cache_it->runs;
@@ -313,11 +309,9 @@ const std::vector<IndentGuideRun>* EditorViewRenderer::ResolveIndentGuides(
     }
     target_entry->viewport = &viewport;
     target_entry->content_revision = viewport.content_revision();
-    target_entry->layout_shape_revision = viewport.layout_shape_revision();
-    target_entry->fold_revision = viewport.folding_revision();
     target_entry->fold_emphasis_revision = fold_emphasis_revision;
-    target_entry->scroll_line = scroll_line;
-    target_entry->visible_rows_count = visible_rows_for_guides.size();
+    target_entry->visible_lines.assign(visible_rows_for_guides.begin(), visible_rows_for_guides.end());
+    target_entry->tab_size = viewport.tab_size();
     target_entry->indent_width = indent_width;
     target_entry->caret_line = cursor_line;
     ComputeIndentGuides(lines, visible_rows_for_guides, viewport.tab_size(),

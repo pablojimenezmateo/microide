@@ -2968,6 +2968,43 @@ void TestEditorViewRendererIndentGuidesCacheInvalidatesOnCaretMove() {
          "moving the caret should invalidate the indent-guides cache");
 }
 
+void TestEditorViewRendererIndentGuidesFollowTheRowsAWrapMoves() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(400, 60);
+  microide::render::TextRenderer text_renderer;
+  TextRendererTestAccess::SetBackend(text_renderer, std::make_unique<CountingTextBackend>());
+  const microide::render::Theme theme = microide::render::MakeDefaultTheme();
+
+  microide::editor::TextViewport viewport;
+  std::string long_line;
+  while (long_line.size() < 250) {
+    long_line += "word ";
+  }
+  viewport.LoadContent(long_line + "\n        deep();\n    shallow();\nflat\nflat\nflat\nflat\n",
+                       "/tmp/indent.cpp");
+  viewport.SetTabSize(4);
+  viewport.SetIndentWidth(4);
+  viewport.SetSoftWrap(true);
+  const auto guides = [&](const microide::editor::EditorViewRenderer& renderer, float width) {
+    const SDL_FRect rect{0.0f, 0.0f, width, 60.0f};
+    renderer.Render(canvas.renderer(), text_renderer, theme, viewport, rect, false, "",
+                    std::nullopt, std::nullopt, {}, nullptr, false, true, false);
+    std::string runs;
+    for (const microide::editor::IndentGuideRun& run : renderer.last_indent_guide_runs()) {
+      runs += std::to_string(run.column) + ":" + std::to_string(run.start_row) + "-" + std::to_string(run.end_row) + " ";
+    }
+    return runs;
+  };
+
+  const microide::editor::EditorViewRenderer kept;
+  const std::string unwrapped = guides(kept, 400.0f);
+  const std::string wrapped = guides(kept, 200.0f);
+  const microide::editor::EditorViewRenderer fresh;
+  const std::string expected = guides(fresh, 200.0f);
+  Expect(unwrapped != expected, "the wrap puts other lines in the rows: " + unwrapped);
+  Expect(wrapped == expected, "the guides follow them, got " + wrapped + "for " + expected);
+}
+
 void TestEditorViewRendererIndentGuidesClearOnToggleOff() {
   EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(220, 120);
@@ -4499,6 +4536,8 @@ void RegisterTextRendererTests(std::vector<TestCase>& tests) {
   AddTest(tests,
           "TextRenderer editor view indent-guides cache invalidates on caret move",
           TestEditorViewRendererIndentGuidesCacheInvalidatesOnCaretMove);
+  AddTest(tests, "TextRenderer/EditorViewRendererIndentGuidesFollowTheRowsAWrapMoves",
+          TestEditorViewRendererIndentGuidesFollowTheRowsAWrapMoves);
   AddTest(tests,
           "TextRenderer editor view indent-guides clear cached runs when toggle is off",
           TestEditorViewRendererIndentGuidesClearOnToggleOff);

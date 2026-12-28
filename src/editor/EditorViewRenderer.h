@@ -253,11 +253,9 @@ class EditorViewRenderer {
   struct IndentGuidesCacheEntry {
     const TextViewport* viewport = nullptr;
     std::uint64_t content_revision = 0;
-    std::uint64_t layout_shape_revision = 0;
-    std::size_t fold_revision = 0;
     std::size_t fold_emphasis_revision = 0;
-    std::size_t scroll_line = 0;
-    std::size_t visible_rows_count = 0;
+    std::vector<std::size_t> visible_lines;
+    std::size_t tab_size = 0;
     std::size_t indent_width = 0;
     std::size_t caret_line = 0;
     std::vector<IndentGuideRun> runs;
