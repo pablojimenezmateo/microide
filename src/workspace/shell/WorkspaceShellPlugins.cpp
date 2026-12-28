@@ -294,6 +294,9 @@ bool WorkspaceShell::ReloadPluginsForCurrentProject(PluginReloadRequest request)
 void WorkspaceShell::ConsumeReloadResult(PluginReloadRequest request, bool clean_reload) {
   (void)clean_reload;
   context_.current_project_state.plugin_load_applied = plugin_runtime_.LoadGeneration();
+  if (request.announce) {
+    CurrentLspManager().LetServersStartAgain();
+  }
   {
     util::StartupTrace::Scope registry_scope("RebuildRegistries");
     util::PerformanceTrace::Scope perf_registry_scope(

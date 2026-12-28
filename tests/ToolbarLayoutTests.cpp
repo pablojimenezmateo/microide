@@ -237,8 +237,8 @@ void TestAPanelHeaderShortensItsTitleToItsToolbar() {
              !nothing_to_collapse.ControlAt(collapse.x + 1.0f, collapse.y + 1.0f).has_value(),
          "a disabled Collapse answers no command and no hover");
   const workspace::PanelHeader changes = LayOutPanelHeader(SidebarMode::Git, sidebar, false, false, true);
-  Expect(changes.toolbar.placed.size() == 1 && changes.toolbar.overflow.size() == 4,
-         "Changes shows Sync and keeps Refresh, Fetch, Pull and Push in ⋯");
+  Expect(changes.toolbar.placed.size() == 1 && changes.toolbar.overflow.size() == 6,
+         "Changes shows Sync and keeps Refresh, Fetch, Pull, Push and the two commits that ask first in ⋯");
   const workspace::PanelHeader outside = LayOutPanelHeader(SidebarMode::Git, sidebar, false, false, false);
   Expect(outside.toolbar.placed.empty() && outside.items.size() == 1 && outside.items.front().action == ActionId::GitRefresh,
          "outside a repository Changes offers Refresh alone: no Sync, Fetch, Pull or Push");

@@ -37,6 +37,10 @@ class AsyncBufferWork {
   [[nodiscard]] bool armed() const { return id_ != 0; }
   [[nodiscard]] std::uint64_t id() const { return id_; }
 
+  [[nodiscard]] bool ArmedAt(std::uint64_t content_revision) const {
+    return armed() && posted_revision_ == content_revision;
+  }
+
   [[nodiscard]] bool Holds(std::uint64_t id) const { return id != 0 && id_ == id; }
 
   [[nodiscard]] Claim Resolve(std::uint64_t id, std::uint64_t current_content_revision) {

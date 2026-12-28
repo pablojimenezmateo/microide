@@ -271,6 +271,7 @@ struct MergeTabState {
   compare::MergeSidesPresent sides_present;
   std::size_t remaining_conflicted_files = 0;
   bool follows_index = false;
+  std::filesystem::path index_path;
   std::optional<MergeIndexConflict> expected_index;
   std::optional<std::uint64_t> disk_result_tick;
   bool base_pane_visible = false;
@@ -574,6 +575,24 @@ static_assert(std::is_default_constructible_v<TabEntry::DeferredTabHandle>);
   }
   if (tab.kind == TabEntry::Kind::Merge && tab.merge.has_value()) {
     return tab.merge->pending_format_save.armed() || tab.merge->result_viewport.save_in_flight();
+  }
+  return false;
+}
+
+[[nodiscard]] inline bool TabSaveHoldsItsText(const TabEntry& tab) {
+  const auto holds = [](const editor::AsyncBufferWork& formatting, const std::optional<StartedSave>& writing,
+                        const editor::TextViewport& view) {
+    return formatting.ArmedAt(view.content_revision()) ||
+           (view.save_in_flight() && writing.has_value() && writing->content_revision == view.content_revision());
+  };
+  if (tab.kind == TabEntry::Kind::Editor && tab.editor_state.has_value()) {
+    return holds(tab.editor_state->pending_format_save, tab.editor_state->save_writing, tab.editor_state->viewport);
+  }
+  if (tab.kind == TabEntry::Kind::Compare && tab.compare.has_value()) {
+    return holds(tab.compare->pending_format_save, tab.compare->save_writing, tab.compare->right_viewport);
+  }
+  if (tab.kind == TabEntry::Kind::Merge && tab.merge.has_value()) {
+    return holds(tab.merge->pending_format_save, tab.merge->save_writing, tab.merge->result_viewport);
   }
   return false;
 }

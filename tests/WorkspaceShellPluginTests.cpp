@@ -4098,6 +4098,192 @@ void TestWorkspaceShellACodeActionThatOnlyCreatesAFileRuns() {
       });
 }
 
+void TestWorkspaceShellAnAskedReloadGivesAServerNewStarts() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path plugins_root = config_home / "microide" / "plugins";
+  const std::filesystem::path project_root = temp_dir.path() / "project";
+  const std::filesystem::path server = temp_dir.path() / "server";
+  WriteFile(project_root / "README.md", "reload fixture\n");
+  const std::string plugin = R"(local ide = require("microide")
+return ide.plugin({
+  id = "mdlsp",
+  capabilities = { process = { exec = true } },
+  setup = function(ctx)
+    ctx.lsp.add({ id = "md.server", language_id = "markdown", command = { ")" +
+                             server.string() + R"(" } })
+  end
+})
+)";
+  WritePluginInit(plugins_root, "mdlsp", plugin);
+  ScopedPluginConfigHomeEnv scoped_plugin_config_home(config_home);
+
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, project_root, false, false), "the project opens");
+  const auto starts = [&] {
+    return WorkspaceShellTestAccess::LspManagerForTesting(shell).GetServer("markdown") != nullptr;
+  };
+  WriteFile(server, "#!/bin/sh\nexit 1\n");
+  std::filesystem::permissions(server, std::filesystem::perms::owner_all);
+  for (std::size_t start = 0; start < workspace::ServerStartBudget::kStarts; ++start) {
+    (void)starts();
+    WorkspaceShellTestAccess::LspManagerForTesting(shell).InstallTestClientIntoExistingForTesting("markdown", nullptr);
+  }
+  WriteFile(server, "#!/bin/sh\nexec cat > /dev/null\n");
+  Expect(!starts(), "fixture: the server used up its starts before it was repaired");
+
+  const auto rows = [&](std::string_view text) {
+    const auto shown = WorkspaceShellTestAccess::ActiveNotifications(shell);
+    return std::ranges::any_of(shown, [text](const auto& row) { return row.message.find(text) != std::string::npos; });
+  };
+  WorkspaceShellTestAccess::EnsurePluginWorkerStarted(shell);
+  WritePluginInit(plugins_root, "other", "local ide = require(\"microide\")\n"
+                                         "return ide.plugin({ id = \"other\", setup = function(ctx) end })\n");
+  Expect(WorkspaceShellTestAccess::ReloadPluginsIfPluginAssetsChanged(shell, true), "the watcher reloads by itself");
+  Await(
+      [&] {
+        WorkspaceShellTestAccess::DrainPluginThreadActions(shell);
+        return WorkspaceShellTestAccess::LoadedPluginCount(shell) == 2;
+      },
+      "the watcher's reload");
+  Expect(!starts(), "a reload nobody asked for gives no new starts");
+
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "plugins-reload"), "the reload is asked for");
+  WritePluginInit(plugins_root, "third", "local ide = require(\"microide\")\n"
+                                         "return ide.plugin({ id = \"third\", setup = function(ctx) end })\n");
+  Expect(WorkspaceShellTestAccess::ReloadPluginsIfPluginAssetsChanged(shell, true), "and the watcher's overtakes it");
+  Await(
+      [&] {
+        WorkspaceShellTestAccess::DrainPluginThreadActions(shell);
+        return rows("Loaded 3 plugins");
+      },
+      "the reload that took over to end");
+  Expect(starts(), "the reload that was asked for lets the repaired server start");
+}
+
+void TestWorkspaceShellARenameThatChangesNothingSaysWhy() {
+  WithMarkdownCompletionServer(
+      "value\n", 0, 2,
+      [](std::string, workspace::LspClient::Position, workspace::LspClient::CompletionCallback) {},
+      [](WorkspaceShell& shell, editor::TextViewport& editor) {
+        auto* client = WorkspaceShellTestAccess::LspManagerForTesting(shell).FindStartedServer("markdown");
+        Expect(client != nullptr, "the stub client should be installed");
+        if (client == nullptr) {
+          return;
+        }
+        using Edit = workspace::LspClient::WorkspaceEdit;
+        using Result = workspace::LspResult<Edit>;
+        Edit no_file;
+        no_file.changes["untitled:nowhere"] = {{workspace::LspClient::Range{{0, 0}, {0, 5}}, "count"}};
+        const std::pair<Result, std::string_view> answers[] = {
+            {Result(Edit{}), "nothing to rename"},
+            {Result(workspace::LspRequestOutcome::kProtocolError, std::nullopt), "did not rename"},
+            {Result(no_file), "cannot be changed"},
+        };
+        for (const auto& [answer, said] : answers) {
+          client->SetTestRenameHandler(
+              [&answer](std::string, std::string, workspace::LspClient::RenameCallback cb) { cb(Result(answer)); });
+          Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "rename-symbol count"), "rename-symbol runs");
+          WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+          Expect(editor.lines()[0] == "value", "the text is as it was");
+          Expect(std::ranges::any_of(WorkspaceShellTestAccess::ActiveNotifications(shell),
+                                     [said](const auto& row) { return row.message.find(said) != std::string::npos; }),
+                 "the user is told: " + std::string(said));
+        }
+      });
+}
+
+void TestWorkspaceShellAFailedServerCommandSaysSo() {
+  WithMarkdownCompletionServer(
+      "value\n", 0, 0,
+      [](std::string, workspace::LspClient::Position, workspace::LspClient::CompletionCallback) {},
+      [](WorkspaceShell& shell, editor::TextViewport& editor) {
+        auto* client = WorkspaceShellTestAccess::LspManagerForTesting(shell).FindStartedServer("markdown");
+        Expect(client != nullptr, "the stub client should be installed");
+        if (client == nullptr) {
+          return;
+        }
+        client->SetTestCodeActionHandler([](std::string, workspace::LspClient::CodeActionCallback cb) {
+          workspace::LspClient::CodeAction action;
+          action.title = "Refresh the index";
+          action.command = "md.refresh";
+          cb(std::vector<workspace::LspClient::CodeAction>{action});
+        });
+        client->SetTestCodeLensHandler([](std::string, workspace::LspClient::CodeLensCallback cb) {
+          workspace::LspClient::CodeLens lens;
+          lens.title = "Run test";
+          lens.command = "md.runTest";
+          cb(std::vector<workspace::LspClient::CodeLens>{lens});
+        });
+        client->SetTestExecuteCommandHandler(
+            [](std::string, std::vector<util::JsonValue>, workspace::LspClient::ExecuteCommandCallback cb) {
+              cb(workspace::LspResult<util::JsonValue>(workspace::LspRequestOutcome::kProtocolError, std::nullopt));
+            });
+        const auto told = [&](std::string_view title) {
+          WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+          return std::ranges::any_of(WorkspaceShellTestAccess::ActiveNotifications(shell), [title](const auto& row) {
+            return row.message.find(title) != std::string::npos;
+          });
+        };
+        Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "code-actions"), "code-actions runs");
+        WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+        Expect(WorkspaceShellTestAccess::ExecuteSelectedCodeAction(shell), "the action runs");
+        Expect(told("Refresh the index"), "the action the server failed at is named");
+
+        Expect(WorkspaceShellTestAccess::RequestCodeLensesForActiveBuffer(shell), "the lenses are asked for");
+        WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+        const auto* presentation = WorkspaceShellTestAccess::CurrentProjectState(shell).plugin_presentation_if_present();
+        const auto* decorations =
+            presentation != nullptr ? presentation->decorations.FindByPath(editor.path()) : nullptr;
+        Expect(decorations != nullptr && decorations->code_lenses.size() == 1, "the lens is shown");
+        if (decorations == nullptr || decorations->code_lenses.size() != 1) {
+          return;
+        }
+        WorkspaceShellTestAccess::ActivateCodeLens(shell, decorations->code_lenses[0].payload);
+        Expect(told("Run test"), "and so is the lens");
+      });
+}
+
+void TestWorkspaceShellInsertSnippetReplacesTheSelection() {
+  WithMarkdownCompletionServer(
+      "say one two\n", 0, 0,
+      [](std::string, workspace::LspClient::Position, workspace::LspClient::CompletionCallback) {},
+      [](WorkspaceShell& shell, editor::TextViewport& editor) {
+        int reads = 0;
+        WorkspaceShellTestAccess::SetClipboardTextReader(shell, [&reads]() -> std::optional<std::string> {
+          ++reads;
+          return "copied";
+        });
+        const auto insert = [&](std::string_view typed) {
+          editor.LoadContent("say one two\n", std::filesystem::path(editor.path()));
+          editor.MoveCursorTo(0, 4);
+          editor.MoveCursorTo(0, 11, true);
+          Expect(editor.SelectedText() == "one two", "fixture: two words are selected");
+          Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "insert-snippet"), "the snippets are listed");
+          for (const char key : typed) {
+            Expect(WorkspaceShellTestAccess::HandleTextInput(shell, std::string_view(&key, 1)), "typing filters them");
+          }
+          Expect(SendKeyDown(shell, SDLK_RETURN, SDL_KMOD_NONE), "one is picked");
+          (void)SendKeyDown(shell, SDLK_ESCAPE, SDL_KMOD_NONE);
+          return std::string(editor.lines()[0]);
+        };
+        Expect(insert("") == "say <b>one two</b>", "the snippet is put around the selection: " + std::string(editor.lines()[0]));
+        Expect(reads == 0, "a body that does not name the clipboard does not read it");
+        Expect(insert("bo") == "say <b>one two</b>", "typing to filter keeps what was selected: " + std::string(editor.lines()[0]));
+        Expect(insert("li") == "say [one two](copied)", "CLIPBOARD is the clipboard's text: " + std::string(editor.lines()[0]));
+        Expect(reads == 1, "read once");
+      },
+      {}, R"(
+    ctx.snippets.add({ id = "bold", language_id = "markdown", prefix = "bold", label = "bold",
+                       body = "<b>$TM_SELECTED_TEXT</b>$0" })
+    ctx.snippets.add({ id = "link", language_id = "markdown", prefix = "link", label = "link",
+                       body = "[${TM_SELECTED_TEXT}](${CLIPBOARD})$0" })
+)");
+}
+
 void TestWorkspaceShellACodeActionAppliesItsEditAndRunsItsServerCommand() {
   WithMarkdownCompletionServer(
       "value\n", 0, 0,
@@ -5161,9 +5347,15 @@ return ide.plugin({
   stub->EnableTestStubMode();
   int answers = 0;
   bool answers_are_empty = false;
-  stub->SetTestHoverHandler([&answers, &answers_are_empty](std::string uri,
-                                                           workspace::LspClient::HoverCallback cb) {
+  bool ends = false;
+  int ended = 0;
+  stub->SetTestHoverHandler([&](std::string uri, workspace::LspClient::HoverCallback cb) {
     (void)uri;
+    if (ends) {
+      ++ended;
+      cb(workspace::LspResult<util::JsonValue>(workspace::LspRequestOutcome::kUnavailable, std::nullopt));
+      return;
+    }
     if (answers_are_empty) {
       cb(util::ParseJson("null"));
       return;
@@ -5216,9 +5408,19 @@ return ide.plugin({
   Expect(hover_text().empty(), "the server has nothing yet: '" + hover_text() + "'");
   answers_are_empty = false;
   rest_at(on_value, gutter_x);
-  std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+  WorkspaceShellTestAccess::AgeFailedHoverForTesting(shell, 1100);
   rest_at(on_value, x);
   Expect(hover_text().rfind("answer ", 0) == 0, "a second later the server is asked again: '" + hover_text() + "'");
+
+  rest_at(on_value, gutter_x);
+  ends = true;
+  rest_at(on_value, x);
+  Expect(ended == 1, "the server ends on the question");
+  WorkspaceShellTestAccess::AgeFailedHoverForTesting(shell, 1100);
+  rest_at(on_value + 1.0f, x);
+  Expect(ended == 1, "the same question is not put to the server that was started again");
+  rest_at(on_value, static_cast<float>(pane["textX"].AsDouble() + 3.5 * pane["charWidth"].AsDouble()));
+  Expect(ended == 2, "another place is another question");
 }
 
 void TestWorkspaceShellDisablingLspClearsEveryServerOverlay() {
@@ -8405,9 +8607,11 @@ return ide.plugin({
   };
   insert_snippet();
   const std::string once = editor.SerializeText();
-  Expect(editor.has_selection() && !WorkspaceShellTestAccess::ExecuteCommandLine(shell, "insert-snippet") &&
-             !WorkspaceShellTestAccess::OverlayVisible(shell),
-         "over the selected placeholder no empty list opens");
+  Expect(editor.has_selection() && WorkspaceShellTestAccess::ExecuteCommandLine(shell, "insert-snippet") &&
+             WorkspaceShellTestAccess::OverlayVisible(shell),
+         "over the selected placeholder the snippets are listed");
+  Expect(SendKeyDown(shell, SDLK_ESCAPE, SDL_KMOD_NONE) && !WorkspaceShellTestAccess::OverlayVisible(shell),
+         "and Escape puts the list away");
   Expect(SendKeyDown(shell, SDLK_RIGHT, SDL_KMOD_NONE) && WorkspaceShellTestAccess::SnippetSessionActive(shell),
          "fixture: the caret is in the first snippet's session");
   insert_snippet();
@@ -8997,6 +9201,12 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellLoadsPluginsAndRunsBufferHooks);
   AddTest(tests, "WorkspaceShell/PluginsReloadReportsTheReloadItRan",
           TestWorkspaceShellPluginsReloadReportsTheReloadItRan);
+  AddTest(tests, "WorkspaceShell/AnAskedReloadGivesAServerNewStarts",
+          TestWorkspaceShellAnAskedReloadGivesAServerNewStarts);
+  AddTest(tests, "WorkspaceShell/ARenameThatChangesNothingSaysWhy", TestWorkspaceShellARenameThatChangesNothingSaysWhy);
+  AddTest(tests, "WorkspaceShell/AFailedServerCommandSaysSo", TestWorkspaceShellAFailedServerCommandSaysSo);
+  AddTest(tests, "WorkspaceShell/InsertSnippetReplacesTheSelection",
+          TestWorkspaceShellInsertSnippetReplacesTheSelection);
   AddTest(tests, "WorkspaceShell/AnOvertakenPluginsReloadStillReports",
           TestWorkspaceShellAnOvertakenPluginsReloadStillReports);
   AddTest(tests, "WorkspaceShell/APluginThatFailsToLoadSaysSo", TestWorkspaceShellAPluginThatFailsToLoadSaysSo);

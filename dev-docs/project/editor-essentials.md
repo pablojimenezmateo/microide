@@ -318,6 +318,10 @@ find-next, jump-to-bracket) still do not — see TD-2026-08-13-203.
   placeholder sessions; the `Insert Snippet…` overlay routes through
   `ActionId::InsertSnippet` / `ShowInsertSnippetOverlay`, and completion routing
   delivers contract snippets alongside language items.
+- **Around a selection:** Insert Snippet with one selection replaces it.
+  `TM_SELECTED_TEXT` is the replaced text and `CLIPBOARD` the clipboard's, read
+  only when the body names it; an empty value takes the variable's default.
+  Several carets are refused.
 
 ## Save-time normalization
 

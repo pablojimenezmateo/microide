@@ -7,6 +7,7 @@
 #include <string_view>
 #include <vector>
 
+#include "editor/SnippetEngine.h"
 #include "editor/TextViewport.h"
 #include "workspace/WorkspaceContext.h"
 #include "workspace/WorkspaceLanguageContract.h"
@@ -38,6 +39,7 @@ class AssistHost {
     std::function<LspRequestTicket()> begin_tracked_lsp_request;
     std::function<void(OverlayMode)> show_overlay;
     std::function<void(bool)> dismiss_overlay;
+    std::function<std::optional<std::string>()> read_clipboard_text;
     std::function<void()> reset_caret_blink;
     std::function<void()> request_frame;
     std::function<void()> note_active_editable_edit;
@@ -65,6 +67,7 @@ class AssistHost {
 
   bool IsStale(const std::filesystem::path& request_path) const;
   bool SnippetsEnabled() const;
+  editor::SnippetSurroundings SurroundingsOfSnippet(std::string selected_text) const;
 
   editor::TextViewport* RequireActiveEditableViewport(std::string* error_message) const;
   struct ActiveLspRequest {

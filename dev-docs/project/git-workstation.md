@@ -18,6 +18,7 @@ scenarios — not comparisons to other editors.
 | Stage / unstage files and hunks | Git sidebar and compare staging affordances |
 | Resolve common text conflicts | Three-way merge tab for line-oriented text conflicts |
 | Commit staged changes | Commit workflow in Git sidebar |
+| Amend the last commit, commit without hooks | the Git view's `⋯` menu, or `git-commit-amend` / `git-commit-without-hooks`: each uses the message typed in the commit workflow (opening it first), and asks before it runs. An amend with nothing staged rewrites the message alone |
 | Review branch against base | Branch review mode in compare (local base ref) |
 | Switch / create branches | Filterable branch picker, sidebar branch row, `git-switch-branch` / `git-create-branch` |
 | Fetch, pull, push, publish, sync | Git menu, sidebar Sync button (with ahead/behind counts), `git-fetch` / `git-pull` / `git-push` / `git-publish-branch` / `git-sync` |

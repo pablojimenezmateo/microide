@@ -544,7 +544,7 @@ consteval void AddGitRules(RuleTable& table) {
   table.Assign(DiscardChange, {Id::GitDiscardEntry});
   table.Assign(Project, {Id::GitRefresh, Id::GitSwitchBranch, Id::GitWorktrees, Id::GitCommits, Id::GitCreateBranch,
                          Id::GitFetch, Id::GitPull, Id::GitPush, Id::GitPublishBranch, Id::GitAddRemote, Id::GitSync,
-                         Id::GitStash, Id::GitStashPop, Id::GitCommit});
+                         Id::GitStash, Id::GitStashPop, Id::GitCommit, Id::GitCommitAmend, Id::GitCommitWithoutHooks});
   table.Assign(StageAll, {Id::GitStageAll});
   table.Assign(DiscardAll, {Id::GitDiscardAll});
   table.Assign(InitRepository, {Id::GitInit});

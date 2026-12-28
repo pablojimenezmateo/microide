@@ -1000,11 +1000,15 @@ void WorkspaceActionContext::ApplyProjectSearchViewCommand(ActionId id) {
 
 std::string WorkspaceActionContext::OpenGitCommitWorkflow() {
   if (!operations_.can_open_git_commit || !operations_.can_open_git_commit()) {
-    return "Commit needs staged changes and no conflicts";
+    return std::string(kCommitNeedsStagedChanges);
   }
   return operations_.open_git_commit_workflow && operations_.open_git_commit_workflow()
              ? std::string{}
              : "Commit is unavailable";
+}
+
+std::string WorkspaceActionContext::RequestGitCommit(project::CommitOperationKind operation) {
+  return operations_.request_git_commit ? operations_.request_git_commit(operation) : "Commit is unavailable";
 }
 
 project::GitRepositoryState WorkspaceActionContext::GitState() const {

@@ -52,7 +52,7 @@ SidebarMouseCoordinator& WorkspaceShell::MakeSidebarMouseCoordinator() {
           .git_changes_header = [this](const SDL_FRect& rect) { return GitChangesHeader(rect); },
           .git_section_actions = [this](const SDL_FRect& rect) { return GitSectionActionsOnScreen(rect); },
           .open_git_commit_workflow = [this]() { return OpenCommitWorkflow(); },
-          .confirm_commit_workflow = [this]() { return RequestCommitWorkflowCommit(); },
+          .confirm_commit_workflow = [this]() { return RequestCommitWorkflowCommit(project::CommitOperationKind::Create); },
           .git_sidebar_outgoing_base_button_rect =
               [this](const SDL_FRect& rect) { return GitSidebarOutgoingBaseButtonRect(rect); },
           .execute_action =

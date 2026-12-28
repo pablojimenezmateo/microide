@@ -35,6 +35,7 @@ class LspService {
     std::function<editor::TextViewport*()> active_editable_viewport;
     std::function<void()> refresh_problems_sidebar;
     std::function<void()> request_frame;
+    std::function<void(std::string)> notify_info;
     std::function<bool(const LspClient&, LspClient::WorkspaceEdit)> apply_server_workspace_edit;
     std::function<std::optional<std::string>(std::string_view)> get_setting_value;
     std::function<bool(std::string_view)> plugin_has_definition_provider;
@@ -204,6 +205,7 @@ class LspService {
     std::string language_id;
     std::string command;
     std::vector<util::JsonValue> arguments;
+    std::string title;
   };
   std::unordered_map<std::uint64_t, CodeLensCommand> code_lens_commands_;
   std::uint64_t next_code_lens_payload_ = 0;

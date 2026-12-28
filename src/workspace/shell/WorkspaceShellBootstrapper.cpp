@@ -881,6 +881,7 @@ void WorkspaceShell::Bootstrapper::WireLsp() const {
           .active_editable_viewport = [shell]() { return shell->ActiveEditableViewport(); },
           .refresh_problems_sidebar = [shell]() { shell->RefreshProblemsSidebar(); },
           .request_frame = [shell]() { shell->RequestPreparedFrame(); },
+          .notify_info = [shell](std::string message) { shell->Notify(NotificationService::Tone::Info, message); },
           .apply_server_workspace_edit =
               [shell](const LspClient& client, LspClient::WorkspaceEdit edit) {
                 return shell->workspace_edit_service_.ApplyServerEdit(client, std::move(edit));
@@ -1190,6 +1191,7 @@ void WorkspaceShell::Bootstrapper::WireAssist() const {
           .begin_tracked_lsp_request = [shell]() { return shell->BeginTrackedLspRequest(); },
           .show_overlay = [shell](OverlayMode mode) { shell->ShowOverlay(mode); },
           .dismiss_overlay = [shell](bool focus_editor) { shell->DismissOverlay(focus_editor); },
+          .read_clipboard_text = [shell]() { return shell->clipboard_.Read(); },
           .reset_caret_blink = [shell]() { shell->ResetCaretBlink(); },
           .request_frame = [shell]() { shell->RequestPreparedFrame(); },
           .note_active_editable_edit =

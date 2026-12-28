@@ -227,6 +227,7 @@
     std::uint64_t generation = 0;
     State state = State::Empty;
     Uint64 failed_at_ms = 0;
+    bool server_ended = false;
     HoverAnswer result;
     bool Matches(const std::filesystem::path& other_path, std::size_t other_line,
                  std::size_t other_column) const {
@@ -682,7 +683,8 @@
   std::string DispatchGitOperationAction(ActionId id, const std::vector<std::string>& args);
   bool OpenCommitWorkflow();
   void CloseCommitWorkflow();
-  bool RequestCommitWorkflowCommit();
+  bool RequestCommitWorkflowCommit(project::CommitOperationKind operation);
+  std::string RequestCommitThatAsksFirst(project::CommitOperationKind operation);
   float GitSidebarCommitWorkflowHeight(const SDL_FRect& sidebar_rect) const;
   void PrepareCommitBodyViewportForFrame(const SDL_FRect& sidebar_rect);
   bool StageGitSidebarEntry(std::size_t entry_index);

@@ -24,9 +24,6 @@ bool ParseCompletionRegistration(lua_State* state,
                                  const std::string& plugin_id,
                                  CompletionRegistration* out,
                                  std::string* error_message) {
-  if (out == nullptr) {
-    return util::Fail(error_message, "completion registration output is required");
-  }
   const int table_index = 1;
   auto id_opt = ReadStringField(state, table_index, "id");
   auto language_id_opt = ReadStringField(state, table_index, "language_id");
@@ -61,9 +58,6 @@ bool ParseCodeActionRegistration(lua_State* state,
                                  const std::string& plugin_id,
                                  CodeActionRegistration* out,
                                  std::string* error_message) {
-  if (out == nullptr) {
-    return util::Fail(error_message, "code action registration output is required");
-  }
   const int table_index = 1;
   auto id_opt = ReadStringField(state, table_index, "id");
   auto language_id_opt = ReadStringField(state, table_index, "language_id");
@@ -94,9 +88,6 @@ bool ParseTestProviderRegistration(lua_State* state,
                                    const std::string& plugin_id,
                                    TestProviderRegistration* out,
                                    std::string* error_message) {
-  if (out == nullptr) {
-    return util::Fail(error_message, "test provider registration output is required");
-  }
   const int table_index = 1;
   auto id_opt = ReadStringField(state, table_index, "id");
   auto language_id_opt = ReadStringField(state, table_index, "language_id");
@@ -129,9 +120,6 @@ bool ParseMenuEntryRegistration(lua_State* state,
                                 const std::string& plugin_id,
                                 MenuEntryRegistration* out,
                                 std::string* error_message) {
-  if (out == nullptr) {
-    return util::Fail(error_message, "menu entry registration output is required");
-  }
   const int table_index = 1;
   auto id_opt = ReadStringField(state, table_index, "id");
   auto menu_opt = ReadStringField(state, table_index, "menu");
@@ -177,9 +165,6 @@ bool ParseKeybindingRegistration(lua_State* state,
                                  const std::string& plugin_id,
                                  KeybindingRegistration* out,
                                  std::string* error_message) {
-  if (out == nullptr) {
-    return util::Fail(error_message, "keybinding registration output is required");
-  }
   const int table_index = 1;
   auto id_opt = ReadStringField(state, table_index, "id");
   auto action_opt = ReadStringField(state, table_index, "action");
@@ -211,9 +196,6 @@ bool ParseSettingRegistration(lua_State* state,
                               const std::string& plugin_id,
                               SettingRegistration* out,
                               std::string* error_message) {
-  if (out == nullptr) {
-    return util::Fail(error_message, "setting registration output is required");
-  }
   const int table_index = 1;
   auto id_opt = ReadStringField(state, table_index, "id");
   auto type_opt = ReadStringField(state, table_index, "type");
@@ -279,9 +261,6 @@ bool ParseStatusItemRegistration(lua_State* state,
                                  const std::string& plugin_id,
                                  StatusItemRegistration* out,
                                  std::string* error_message) {
-  if (out == nullptr) {
-    return util::Fail(error_message, "status item registration output is required");
-  }
   const int table_index = 1;
   auto id_opt = ReadStringField(state, table_index, "id");
   if (!id_opt) {
@@ -343,9 +322,6 @@ bool ParseFormatterRegistration(lua_State* state,
                                 const std::string& plugin_id,
                                 FormatterRegistration* out,
                                 std::string* error_message) {
-  if (out == nullptr) {
-    return util::Fail(error_message, "formatter registration output is required");
-  }
   const int table_index = 1;
   auto id_opt = ReadStringField(state, table_index, "id");
   auto language_id_opt = ReadStringField(state, table_index, "language_id");
@@ -375,9 +351,6 @@ bool ParseVirtualDocumentRegistration(lua_State* state,
                                       const std::string& plugin_id,
                                       VirtualDocumentRegistration* out,
                                       std::string* error_message) {
-  if (out == nullptr) {
-    return util::Fail(error_message, "virtual document registration output is required");
-  }
   const int table_index = 1;
   auto id_opt = ReadStringField(state, table_index, "id");
   if (!id_opt || id_opt->empty()) {
@@ -401,9 +374,6 @@ bool ParseSaveParticipantRegistration(lua_State* state,
                                       const std::string& plugin_id,
                                       SaveParticipantRegistration* out,
                                       std::string* error_message) {
-  if (out == nullptr) {
-    return util::Fail(error_message, "save participant registration output is required");
-  }
   if (!lua_isstring(state, 1)) {
     return util::Fail(error_message, "save participant registration requires a string id");
   }
@@ -475,9 +445,6 @@ bool ParseBracketSetRegistration(lua_State* state,
                                  const std::string& plugin_id,
                                  BracketSetRegistration* out,
                                  std::string* error_message) {
-  if (out == nullptr) {
-    return util::Fail(error_message, "bracket set registration output is required");
-  }
   const int table_index = 1;
   auto language_id_opt = ReadStringField(state, table_index, "language_id");
   if (!language_id_opt) {
@@ -500,9 +467,6 @@ bool ParseCommentMarkersRegistration(lua_State* state,
                                      const std::string& plugin_id,
                                      CommentMarkersRegistration* out,
                                      std::string* error_message) {
-  if (out == nullptr) {
-    return util::Fail(error_message, "comment markers registration output is required");
-  }
   const int table_index = 1;
   auto language_id_opt = ReadStringField(state, table_index, "language_id");
   if (!language_id_opt) {
@@ -529,9 +493,6 @@ bool ParseIndentRulesRegistration(lua_State* state,
                                   const std::string& plugin_id,
                                   IndentRulesRegistration* out,
                                   std::string* error_message) {
-  if (out == nullptr) {
-    return util::Fail(error_message, "indent rules registration output is required");
-  }
   const int table_index = 1;
   auto language_id_opt = ReadStringField(state, table_index, "language_id");
   if (!language_id_opt) {
@@ -555,9 +516,6 @@ bool ParseSnippetRegistration(lua_State* state,
                               const std::string& plugin_id,
                               SnippetRegistration* out,
                               std::string* error_message) {
-  if (out == nullptr) {
-    return util::Fail(error_message, "snippet registration output is required");
-  }
   const int table_index = 1;
   auto id_opt = ReadStringField(state, table_index, "id");
   auto language_id_opt = ReadStringField(state, table_index, "language_id");

@@ -3210,8 +3210,8 @@ void TestWorkspaceShellPanelHeadersHoldTheirActionsOnTheTitleRow() {
   Expect(on_title_row(sync) && on_title_row(git_more) && std::abs(git_more.x - more.x) < 0.1f,
          "Changes puts Sync and ⋯ on the title row, ⋯ where Files has it");
   Expect(WorkspaceShellTestAccess::MenuItemLabels(shell, WorkspaceShell::MenuId::PanelHeaderOverflow) ==
-             std::vector<std::string>{"Refresh", "Fetch", "Pull", "Push"},
-         "Changes' ⋯ holds Refresh, Fetch, Pull and Push");
+             std::vector<std::string>{"Refresh", "Fetch", "Pull", "Push", "Amend Last Commit…", "Commit without Hooks…"},
+         "Changes' ⋯ holds what its header has no button for");
   Expect(WorkspaceShellTestAccess::GitChangesHeaderRects(shell).bottom >= sidebar.y + microide::workspace::ui::kHeaderHeight,
          "the panel's own rows start below the title row");
 }

@@ -349,6 +349,7 @@ struct CompletionSessionState {
   editor::SelectionRange replacement_range{};
   std::size_t request_column = 0;
   std::string query;
+  std::string selected_text;
   bool is_incomplete = false;
   bool automatic = false;
   std::string source;

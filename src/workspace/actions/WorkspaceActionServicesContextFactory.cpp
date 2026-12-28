@@ -448,13 +448,11 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
                 return true;
               },
           .open_git_commit_workflow = [this]() { return OpenCommitWorkflow(); },
+          .request_git_commit = std::bind_front(&WorkspaceShell::RequestCommitThatAsksFirst, this),
           .current_window_rect = [this]() { return CurrentWindowRect(); },
           .reload_clean_open_buffers_from_disk = [this]() { ReloadCleanOpenBuffersFromDisk(); },
           .request_git_refresh = [this]() { RequestGitSidebarRefresh(); },
-          .dispatch_git_operation =
-              [this](ActionId id, const std::vector<std::string>& args) {
-                return DispatchGitOperationAction(id, args);
-              },
+          .dispatch_git_operation = std::bind_front(&WorkspaceShell::DispatchGitOperationAction, this),
           .tree_mutation_base_path = [this](ActionSource source) { return TreeMutationBasePath(source); },
           .resolve_tree_action_path = [this](ActionSource source) { return ResolveTreeActionPath(source); },
           .active_tab_path = [this]() { return ActiveTabPath(); },

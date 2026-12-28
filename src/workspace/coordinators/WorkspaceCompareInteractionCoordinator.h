@@ -81,6 +81,7 @@ class CompareInteractionCoordinator {
   void MarkMergeResolved();
 
  private:
+  bool StageMergeResult(const MergeTabState& merge, bool result_exists) const;
   bool OpenReviewFile(std::size_t index, CompareEntryChange entry);
 
   ProjectWorkspaceState& state_;

@@ -68,10 +68,16 @@ using SnippetVariableResolver =
 SnippetParseResult ParseSnippetBody(std::string_view body,
                                     const SnippetVariableResolver& resolve_variable = {});
 
+struct SnippetSurroundings {
+  std::filesystem::path project_root;
+  std::string selected_text;
+  std::function<std::optional<std::string>()> read_clipboard;
+};
+
 std::optional<std::string> ResolveEditorSnippetVariable(const TextViewport& viewport,
                                                         const SelectionRange& trigger,
                                                         std::string_view name,
-                                                        const std::filesystem::path& project_root = {});
+                                                        const SnippetSurroundings& surroundings = {});
 
 TextPosition PositionAfterOffsetInExpanded(TextPosition trigger_start,
                                            std::string_view expanded_flat,
@@ -82,7 +88,7 @@ bool ExpandSnippetAtSelection(TextViewport& viewport,
                               const SelectionRange& trigger_range,
                               std::string_view snippet_body,
                               InsertedIndentation indentation = InsertedIndentation::UnderTheLine,
-                              const std::filesystem::path& project_root = {});
+                              const SnippetSurroundings& surroundings = {});
 
 void CommitSnippetSession(TextViewport& viewport, SnippetSessionState& session);
 

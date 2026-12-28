@@ -55,7 +55,7 @@ bool NoLongerInConflict(const ActionCall& call, const MergeTabState& merge) {
     return false;
   }
   const std::optional<MergeIndexConflict> current =
-      IndexConflictOf(call.context.GitState(), call.context.ProjectRoot(), merge.output_path);
+      IndexConflictOf(call.context.GitState(), call.context.ProjectRoot(), merge.index_path);
   return current.has_value() && !current->conflicted;
 }
 

@@ -121,6 +121,7 @@ std::optional<EditorHoverTarget> WorkspaceShell::PluginHoverTarget(const HoverRo
   const std::size_t query_column = *text_column + 1;
   HoverAnswer answer;
   const bool retry_no_answer = plugin_hover_cache_.state == PluginHoverCache::State::Failed &&
+                               !plugin_hover_cache_.server_ended &&
                                SDL_GetTicks() - plugin_hover_cache_.failed_at_ms >= kNoHoverRetryMs;
   if (plugin_hover_cache_.Matches(path, query_line, query_column) && !retry_no_answer) {
     switch (plugin_hover_cache_.state) {
@@ -139,6 +140,7 @@ std::optional<EditorHoverTarget> WorkspaceShell::PluginHoverTarget(const HoverRo
     plugin_hover_cache_.column = query_column;
     plugin_hover_cache_.state = PluginHoverCache::State::Kickoff;
     plugin_hover_cache_.result = {};
+    plugin_hover_cache_.server_ended = false;
     ++plugin_hover_cache_.generation;
     return std::nullopt;
   }

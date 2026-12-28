@@ -387,6 +387,7 @@ def flow_snippets_grammar(app: q.App) -> None:
     bodies = [(prefix, body) for prefix, body, _ in GRAMMAR]
     bodies.append(("paths", "${TM_DIRECTORY}|${TM_FILEPATH}|${WORKSPACE_FOLDER}"))
     bodies.append(("chance", " ".join(f"${{{name}}}" for name in RANDOM_NAMES)))
+    bodies.append(("around", "<${TM_SELECTED_TEXT:none}|${CLIPBOARD:empty}>"))
     bodies.append(("today", ",".join(f"${{{name}}}" for name in DATE_NAMES)))
     adds = "\n".join(f'ctx.snippets.add({{ id = "g-{prefix}", language_id = "c++", prefix = "{prefix}", '
                      f'label = "{prefix}", body = [==[{body}]==] }})' for prefix, body in bodies)
@@ -415,6 +416,18 @@ def flow_snippets_grammar(app: q.App) -> None:
     line = expanded("today")
     days.append(time.strftime(",".join(DATE_NAMES.values())))
     app.expect(line in days, f"the date is today's ({days})", line)
+
+    app.type("the clip")
+    app.key("ctrl+a")
+    app.key("ctrl+c")
+    app.type("chosen")
+    app.key("ctrl+a")
+    app.send("insert-snippet")
+    app.wait_until(lambda: app.ui()["overlay"].get("visible"), 3.0, "the snippets over a selection")
+    app.type("around")
+    app.key("Return")
+    app.wait_until(lambda: _line(app, 1) == "<chosen|the clip>", 3.0, "the snippet around the selection")
+    step(app, "a snippet around the selection", 0.2)
 
 
 FLOWS: dict[str, Callable[[q.App], None]] = {

@@ -1,5 +1,6 @@
 #include "TestSupport.h"
 #include "util/Log.h"
+#include "util/Parse.h"
 #include "TestSupportSdl.h"
 
 #include <atomic>
@@ -9,6 +10,7 @@
 #include <algorithm>
 #include <tuple>
 #include <thread>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -334,6 +336,22 @@ void TestInitializeEnablesFocusClickThrough() {
   const char* hint = SDL_GetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH);
   Expect(hint != nullptr && std::string_view(hint) == "1",
          "Initialize() should enable SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH");
+
+  ApplicationTestAccess::Shutdown(application);
+}
+
+void TestTwoClicksOnAdjacentLinesAreNoDoubleClick() {
+  EnsureDummySdlVideoInitialized();
+  TemporaryDirectory temp_dir;
+  HeadlessHomeGuard homes(temp_dir.path());
+
+  app::Application application(HeadlessStartupOptions());
+  Expect(ApplicationTestAccess::Initialize(application), "headless Initialize() should succeed");
+
+  const char* hint = SDL_GetHint(SDL_HINT_MOUSE_DOUBLE_CLICK_RADIUS);
+  const std::optional<int> radius = hint != nullptr ? util::ParseInt(hint) : std::nullopt;
+  Expect(radius.has_value() && *radius > 0 && *radius < 12,
+         "a second press only counts with the first when it is nearer than the next text line");
 
   ApplicationTestAccess::Shutdown(application);
 }
@@ -904,6 +922,8 @@ AddTest(tests, "Application/ALateWakeIsDescribed", TestALateWakeIsDescribed);
           TestExposeRePresentsRetainedSceneInsteadOfRerendering);
   AddTest(tests, "Application/HeadlessReinitializeAfterShutdown",
           TestHeadlessReinitializeAfterShutdown);
+  AddTest(tests, "Application/TwoClicksOnAdjacentLinesAreNoDoubleClick",
+          TestTwoClicksOnAdjacentLinesAreNoDoubleClick);
   AddTest(tests, "Application/HeadlessDestructorShutsDownInitializedApp",
           TestHeadlessDestructorShutsDownInitializedApp);
 }

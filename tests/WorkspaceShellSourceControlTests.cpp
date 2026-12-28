@@ -1924,6 +1924,55 @@ void TestWorkspaceShellAnAmendWithWarningsStillAsksToAmend() {
   commit.WaitForQuestion("Amend Commit");
 }
 
+void TestWorkspaceShellTheGitMenuAmendsWithNothingStaged() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  WriteFile(root / "main.cpp", "int main() { return 0; }\n");
+  InitializeGitRepo(root);
+  CommitAll(root, "seed commit", "seed body");
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, true, false), "the project opens");
+  WorkspaceShellTestAccess::ShowGitSidebar(shell);
+  Expect(WaitForGitSidebarEntryCount(shell, 0), "nothing has changed");
+
+  Expect(!WorkspaceShellTestAccess::ExecuteCommandLine(shell, "git-commit-without-hooks") &&
+             !WorkspaceShellTestAccess::CommitWorkflow(shell).open,
+         "a commit without hooks needs something staged");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "git-commit-amend") &&
+             WorkspaceShellTestAccess::CommitWorkflow(shell).open,
+         "an amend opens the message form with nothing staged");
+  WorkspaceShellTestAccess::CommitWorkflow(shell).subject.SetText("a better subject");
+  const auto ask = [&](std::string_view command) {
+    Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, std::string(command)), "the amend is asked for");
+    Await([&] {
+      WorkspaceShellTestAccess::ConsumeGitSidebarRefresh(shell);
+      return WorkspaceShellTestAccess::PromptSurfaceVisible(shell);
+    }, "the question before the amend");
+    Expect(WorkspaceShellTestAccess::PromptSurfaceTitle(shell) == "Amend Commit" &&
+               WorkspaceShellTestAccess::PromptSurfaceMessage(shell).find("Nothing is staged") != std::string::npos,
+           "it says that only the message changes");
+  };
+  const auto has_subject = [&](std::string_view subject) {
+    return RunCommand("test \"$(git -C " + EscapedRepoPath(root) + " log --format=%s)\" = \"" + std::string(subject) +
+                      "\"") == 0;
+  };
+
+  ask("git-commit-amend");
+  WorkspaceShellTestAccess::ConfirmPromptSurface(shell, 1);
+  Expect(!WorkspaceShellTestAccess::CommitWorkflow(shell).operation_in_flight && has_subject("seed commit") &&
+             WorkspaceShellTestAccess::CommitSubjectText(shell) == "a better subject",
+         "Cancel rewrites nothing and keeps the message");
+
+  ask("git-commit-amend");
+  WorkspaceShellTestAccess::ConfirmPromptSurface(shell, 0);
+  Await([&] {
+    WorkspaceShellTestAccess::ConsumeGitSidebarRefresh(shell);
+    return !WorkspaceShellTestAccess::CommitWorkflow(shell).operation_in_flight;
+  }, "the amend to finish");
+  Expect(has_subject("a better subject"), "the one commit has the new message");
+}
+
 void TestWorkspaceShellCommitReportsFailedFollowUpRefresh() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "repo";
@@ -2438,6 +2487,8 @@ void RegisterWorkspaceShellSourceControlTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellAddRemoteAsksForTheUrlThenAddsIt);
   AddTest(tests, "WorkspaceShell/CancellingACommitWithWarningsCommitsNothing",
           TestWorkspaceShellCancellingACommitWithWarningsCommitsNothing);
+  AddTest(tests, "WorkspaceShell/TheGitMenuAmendsWithNothingStaged",
+          TestWorkspaceShellTheGitMenuAmendsWithNothingStaged);
   AddTest(tests, "WorkspaceShell/AnAmendWithWarningsStillAsksToAmend",
           TestWorkspaceShellAnAmendWithWarningsStillAsksToAmend);
   AddTest(tests, "WorkspaceShell/CommitReportsFailedFollowUpRefresh",

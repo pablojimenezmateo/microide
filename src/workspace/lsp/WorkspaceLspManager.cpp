@@ -305,6 +305,12 @@ void LspManager::StopServers() {
   }
 }
 
+void LspManager::LetServersStartAgain() {
+  for (auto& [_, entry] : servers_) {
+    entry.starts = {};
+  }
+}
+
 void LspManager::BeginShutdownAll() {
   StopServers();
   servers_.clear();

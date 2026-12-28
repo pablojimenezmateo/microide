@@ -10,7 +10,7 @@ from typing import Any, Callable
 
 import microide_qa as q
 import scripted_lsp
-from flows_common import messages, open_file, step, write
+from flows_common import messages, open_file, step, wait_toasts_clear, write
 from flows_lsp_debug import _hover, _run_code_action
 
 PREPARE = {"renameProvider": {"prepareProvider": True}}
@@ -29,11 +29,6 @@ def _span(line: int, start: int, end: int, last: int | None = None) -> dict[str,
 def _ready(app: q.App, relative: str, text: str) -> bool:
     open_file(app, relative, text)
     return app.wait_until(app.lsp_ready, 15.0, "the scripted server to be ready")
-
-
-def _logged(app: q.App, line: str) -> bool:
-    return app.wait_until(lambda: any(line in said for said in app.output("lsp.log")), 5.0,
-                          f"the LSP log to say {line!r}")
 
 
 HOVER = """A title
@@ -165,20 +160,22 @@ def flow_lsp_rename_answers(app: q.App) -> None:
     gone = {"textDocument": {"uri": _uri(app, "lsp/rename.qalsp"), "version": 900},
             "edits": [{"range": _span(0, 0, 4), "newText": "late"}]}
     for what, answer, logged in (
-            ("an error", {"error": {"code": -32803, "message": "not now"}}, "Rename request did not complete"),
-            ("no edits", {"changes": {}}, "No rename edits returned"),
+            ("an error", {"error": {"code": -32803, "message": "not now"}}, "did not rename"),
+            ("no edits", {"changes": {}}, "nothing to rename"),
             ("no file", {"changes": {"untitled:nowhere": [{"range": _span(0, 0, 4), "newText": "x"}]}},
-             "unusable edit target URI"),
+             "cannot be changed"),
             ("no file to make", {"documentChanges": [{"kind": "create", "uri": "untitled:nowhere"}]},
-             "unusable resource-operation URI"),
+             "cannot be changed"),
             ("another version", {"documentChanges": [gone]}, "the document changed while")):
+        wait_toasts_clear(app)
         server.answer("textDocument/rename", answer)
         if not _rename_prompt(app):
             return
         app.key("ctrl+a")
         app.type("renamed")
         app.key("Return")
-        _logged(app, logged)
+        app.wait_until(lambda logged=logged: any(logged in said for said in messages(app)), 5.0,
+                       f"a toast to say of {what}: {logged}")
         app.expect(app.text() == text, f"{what} changes nothing", repr(app.text()))
         step(app, f"a rename answered with {what}", 0.2)
 
@@ -355,6 +352,11 @@ def flow_lsp_actions_and_edits(app: q.App) -> None:
         app.wait_until(lambda: app.text() == "edited name = 1\n", 5.0, "the action's edit")
         app.wait_until(lambda: len(server.received("workspace/executeCommand")) == 2, 5.0, "then its command")
     step(app, "actions", 0.2)
+    server.answer("workspace/executeCommand", {"error": {"code": -32803, "message": "not now"}})
+    if _run_code_action(app, "QA: run on the server"):
+        app.wait_until(lambda: any("QA: run on the server" in said and "failed" in said for said in messages(app)), 5.0,
+                       "a toast to name the action the server failed at")
+    step(app, "a command that fails", 0.2)
     outside = app.work / "outside.qalsp"
     outside.write_text("untouched\n")
     for request_id, uri, applied in ((9101, outside.as_uri(), False), (9102, _uri(app, "lsp/act.qalsp"), True)):
@@ -364,7 +366,6 @@ def flow_lsp_actions_and_edits(app: q.App) -> None:
         app.expect(reply.get("applied") is applied, f"the server is told whether its edit was made ({applied})", f"{reply}")
     app.expect(outside.read_text() == "untouched\n", "the file outside the project is untouched")
     app.wait_until(lambda: app.text() == "asked edited name = 1\n", 5.0, f"the edit inside to land ({app.text()!r})")
-    app.expect(not any("QA" in m and "fail" in m.lower() for m in messages(app)), "and nothing failed")
 
 
 def flow_lsp_hints_in_wrapped_text(app: q.App) -> None:
