@@ -474,7 +474,7 @@ bool ScenarioContext::WaitForFileIndexPath(const std::filesystem::path& relative
                                            std::chrono::milliseconds timeout) {
   const auto deadline = std::chrono::steady_clock::now() + timeout;
   while (std::chrono::steady_clock::now() <= deadline) {
-    if (workspace::WorkspaceShell::TestAccess::FileIndexContainsPath(shell_, relative_path)) {
+    if (workspace::WorkspaceShell::TestAccess::ProjectFileIndexContains(shell_, relative_path)) {
       return true;
     }
     const auto wake = shell_.HandleScheduledWake();
@@ -483,7 +483,7 @@ bool ScenarioContext::WaitForFileIndexPath(const std::filesystem::path& relative
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
-  return workspace::WorkspaceShell::TestAccess::FileIndexContainsPath(shell_, relative_path);
+  return workspace::WorkspaceShell::TestAccess::ProjectFileIndexContains(shell_, relative_path);
 }
 
 bool ScenarioContext::WaitForProjectSearchFinished(std::chrono::milliseconds timeout) {

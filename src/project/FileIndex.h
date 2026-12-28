@@ -46,11 +46,6 @@ enum class ScanLanding {
 
 class FileIndex {
  public:
-  enum class RootPopulationMode {
-    ScanNow,
-    Deferred,
-  };
-
   FileIndex() = default;
   ~FileIndex() = default;
   FileIndex(FileIndex&& other) noexcept;
@@ -58,8 +53,7 @@ class FileIndex {
   FileIndex(const FileIndex&) = delete;
   FileIndex& operator=(const FileIndex&) = delete;
 
-  bool SetRoot(const std::filesystem::path& root,
-               RootPopulationMode population_mode = RootPopulationMode::ScanNow);
+  bool SetRoot(const std::filesystem::path& root);
   void Reset();
   void Refresh();
   static std::vector<ProjectFile> ScanFiles(const std::filesystem::path& root,
@@ -81,7 +75,6 @@ class FileIndex {
   ProjectFileScanStatus scan_status() const;
   bool ApplyBatch(const platform::IndexUpdateBatch& batch,
                   const std::function<bool()>& is_cancelled = {});
-  std::vector<ProjectFile> Snapshot() const;
   FilePathSnapshot SnapshotPathsWithVersion(
       ProjectFileScanMode mode = ProjectFileScanMode::ExcludeHidden) const;
   std::uint64_t VisitRelativePaths(

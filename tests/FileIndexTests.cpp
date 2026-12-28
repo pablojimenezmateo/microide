@@ -38,12 +38,16 @@ IndexUpdateBatch::Change MakeDeleteChange(std::filesystem::path relative_path) {
   return change;
 }
 
+std::vector<std::string> IndexedPaths(const FileIndex& index) {
+  return *index.SnapshotPathsWithVersion(ProjectFileScanMode::IncludeHidden).files;
+}
+
 void TestFileIndexRecordsTheInitialBuildsItApplied() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "workspace";
   std::filesystem::create_directories(root);
   FileIndex index;
-  Expect(index.SetRoot(root, FileIndex::RootPopulationMode::Deferred), "deferred root");
+  Expect(index.SetRoot(root), "deferred root");
   Expect(index.initial_builds().applied == 0 && index.file_count() == 0, "a deferred root has no build yet");
   IndexUpdateBatch initial;
   initial.is_initial = true;
@@ -57,7 +61,7 @@ void TestFileIndexRecordsTheInitialBuildsItApplied() {
   Expect(index.ApplyBatch(empty), "an empty initial batch applies too");
   Expect(index.initial_builds().applied == 2 && index.initial_builds().last_file_count == 0,
          "an initial build that listed nothing is told apart from one never applied");
-  Expect(index.SetRoot(root, FileIndex::RootPopulationMode::Deferred), "the root set again");
+  Expect(index.SetRoot(root), "the root set again");
   Expect(index.initial_builds().applied == 0, "a new root starts a new record");
 }
 
@@ -66,7 +70,7 @@ void TestFileIndexConcurrentBatchesFromTwoThreads() {
   const std::filesystem::path root = temp_dir.path() / "workspace";
   std::filesystem::create_directories(root);
   FileIndex index;
-  Expect(index.SetRoot(root, FileIndex::RootPopulationMode::Deferred), "deferred root");
+  Expect(index.SetRoot(root), "deferred root");
   IndexUpdateBatch initial;
   initial.is_initial = true;
   (void)index.ApplyBatch(initial);
@@ -88,14 +92,13 @@ void TestFileIndexConcurrentBatchesFromTwoThreads() {
   apply_from("replaced");
   watcher.join();
 
-  const auto files = index.Snapshot();
+  const std::vector<std::string> files = IndexedPaths(index);
   for (std::size_t i = 1; i < files.size(); ++i) {
-    Expect(files[i - 1].relative_path < files[i].relative_path, "the index stays sorted and unique");
+    Expect(std::filesystem::path(files[i - 1]) < std::filesystem::path(files[i]), "the index stays sorted and unique");
   }
   std::size_t watched = 0;
   std::size_t replaced = 0;
-  for (const auto& file : files) {
-    const std::string text = file.relative_path.generic_string();
+  for (const std::string& text : files) {
     watched += text.starts_with("watched/") ? 1 : 0;
     replaced += text.starts_with("replaced/") ? 1 : 0;
   }
@@ -109,10 +112,10 @@ void TestFileIndexIncrementalBatchesMatchApplyingEachChangeInOrder() {
   const std::filesystem::path root = temp_dir.path() / "workspace";
   std::filesystem::create_directories(root);
   FileIndex index;
-  Expect(index.SetRoot(root, FileIndex::RootPopulationMode::Deferred), "deferred root");
+  Expect(index.SetRoot(root), "deferred root");
   IndexUpdateBatch initial;
   initial.is_initial = true;
-  Expect(index.ApplyBatch(initial) || index.Snapshot().empty(), "an empty initial batch");
+  Expect(index.ApplyBatch(initial) || index.file_count() == 0, "an empty initial batch");
 
   std::uint64_t seed = 0x9E3779B97F4A7C15ull;
   const auto next = [&seed](std::uint64_t bound) {
@@ -150,13 +153,14 @@ void TestFileIndexIncrementalBatchesMatchApplyingEachChangeInOrder() {
       }
     }
     (void)index.ApplyBatch(batch);
-    const std::vector<project::ProjectFile> files = index.Snapshot();
-    std::vector<std::pair<std::string, std::uintmax_t>> have;
-    for (const project::ProjectFile& file : files) {
-      have.emplace_back(file.relative_path.generic_string(), file.size);
+    const std::vector<std::string> have = IndexedPaths(index);
+    std::vector<std::string> want;
+    IndexUpdateBatch same;
+    for (const auto& [path, size] : model) {
+      want.push_back(path);
+      same.changes.push_back(MakeCreateChange(path, size));
     }
-    const std::vector<std::pair<std::string, std::uintmax_t>> want(model.begin(), model.end());
-    if (have != want) {
+    if (have != want || index.ApplyBatch(same)) {
       Expect(false, "round " + std::to_string(round) + ": the index has " + std::to_string(have.size()) +
                         " entries, the model " + std::to_string(want.size()));
       return;
@@ -170,7 +174,7 @@ void TestFileIndexInitialBatchPopulatesSortedUniqueFilesAndVersion() {
   WriteFile(root / "README.md", "root\n");
 
   FileIndex index;
-  Expect(index.SetRoot(root, FileIndex::RootPopulationMode::Deferred),
+  Expect(index.SetRoot(root),
          "file index root should initialize for deferred population");
   const std::uint64_t set_root_version = index.version();
 
@@ -183,13 +187,11 @@ void TestFileIndexInitialBatchPopulatesSortedUniqueFilesAndVersion() {
   batch.changes.push_back(MakeCreateChange(".git/index", 100));
   Expect(index.ApplyBatch(batch), "initial batch should populate the file index");
 
-  const auto files = index.Snapshot();
+  const std::vector<std::string> files = IndexedPaths(index);
   Expect(index.version() == set_root_version + 1,
          "applying a changed initial batch should increment the file index version once");
-  Expect(files.size() == 3, "initial batch should keep unique non-.git files");
-  Expect(files[0].relative_path == std::filesystem::path(".hidden.cpp") &&
-             files[1].relative_path == std::filesystem::path("src/a.cpp") &&
-             files[2].relative_path == std::filesystem::path("src/b.cpp"),
+  Expect(index.file_count() == 3, "initial batch should keep unique non-.git files");
+  Expect((files == std::vector<std::string>{".hidden.cpp", "src/a.cpp", "src/b.cpp"}),
          "initial batch should normalize and sort stored relative paths");
 
   const auto with_hidden = *index.SnapshotPathsWithVersion(ProjectFileScanMode::IncludeHidden).files;
@@ -208,7 +210,7 @@ void TestFileIndexIncrementalBatchVersionChangesOnlyOnRealMutations() {
   WriteFile(root / "README.md", "root\n");
 
   FileIndex index;
-  Expect(index.SetRoot(root, FileIndex::RootPopulationMode::Deferred),
+  Expect(index.SetRoot(root),
          "incremental fixture should initialize deferred file index root");
 
   IndexUpdateBatch initial;
@@ -267,7 +269,7 @@ void TestFileIndexExcludesGitMetadataFromInitialAndIncrementalBatches() {
   WriteFile(root / "README.md", "root\n");
 
   FileIndex index;
-  Expect(index.SetRoot(root, FileIndex::RootPopulationMode::Deferred),
+  Expect(index.SetRoot(root),
          "git metadata fixture should initialize deferred file index root");
 
   IndexUpdateBatch initial;
@@ -276,9 +278,7 @@ void TestFileIndexExcludesGitMetadataFromInitialAndIncrementalBatches() {
   initial.changes.push_back(MakeCreateChange("src/main.cpp", 7));
   Expect(index.ApplyBatch(initial),
          "initial batch with tracked files should apply");
-  auto snapshot = index.Snapshot();
-  Expect(snapshot.size() == 1 &&
-             snapshot.front().relative_path == std::filesystem::path("src/main.cpp"),
+  Expect(index.file_count() == 1 && IndexedPaths(index) == std::vector<std::string>{"src/main.cpp"},
          "initial batch should skip .git metadata paths");
 
   const std::uint64_t before_git_update = index.version();
@@ -297,17 +297,17 @@ void TestFileIndexExcludesGitMetadataCaseInsensitiveOnFoldingHosts() {
     const std::filesystem::path root = temp_dir.path() / "workspace";
     WriteFile(root / "README.md", "root\n");
     FileIndex index;
-    index.SetRoot(root, FileIndex::RootPopulationMode::Deferred);
+    index.SetRoot(root);
     IndexUpdateBatch batch;
     batch.is_initial = true;
     batch.changes.push_back(MakeCreateChange(variant_path, 100));
     batch.changes.push_back(MakeCreateChange("src/main.cpp", 7));
     index.ApplyBatch(batch);
-    return index.Snapshot();
+    return index.file_count();
   };
 
-  const auto snapshot = index_with_git_variant(".GIT/config");
-  Expect(snapshot.size() == 2, "a case-sensitive host treats .GIT as a real directory");
+  const std::size_t indexed = index_with_git_variant(".GIT/config");
+  Expect(indexed == 2, "a case-sensitive host treats .GIT as a real directory");
 }
 
 void TestFileIndexInitialBatchAbortsWhenCancelled() {
@@ -316,7 +316,7 @@ void TestFileIndexInitialBatchAbortsWhenCancelled() {
   WriteFile(root / "README.md", "root\n");
 
   FileIndex index;
-  Expect(index.SetRoot(root, FileIndex::RootPopulationMode::Deferred),
+  Expect(index.SetRoot(root),
          "cancel fixture should initialize deferred file index root");
   const std::uint64_t set_root_version = index.version();
 
@@ -330,12 +330,12 @@ void TestFileIndexInitialBatchAbortsWhenCancelled() {
          "a cancelled initial bulk load should report no work applied");
   Expect(index.version() == set_root_version,
          "a cancelled initial bulk load must leave the index version unchanged");
-  Expect(index.Snapshot().empty(),
+  Expect(index.file_count() == 0,
          "a cancelled initial bulk load must leave the index contents unchanged");
 
   Expect(index.ApplyBatch(batch, []() { return false; }),
          "a non-cancelled initial bulk load should apply");
-  Expect(index.Snapshot().size() == 10000,
+  Expect(index.file_count() == 10000,
          "a completed initial bulk load should populate every file");
 }
 
@@ -345,7 +345,7 @@ void TestFileIndexRecursiveDeleteRemovesSubtree() {
   WriteFile(root / "README.md", "root\n");
 
   FileIndex index;
-  Expect(index.SetRoot(root, FileIndex::RootPopulationMode::Deferred), "index root initializes");
+  Expect(index.SetRoot(root), "index root initializes");
 
   IndexUpdateBatch initial;
   initial.is_initial = true;
@@ -354,7 +354,7 @@ void TestFileIndexRecursiveDeleteRemovesSubtree() {
   initial.changes.push_back(MakeCreateChange("sub/nested/b.cpp"));
   initial.changes.push_back(MakeCreateChange("subtly/kept.cpp"));
   Expect(index.ApplyBatch(initial), "initial batch populates");
-  Expect(index.Snapshot().size() == 4, "four files indexed");
+  Expect(index.file_count() == 4, "four files indexed");
 
   IndexUpdateBatch remove;
   IndexUpdateBatch::Change dir_delete = MakeDeleteChange("sub");
@@ -362,21 +362,8 @@ void TestFileIndexRecursiveDeleteRemovesSubtree() {
   remove.changes.push_back(dir_delete);
   Expect(index.ApplyBatch(remove), "recursive directory delete should mutate the index");
 
-  const auto files = index.Snapshot();
-  Expect(files.size() == 2, "the whole 'sub' subtree should be removed");
-  bool has_keep = false;
-  bool has_subtly = false;
-  bool has_sub_file = false;
-  for (const auto& file : files) {
-    if (file.relative_path == std::filesystem::path("keep.txt")) has_keep = true;
-    if (file.relative_path == std::filesystem::path("subtly/kept.cpp")) has_subtly = true;
-    const auto rel = file.relative_path.lexically_relative("sub");
-    if (!rel.empty() && *rel.begin() != "..") has_sub_file = true;
-  }
-  Expect(has_keep, "unrelated files survive a recursive delete");
-  Expect(has_subtly,
-         "a prefix-similar sibling directory ('subtly') must NOT be removed by deleting 'sub'");
-  Expect(!has_sub_file, "no file under the deleted directory should remain");
+  Expect(index.file_count() == 2 && IndexedPaths(index) == std::vector<std::string>{"keep.txt", "subtly/kept.cpp"},
+         "the whole 'sub' subtree is removed, and only it");
 }
 
 void TestFileIndexRecursiveDeleteMatchesContainmentOracle() {
@@ -396,7 +383,7 @@ void TestFileIndexRecursiveDeleteMatchesContainmentOracle() {
     WriteFile(root / "README.md", "root\n");
 
     FileIndex index;
-    Expect(index.SetRoot(root, FileIndex::RootPopulationMode::Deferred),
+    Expect(index.SetRoot(root),
            "oracle fixture root initializes");
     IndexUpdateBatch initial;
     initial.is_initial = true;
@@ -420,8 +407,8 @@ void TestFileIndexRecursiveDeleteMatchesContainmentOracle() {
     index.ApplyBatch(remove);
 
     std::vector<std::filesystem::path> actual;
-    for (const auto& file : index.Snapshot()) {
-      actual.push_back(file.relative_path);
+    for (const std::string& path : IndexedPaths(index)) {
+      actual.emplace_back(path);
     }
     std::sort(actual.begin(), actual.end());
     Expect(actual == expected,
@@ -451,8 +438,8 @@ void TestFileIndexRecursiveDeleteRunMatchesSequentialApplication() {
   };
   const auto sorted_paths = [](const FileIndex& index) {
     std::vector<std::filesystem::path> paths;
-    for (const auto& file : index.Snapshot()) {
-      paths.push_back(file.relative_path);
+    for (const std::string& path : IndexedPaths(index)) {
+      paths.emplace_back(path);
     }
     std::sort(paths.begin(), paths.end());
     return paths;
@@ -463,7 +450,7 @@ void TestFileIndexRecursiveDeleteRunMatchesSequentialApplication() {
   WriteFile(root / "README.md", "root\n");
 
   FileIndex coalesced;
-  Expect(coalesced.SetRoot(root, FileIndex::RootPopulationMode::Deferred), "coalesced root");
+  Expect(coalesced.SetRoot(root), "coalesced root");
   populate(coalesced);
   IndexUpdateBatch run;
   for (const std::filesystem::path& target : targets) {
@@ -474,7 +461,7 @@ void TestFileIndexRecursiveDeleteRunMatchesSequentialApplication() {
   Expect(coalesced.ApplyBatch(run), "a run of recursive deletes should mutate the index");
 
   FileIndex sequential;
-  Expect(sequential.SetRoot(root, FileIndex::RootPopulationMode::Deferred), "sequential root");
+  Expect(sequential.SetRoot(root), "sequential root");
   populate(sequential);
   for (const std::filesystem::path& target : targets) {
     IndexUpdateBatch single;
@@ -496,7 +483,7 @@ void TestFileIndexRecursiveDeleteRunStopsAtTheNextCreate() {
   WriteFile(root / "README.md", "root\n");
 
   FileIndex index;
-  Expect(index.SetRoot(root, FileIndex::RootPopulationMode::Deferred), "index root initializes");
+  Expect(index.SetRoot(root), "index root initializes");
   IndexUpdateBatch initial;
   initial.is_initial = true;
   initial.changes.push_back(MakeCreateChange("sub/old.cpp"));
@@ -513,9 +500,8 @@ void TestFileIndexRecursiveDeleteRunStopsAtTheNextCreate() {
   batch.changes.push_back(MakeCreateChange("sub/moved-in.cpp"));
   Expect(index.ApplyBatch(batch), "the move-in batch should mutate the index");
 
-  const auto files = index.Snapshot();
-  Expect(files.size() == 1, "only the moved-in file survives");
-  Expect(files.front().relative_path == std::filesystem::path("sub/moved-in.cpp"),
+  Expect(index.file_count() == 1, "only the moved-in file survives");
+  Expect(IndexedPaths(index) == std::vector<std::string>{"sub/moved-in.cpp"},
          "a create after a recursive delete of its parent must survive the run");
 }
 
@@ -525,7 +511,7 @@ void TestFileIndexRecursiveDeleteOfDotClearsTheIndex() {
   WriteFile(root / "README.md", "root\n");
 
   FileIndex index;
-  Expect(index.SetRoot(root, FileIndex::RootPopulationMode::Deferred), "index root initializes");
+  Expect(index.SetRoot(root), "index root initializes");
   IndexUpdateBatch initial;
   initial.is_initial = true;
   initial.changes.push_back(MakeCreateChange("keep.txt"));
@@ -537,7 +523,7 @@ void TestFileIndexRecursiveDeleteOfDotClearsTheIndex() {
   dir_delete.recursive = true;
   remove.changes.push_back(dir_delete);
   Expect(index.ApplyBatch(remove), "a recursive delete of '.' should mutate the index");
-  Expect(index.Snapshot().empty(), "a recursive delete of '.' removes every entry");
+  Expect(index.file_count() == 0, "a recursive delete of '.' removes every entry");
 
   Expect(!index.ApplyBatch(remove), "a repeated recursive delete of '.' is not a change");
 }
@@ -599,16 +585,10 @@ IndexUpdateBatch BatchOf(std::vector<IndexUpdateBatch::Change> changes) {
   return batch;
 }
 
-std::vector<std::string> IndexedPaths(const FileIndex& index) {
-  std::vector<std::string> paths;
-  for (const project::ProjectFile& file : index.Snapshot()) {
-    paths.push_back(file.relative_path.generic_string());
-  }
-  return paths;
-}
-
 void TestFileIndexReplaysWhatChangedDuringAScan() {
+  TemporaryDirectory root;
   FileIndex index;
+  Expect(index.SetRoot(root.path()), "the index takes its root");
   (void)index.ApplyBatch(BatchOf({MakeCreateChange("before.cpp"), MakeCreateChange("gone.cpp")}));
   const std::uint64_t scan = index.BeginScan();
   IndexUpdateBatch::Change remove_folder = MakeDeleteChange("old");
@@ -623,11 +603,13 @@ void TestFileIndexReplaysWhatChangedDuringAScan() {
          "changes to files do not throw the scan away");
   Expect(IndexedPaths(index) == std::vector<std::string>{"before.cpp", "found.cpp", "old/again.cpp"},
          "the index is the scan with what changed since on top");
-  Expect(index.Snapshot().front().size == 7, "with the newer size of a file both know");
+  Expect(!index.ApplyBatch(BatchOf({MakeCreateChange("before.cpp", 7)})), "with the newer size of a file both know");
 }
 
 void TestFileIndexKnowsWhichScanStillCounts() {
+  TemporaryDirectory root;
   FileIndex index;
+  Expect(index.SetRoot(root.path()), "the index takes its root");
   const std::uint64_t older = index.BeginScan();
   const std::uint64_t newer = index.BeginScan();
   Expect(index.FinishScan(older, ScannedFiles({"older.cpp"}), {}) == project::ScanLanding::Superseded,
@@ -660,7 +642,7 @@ void TestFileIndexHidesAtomicWriteStagingFiles() {
   WriteFile(root / "README.md", "root\n");
 
   FileIndex index;
-  Expect(index.SetRoot(root, FileIndex::RootPopulationMode::Deferred),
+  Expect(index.SetRoot(root),
          "staging-filter fixture should initialize the file index root");
 
   const std::filesystem::path staging =
@@ -688,6 +670,7 @@ void TestFileIndexVisitsPendingPaths() {
   WriteFile(root / "b.txt", "b\n");
   project::FileIndex index;
   Expect(index.SetRoot(root), "the index opens the root");
+  index.Refresh();
   const std::uint64_t before = index.version();
   index.SetPendingPaths(std::make_shared<const project::PendingPaths>(
       std::vector<std::string>{"c/d.txt", "b.txt", "0.txt"}));
