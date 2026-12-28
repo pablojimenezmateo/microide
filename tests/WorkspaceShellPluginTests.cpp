@@ -5636,7 +5636,7 @@ return ide.plugin({
   stub_raw->SimulateServerRequestForTesting("workspace/applyEdit", std::move(*params),
                                             util::JsonValue(static_cast<std::int64_t>(1)));
   WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
-  WorkspaceShellTestAccess::DrainProjectBackgroundExecutor(shell);
+  WorkspaceShellTestAccess::SettleFileWrites(shell);
 
   Expect(WorkspaceShellTestAccess::ActiveEditor(shell).lines()[0] == "bbb",
          "the open buffer should be edited in place by the server-pushed edit");
@@ -5697,10 +5697,13 @@ return ide.plugin({
   stub_raw->SimulateServerRequestForTesting("workspace/applyEdit", std::move(*params),
                                             util::JsonValue(static_cast<std::int64_t>(1)));
   WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
-  WorkspaceShellTestAccess::DrainProjectBackgroundExecutor(shell);
+  WorkspaceShellTestAccess::SettleFileWrites(shell);
 
   Expect(ReadFile(closed_md) == "aaa\n",
          "an out-of-range (beyond-EOF) edit must not be clamped onto the last line and written");
+  const auto& toasts = WorkspaceShellTestAccess::ActiveNotifications(shell);
+  Expect(std::ranges::any_of(toasts, [](const auto& toast) { return toast.message.find("could not be written") != std::string::npos; }),
+         "and the file that was left as it was is told");
 }
 
 struct ServerApplyEditFixture {
@@ -5752,9 +5755,29 @@ return ide.plugin({
     stub->SimulateServerRequestForTesting("workspace/applyEdit", std::move(*params),
                                           util::JsonValue(static_cast<std::int64_t>(1)));
     WorkspaceShellTestAccess::ConsumeLspCallbacks(*shell);
-    WorkspaceShellTestAccess::DrainProjectBackgroundExecutor(*shell);
+    WorkspaceShellTestAccess::SettleFileWrites(*shell);
   }
 };
+
+void TestWorkspaceShellServerApplyEditOutlivesItsProject() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  ServerApplyEditFixture fx;
+  Expect(fx.SetUp(), "the fixture should come up with the handler bound");
+  const std::filesystem::path closed_md = fx.project / "closed.md";
+  WriteFile(closed_md, "aaa\n");
+
+  const auto release_background = WorkspaceShellTestAccess::HoldProjectBackgroundExecutor(*fx.shell);
+  fx.PushApplyEdit(std::string("{\"edit\":{\"changes\":{\"") + workspace::FileUriForPath(closed_md) +
+                   "\":[{\"range\":{\"start\":{\"line\":0,\"character\":0},"
+                   "\"end\":{\"line\":0,\"character\":3}},\"newText\":\"bbb\"}]}}}");
+  WorkspaceShellTestAccess::CloseProject(*fx.shell, 0);
+  release_background->set_value();
+  WorkspaceShellTestAccess::DrainProjectBackgroundExecutor(*fx.shell);
+
+  Expect(ReadFile(closed_md) == "bbb\n", "closing the project does not drop the edit of a file no tab shows");
+}
 
 void TestWorkspaceShellServerApplyEditAppliesResourceOps() {
 #if !MICROIDE_HAS_LUA_PLUGINS
@@ -9113,6 +9136,7 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellServerApplyEditEditsOpenAndClosedFiles);
   AddTest(tests, "WorkspaceShell/ServerApplyEditRejectsOutOfRangeClosedFileEdit",
           TestWorkspaceShellServerApplyEditRejectsOutOfRangeClosedFileEdit);
+  AddTest(tests, "WorkspaceShell/ServerApplyEditOutlivesItsProject", TestWorkspaceShellServerApplyEditOutlivesItsProject);
   AddTest(tests, "WorkspaceShell/ServerApplyEditAppliesResourceOps",
           TestWorkspaceShellServerApplyEditAppliesResourceOps);
   AddTest(tests, "WorkspaceShell/ServerApplyEditResourceOpBatchIsAtomic",

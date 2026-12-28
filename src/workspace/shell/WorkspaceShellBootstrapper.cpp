@@ -1110,9 +1110,15 @@ void WorkspaceShell::Bootstrapper::WireWorkspaceEdits() const {
           .run_closed_file_edits_async =
               [shell](std::vector<ClosedFileEditBucket> buckets) {
                 project::FileWriteGate* gate = &shell->context_.current_project_state.write_gate();
-                shell->project_background_executor_.Post(
-                    [gate, buckets = std::move(buckets)]() mutable {
-                      WorkspaceEditService::RunClosedFileEdits(buckets, *gate);
+                shell->file_io_.writes.Begin(
+                    [shell, gate, buckets = std::move(buckets)]() -> project::FileWriteService::Continuation {
+                      if (!WorkspaceEditService::RunClosedFileEdits(buckets, *gate).any_failed) {
+                        return {};
+                      }
+                      return [shell] {
+                        shell->Notify(NotificationService::Tone::Error,
+                                      "The language server's changes to some closed files could not be written.");
+                      };
                     });
               },
           .reconcile_tabs_after_resource_rename =
@@ -1145,9 +1151,11 @@ void WorkspaceShell::Bootstrapper::WireWorkspaceEdits() const {
           .dispose_staged_paths_async =
               [shell](std::vector<std::filesystem::path> staged) {
                 project::FileWriteGate* gate = &shell->context_.current_project_state.write_gate();
-                shell->project_background_executor_.Post([gate, staged = std::move(staged)]() {
-                  gate->DisposeStaged(staged);
-                });
+                shell->file_io_.writes.Begin(
+                    [gate, staged = std::move(staged)]() -> project::FileWriteService::Continuation {
+                      gate->DisposeStaged(staged);
+                      return {};
+                    });
               },
       });
 }
