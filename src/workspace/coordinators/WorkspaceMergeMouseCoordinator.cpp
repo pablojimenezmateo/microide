@@ -255,7 +255,6 @@ bool MergeMouseCoordinator::HandleDrag(const SDL_Event& event,
 
   MergeTabState* merge_tab = ActiveMergeTab();
   if (merge_tab == nullptr) {
-    operations_.clear_drag_state();
     return false;
   }
 

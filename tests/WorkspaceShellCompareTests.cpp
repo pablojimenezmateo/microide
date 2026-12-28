@@ -3194,6 +3194,59 @@ void TestWorkspaceShellCompareTypingRepaintsTheHorizontalThumb() {
 }
 
 
+void TestWorkspaceShellCompareScrollbarThumbsFollowADrag() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  EnsureDummySdlVideoInitialized();
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  const std::filesystem::path source = root / "notes.md";
+  std::string before;
+  std::string after;
+  for (int line = 0; line < 150; ++line) {
+    const std::string row = "row " + std::to_string(line) + (line % 10 == 5 ? std::string(400, 'w') : "") + "\n";
+    before += line % 4 == 0 ? "old\n" : row;
+    after += row;
+  }
+  WriteFile(source, before);
+  InitializeGitRepo(root);
+  CommitAll(root, "Add wide compare fixture", "wide compare fixture");
+  WriteFile(source, after);
+
+  static constexpr int kWidth = 1280;
+  static constexpr int kHeight = 720;
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, kWidth, kHeight);
+  Expect(WorkspaceShellTestAccess::OpenWorkingTreeComparison(shell, source, "HEAD", "HEAD"),
+         "working-tree comparison should open");
+  auto& compare = WorkspaceShellTestAccess::ActiveCompare(shell);
+  microide::tests::SoftwareCanvas canvas(kWidth, kHeight);
+  const auto paint = [&]() {
+    shell.Render(canvas.renderer(), kWidth, kHeight);
+    (void)shell.ConsumePendingRenderInvalidation();
+  };
+  paint();
+  const SDL_FRect pane = WorkspaceShellTestAccess::ActiveTabSurface(shell);
+  const auto drag = [&](float x0, float y0, float x1, float y1) {
+    SDL_Event motion = MouseMotionEvent(x1, y1);
+    motion.motion.state = SDL_BUTTON_LMASK;
+    DispatchEvents(shell, {MouseMotionEvent(x0, y0), MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, x0, y0), motion});
+    paint();
+    DispatchEvents(shell, {MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_UP, x1, y1)});
+    paint();
+  };
+  drag(pane.x + pane.w - 6.0f, pane.y + 70.0f, pane.x + pane.w - 6.0f, pane.y + pane.h);
+  const int bottom = compare.scroll_row;
+  Expect(bottom > 0, "the vertical thumb scrolls the comparison");
+  drag(pane.x + 40.0f, pane.y + pane.h - 6.0f, pane.x + pane.w, pane.y + pane.h - 6.0f);
+  Expect(compare.horizontal_scroll > 0, "the horizontal thumb scrolls the comparison");
+  drag(pane.x + pane.w - 6.0f, pane.y + pane.h - 40.0f, pane.x + pane.w - 6.0f, pane.y);
+  Expect(compare.scroll_row == 0,
+         "and back: from " + std::to_string(bottom) + " to " + std::to_string(compare.scroll_row));
+}
+
 void TestWorkspaceShellComparePaintsOfOneFrameAgree() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -4288,6 +4341,8 @@ AddTest(tests, "WorkspaceShell/AComparisonReadyOnAWorkerIsNotCountedAgainOnTheMa
   AddTest(tests, "WorkspaceShell/ComparePaintsOfOneFrameAgree", TestWorkspaceShellComparePaintsOfOneFrameAgree);
   AddTest(tests, "WorkspaceShell/CompareSyntaxCatchUpSchedulesTheNextFrame",
           TestWorkspaceShellCompareSyntaxCatchUpSchedulesTheNextFrame);
+  AddTest(tests, "WorkspaceShell/CompareScrollbarThumbsFollowADrag",
+          TestWorkspaceShellCompareScrollbarThumbsFollowADrag);
   AddTest(tests, "WorkspaceShell/CompareTypingRepaintsTheHorizontalThumb",
           TestWorkspaceShellCompareTypingRepaintsTheHorizontalThumb);
   AddTest(tests, "WorkspaceShell/CompareInASplitStaysInItsPane",
