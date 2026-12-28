@@ -286,6 +286,17 @@ class Kill9OracleTests(unittest.TestCase):
         for surface in ("merge", "editor"):
             self.assertEqual(self._merge_tab_beside_the_files_buffer([(surface, "result")], (("merge", "result"),)), [])
 
+    def test_a_merge_is_told_from_an_unedited_merge_of_the_same_file(self) -> None:
+        # Two panes, each with a merge into out.txt, one of them edited: the edited
+        # one came back, and the other, listed after it, was taken for it (soak
+        # 42af1f5db2df).
+        edited = (("merge", "result"),)
+        for back in ([("merge", "result"), ("merge", "other")], [("merge", "other"), ("merge", "result")]):
+            self.assertEqual(self._merge_tab_beside_the_files_buffer(back, edited), [], back)
+        found = self._merge_tab_beside_the_files_buffer([("merge", "other")], edited)
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("out.txt came back after a kill -9 with different content", found[0])
+
     def test_either_text_lost_or_changed_beside_a_merge_that_comes_back_is_reported(self) -> None:
         lost = self._merge_tab_beside_the_files_buffer([("merge", "result")])
         self.assertEqual(len(lost), 1, lost)

@@ -148,10 +148,11 @@ def _by_buffer(docs: list[dict[str, Any]]) -> dict[tuple[tuple[tuple[str, str], 
 
 def _back_of(doc: dict[str, Any], docs: list[dict[str, Any]]) -> dict[str, Any] | None:
     """What `doc` came back as among `docs`: itself, or, for a merge's result
-    whose merge is not kept, its file's buffer."""
-    by_buffer = {_buffer_key(d): d for d in docs}
+    whose merge is not kept, its file's buffer. Of several merges of one file,
+    the one that holds its text."""
     key, merge = _buffer_key(doc)
-    return by_buffer.get((key, merge)) or by_buffer.get((key, False))
+    back = [d for d in docs if _buffer_key(d) == (key, merge)] or [d for d in docs if _buffer_key(d) == (key, False)]
+    return next((d for d in back if d.get("sha256") == doc.get("sha256")), back[-1] if back else None)
 
 
 def _logged_history(app: Any, prefix: str, path: str, keep: int = 200) -> list[str]:
