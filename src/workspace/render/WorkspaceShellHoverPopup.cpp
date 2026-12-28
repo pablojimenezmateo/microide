@@ -370,6 +370,7 @@ void WorkspaceShell::KickOffLspHover(const std::filesystem::path& path, std::siz
         if (content.empty()) {
           plugin_hover_cache_.state = PluginHoverCache::State::Failed;
           plugin_hover_cache_.failed_at_ms = SDL_GetTicks();
+          plugin_hover_cache_.server_ended = result.outcome == LspRequestOutcome::kUnavailable;
         } else {
           TruncateHoverText(content);
           auto markdown = std::make_shared<HoverPresentation>();

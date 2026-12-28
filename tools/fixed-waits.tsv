@@ -22,6 +22,6 @@ tests/StringUtilTests.cpp	1
 tests/SubprocessTests.cpp	1
 tests/TestSupportTests.cpp	4
 tests/WorkspaceShellCompareTests.cpp	1
-tests/WorkspaceShellPluginTests.cpp	3
+tests/WorkspaceShellPluginTests.cpp	2
 tests/WorkspaceTreeTests.cpp	1
 tests/support/FaultRelay.h	1

@@ -34,6 +34,9 @@
     shell.ConsumeLspCallbacks();
     return HoverCacheContentForTesting(shell);
   }
+  static void AgeFailedHoverForTesting(WorkspaceShell& shell, Uint64 by_ms) {
+    shell.plugin_hover_cache_.failed_at_ms -= by_ms;
+  }
   static void ApplyLiveSettings(WorkspaceShell& shell) { shell.ApplyLiveSettings(); }
   static bool RequestCodeLensesForActiveBuffer(WorkspaceShell& shell) {
     editor::TextViewport* viewport = shell.ActiveEditableViewport();

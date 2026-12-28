@@ -227,6 +227,7 @@
     std::uint64_t generation = 0;
     State state = State::Empty;
     Uint64 failed_at_ms = 0;
+    bool server_ended = false;
     HoverAnswer result;
     bool Matches(const std::filesystem::path& other_path, std::size_t other_line,
                  std::size_t other_column) const {

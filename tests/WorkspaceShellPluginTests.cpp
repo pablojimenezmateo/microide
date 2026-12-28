@@ -5347,9 +5347,15 @@ return ide.plugin({
   stub->EnableTestStubMode();
   int answers = 0;
   bool answers_are_empty = false;
-  stub->SetTestHoverHandler([&answers, &answers_are_empty](std::string uri,
-                                                           workspace::LspClient::HoverCallback cb) {
+  bool ends = false;
+  int ended = 0;
+  stub->SetTestHoverHandler([&](std::string uri, workspace::LspClient::HoverCallback cb) {
     (void)uri;
+    if (ends) {
+      ++ended;
+      cb(workspace::LspResult<util::JsonValue>(workspace::LspRequestOutcome::kUnavailable, std::nullopt));
+      return;
+    }
     if (answers_are_empty) {
       cb(util::ParseJson("null"));
       return;
@@ -5402,9 +5408,19 @@ return ide.plugin({
   Expect(hover_text().empty(), "the server has nothing yet: '" + hover_text() + "'");
   answers_are_empty = false;
   rest_at(on_value, gutter_x);
-  std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+  WorkspaceShellTestAccess::AgeFailedHoverForTesting(shell, 1100);
   rest_at(on_value, x);
   Expect(hover_text().rfind("answer ", 0) == 0, "a second later the server is asked again: '" + hover_text() + "'");
+
+  rest_at(on_value, gutter_x);
+  ends = true;
+  rest_at(on_value, x);
+  Expect(ended == 1, "the server ends on the question");
+  WorkspaceShellTestAccess::AgeFailedHoverForTesting(shell, 1100);
+  rest_at(on_value + 1.0f, x);
+  Expect(ended == 1, "the same question is not put to the server that was started again");
+  rest_at(on_value, static_cast<float>(pane["textX"].AsDouble() + 3.5 * pane["charWidth"].AsDouble()));
+  Expect(ended == 2, "another place is another question");
 }
 
 void TestWorkspaceShellDisablingLspClearsEveryServerOverlay() {
