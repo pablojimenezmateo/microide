@@ -510,20 +510,25 @@ def flow_save_disk_full(app: q.App) -> None:
     query's fail=ENOSPC rule): the save fails, the file keeps its bytes, the
     buffer keeps the edit, a row says why, no staging file is left; once the disk
     has room the next save writes it."""
+    def failures() -> list[int]:
+        return [n["seq"] for n in app.query("notifications", {"recent": True})
+                if "Failed to save full.txt" in (n.get("message") or "")]
+
     open_file(app, "notes/full.txt", "on disk\n")
     for site, file in (("durable.writing", "full.txt (staging)"), ("durable.fsyncing", "full.txt (staging)"),
                        ("durable.renaming", "full.txt")):
         before = read(app, "notes/full.txt")
         app.click_text(1, 1)
         app.type("x")
+        told_before = failures()
         app.query("crash-points", {"arm": f"fail=ENOSPC:{site}@{file}#1"})
         app.key("ctrl+s")
         # The save writes off the main thread: wait for it to reach the armed
-        # step (a `#1` rule disarms itself when it fires) before disarming. The
-        # row alone is no sign -- the previous step's row is still up.
+        # step (a `#1` rule disarms itself when it fires) before disarming, and
+        # for a row of its own: the previous step's is still up, and a Ctrl+S
+        # before this save's end joins it and fails with it.
         app.wait_until(lambda: not app.query("crash-points").get("armed"), 5.0, f"the save to reach {site}")
-        app.wait_until(lambda: any("Failed to save full.txt" in (n.get("message") or "")
-                                   for n in app.query("notifications")), 5.0,
+        app.wait_until(lambda: any(row not in told_before for row in failures()), 5.0,
                        f"a row saying the save at {site} failed ({app.query('notifications')})")
         app.query("crash-points", {"disarm": True})
         app.expect(read(app, "notes/full.txt") == before,
