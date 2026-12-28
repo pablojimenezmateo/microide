@@ -8,6 +8,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -15,6 +16,7 @@
 #include "mobile/NoteRewrite.h"
 #include "project/FileWriteGate.h"
 #include "project/NoteChanges.h"
+#include "project/NoteReminderFiles.h"
 #include "project/NotesLibrary.h"
 #include "project/remote/NotesSyncLink.h"
 #include "util/JsonValue.h"
@@ -101,6 +103,23 @@ class PhoneNotes {
   [[nodiscard]] bool WasSaved(std::string_view path, std::string_view base, std::string_view text) const;
   [[nodiscard]] Problem ToggleTask(std::string_view path, std::uint32_t line, std::string_view shown);
 
+  struct UnseenReminder {
+    std::string note;
+    std::string title;
+    std::string line;
+    bool rings = false;
+  };
+  struct ReminderRound {
+    std::vector<UnseenReminder> unseen;
+    std::optional<std::int64_t> next_due;
+  };
+  [[nodiscard]] std::vector<project::notes::ReminderFile> Reminders() const;
+  [[nodiscard]] Problem Remind(std::string_view path, std::string_view when, std::int64_t now);
+  [[nodiscard]] Problem RemoveReminder(std::string_view path, std::int64_t now);
+  [[nodiscard]] Problem SnoozeReminder(std::string_view path, std::int64_t now);
+  [[nodiscard]] Problem SeeReminder(std::string_view path, std::int64_t now);
+  [[nodiscard]] ReminderRound RingDue(std::int64_t now);
+
  private:
   struct Entry {
     std::filesystem::path path;
@@ -120,6 +139,9 @@ class PhoneNotes {
   [[nodiscard]] NoteRewrite Rewrite(const std::filesystem::path& note, const NoteEdit& edit) const;
   [[nodiscard]] Saved KeepAsCopy(const std::filesystem::path& note, const std::string& text, std::string current);
   void RestoreAttachments(const std::filesystem::path& note, project::notes::SyncedChanges& done) const;
+  void RestoreReminders(const platform::TrashedPath& deleted, const std::filesystem::path& place,
+                        project::notes::SyncedChanges& done) const;
+  [[nodiscard]] Problem ChangeReminder(std::string_view path, const project::notes::ReminderChange& change) const;
   [[nodiscard]] Problem RenameEntry(const Entry& entry, const std::filesystem::path& to);
   [[nodiscard]] Problem MoveNote(const Entry& note, const std::filesystem::path& destination);
 
@@ -130,6 +152,7 @@ class PhoneNotes {
   std::atomic<bool> large_transfers_wait_{false};
   mutable std::mutex mutex_;
   std::vector<KeptTwice> kept_twice_;
+  std::set<std::string, std::less<>> pulled_reminders_;
   std::uint64_t revision_ = 0;
   std::shared_ptr<Link> link_;
   std::shared_ptr<Link::Departure> last_link_gone_;

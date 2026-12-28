@@ -446,4 +446,43 @@ JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesAp
   return Answer(env, mi_notes_append(NotesHandle(handle), Utf8(env, path), added_text));
 }
 
+JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_reminderChoices(JNIEnv* env, jclass) {
+  return Answer(env, mi_reminder_choices());
+}
+
+JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_reminderPreview(JNIEnv* env, jclass, jstring note,
+                                                                                          jstring when, jlong now) {
+  return Answer(env, mi_reminder_preview(Utf8(env, note), Utf8(env, when), now));
+}
+
+JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesReminders(JNIEnv* env, jclass, jlong handle,
+                                                                                         jlong now) {
+  return Answer(env, mi_notes_reminders(NotesHandle(handle), now));
+}
+
+JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesRemind(JNIEnv* env, jclass, jlong handle,
+                                                                                      jstring path, jstring when, jlong now) {
+  return Answer(env, mi_notes_remind(NotesHandle(handle), Utf8(env, path), Utf8(env, when), now));
+}
+
+JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesRemoveReminder(JNIEnv* env, jclass, jlong handle,
+                                                                                              jstring path, jlong now) {
+  return Answer(env, mi_notes_remove_reminder(NotesHandle(handle), Utf8(env, path), now));
+}
+
+JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesSnoozeReminder(JNIEnv* env, jclass, jlong handle,
+                                                                                              jstring path, jlong now) {
+  return Answer(env, mi_notes_snooze_reminder(NotesHandle(handle), Utf8(env, path), now));
+}
+
+JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesSeeReminder(JNIEnv* env, jclass, jlong handle,
+                                                                                           jstring path, jlong now) {
+  return Answer(env, mi_notes_see_reminder(NotesHandle(handle), Utf8(env, path), now));
+}
+
+JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesRingDue(JNIEnv* env, jclass, jlong handle,
+                                                                                       jlong now) {
+  return Answer(env, mi_notes_ring_due(NotesHandle(handle), now));
+}
+
 }
