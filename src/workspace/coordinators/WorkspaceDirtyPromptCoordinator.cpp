@@ -178,16 +178,13 @@ void DirtyPromptCoordinator::ConfirmCloseProject(const DirtyPromptState& prompt)
     }
     if (!waiting->empty()) {
       prompt_surfaces_.DismissDirtyPrompt(false);
-      const std::uint64_t id = context_.save_continuations.Add(SaveContinuation{
+      WaitForSaves(SaveContinuation{
           .kind = SaveContinuation::Kind::CloseProject,
           .waiting_tab_ids = std::move(*waiting),
           .project_root = target_root,
           .return_root = original_active_root,
           .switched_to_project = switched,
       });
-      if (const SaveContinuation* registered = context_.save_continuations.Find(id)) {
-        ShowWaitRow(*registered);
-      }
       return;
     }
   }

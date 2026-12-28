@@ -1,6 +1,7 @@
 #include <memory>
 
 #include "workspace/ProjectRootPresence.h"
+#include "workspace/coordinators/WorkspaceDirtyPromptCoordinator.h"
 #include "workspace/shell/WorkspaceShell.h"
 #include "workspace/services/EditorTabService.h"
 
@@ -241,6 +242,9 @@ void WorkspaceShell::RequestCloseProject(std::size_t index) {
   if (HasActiveProjectCatalogEntry() && index == context_.project_catalog.active_index) {
     MakeEditorTabService().WriteModifiedNotes();
     file_io_.writes.Flush();
+    if (MakeDirtyPromptCoordinator(MakeEditorTabService(), MakePromptSurfaceService()).CloseProjectOnceSaved()) {
+      return;
+    }
   }
   if (HasDirtyEditorTabForProject(index)) {
     ShowDirtyPromptForProject(index);

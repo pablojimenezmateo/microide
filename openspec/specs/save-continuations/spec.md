@@ -28,8 +28,12 @@ Quitting with dirty buffers the user chose to save SHALL show a sticky progress 
 - **THEN** the application stays open, the buffer whose save had not landed is still open and dirty, and no further continuation runs
 
 ### Requirement: Closing a project waits the same way
-Closing a project with dirty buffers the user chose to save SHALL defer those saves, show the same progress row with Cancel, and tear down the project only after the last write lands. A continuation SHALL NOT run against a project that was switched away from or closed by another path meanwhile.
+Closing a project with dirty buffers the user chose to save SHALL defer those saves, show the same progress row with Cancel, and tear down the project only after the last write lands. A continuation SHALL NOT run against a project that was switched away from or closed by another path meanwhile. When every unsaved text of the project, of a tab or of the application being closed is already held by a running save, the close SHALL wait for it without asking, and SHALL ask only if that save fails or the text was edited after it; cancelling such a wait SHALL leave the save itself running.
 
 #### Scenario: Close a project while its formatter runs
 - **WHEN** the user closes a project with a dirty buffer whose formatter is slow
 - **THEN** the project closes after the write lands, and its state is not torn down before
+
+#### Scenario: Close a project right after a save
+- **WHEN** the user saves a file whose formatter is slow and closes the project before the save lands
+- **THEN** nothing is asked, and the project closes after the write lands

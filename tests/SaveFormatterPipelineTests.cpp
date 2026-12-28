@@ -383,6 +383,89 @@ void TestACloseThatWaitsAsksWhenTheTextIsNotOnDisk() {
   }
 }
 
+void BeginFormattedSave(WorkspaceShell& shell, const TemporaryDirectory& temp_dir) {
+  const std::filesystem::path root = temp_dir.path() / "project";
+  std::filesystem::create_directories(root);
+  WriteFile(root / "main.txt", "hello world\n");
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false), "the project opens");
+  WorkspaceShellTestAccess::OpenSingleEditorTab(shell, root / "main.txt");
+  WorkspaceShellTestAccess::RegisterFormatterForTesting(
+      shell, std::string(WorkspaceShellTestAccess::ActiveEditor(shell).language_id()), UppercasingFormatter());
+  WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("x");
+  Expect(WorkspaceShellTestAccess::BeginSaveTab(shell, 0), "the save starts");
+}
+
+void LandTheFormattedSave(WorkspaceShell& shell) {
+  WorkspaceShellTestAccess::FlushPendingSaveFormatters(shell);
+  WorkspaceShellTestAccess::DrainSaveFormatterCompletions(shell);
+  WorkspaceShellTestAccess::SettleFileWrites(shell);
+}
+
+void TestClosingAProjectDuringASaveWaitsForIt() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path file = temp_dir.path() / "project" / "main.txt";
+  for (const bool split : {false, true}) {
+    WorkspaceShell shell;
+    BeginFormattedSave(shell, temp_dir);
+    if (split) {
+      Expect(WorkspaceShellTestAccess::SplitEditorGroup(shell, microide::workspace::EditorSplitOrientation::Vertical), "a second pane shows the same file");
+    }
+    WorkspaceShellTestAccess::RequestCloseProject(shell, 0);
+    WorkspaceShellTestAccess::RequestCloseProject(shell, 0);
+    Expect(!WorkspaceShellTestAccess::DirtyPromptVisible(shell), "nothing is asked about a text that is being saved");
+    Expect(WorkspaceShellTestAccess::ProjectCount(shell) == 1, "the project waits for the save");
+    LandTheFormattedSave(shell);
+    Expect(ReadFile(file) == "xHELLO world\n", "the formatted text is on disk: " + ReadFile(file));
+    Expect(WorkspaceShellTestAccess::ProjectCount(shell) == 0 && !WorkspaceShellTestAccess::DirtyPromptVisible(shell),
+           "and then the project closes, asking nothing");
+  }
+  {
+    WorkspaceShell shell;
+    BeginFormattedSave(shell, temp_dir);
+    WorkspaceShellTestAccess::RequestCloseProject(shell, 0);
+    WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("y");
+    LandTheFormattedSave(shell);
+    Expect(ReadFile(file) == "xyhello world\n", "what was typed while the formatter ran is saved too: " + ReadFile(file));
+    Expect(WorkspaceShellTestAccess::ProjectCount(shell) == 0 && !WorkspaceShellTestAccess::DirtyPromptVisible(shell),
+           "so there is nothing to ask about");
+  }
+  {
+    util::CrashPointControl::Install();
+    WorkspaceShell shell;
+    BeginFormattedSave(shell, temp_dir);
+    WorkspaceShellTestAccess::RequestCloseProject(shell, 0);
+    std::string arm_error;
+    Expect(util::CrashPointControl::Arm("fail=ENOSPC:durable.writing", &arm_error), "armed: " + arm_error);
+    LandTheFormattedSave(shell);
+    util::CrashPointControl::Disarm();
+    Expect(WorkspaceShellTestAccess::DirtyPromptVisible(shell) && WorkspaceShellTestAccess::ProjectCount(shell) == 1 &&
+               ReadFile(file) == "hello world\n",
+           "a failed save leaves the project open and asks");
+  }
+}
+
+void TestCancellingAProjectCloseKeepsTheSaveThatWasRunning() {
+  TemporaryDirectory temp_dir;
+  WorkspaceShell shell;
+  BeginFormattedSave(shell, temp_dir);
+  WorkspaceShellTestAccess::RequestCloseProject(shell, 0);
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "cancel-save-wait 1"), "the wait can be cancelled");
+  LandTheFormattedSave(shell);
+  Expect(ReadFile(temp_dir.path() / "project" / "main.txt") == "xHELLO world\n", "the save itself still lands");
+  Expect(WorkspaceShellTestAccess::ProjectCount(shell) == 1 && !WorkspaceShellTestAccess::DirtyPromptVisible(shell),
+         "and the project stays open");
+}
+
+void TestQuittingDuringASaveWaitsForIt() {
+  TemporaryDirectory temp_dir;
+  WorkspaceShell shell;
+  BeginFormattedSave(shell, temp_dir);
+  shell.RequestQuit();
+  Expect(!WorkspaceShellTestAccess::DirtyPromptVisible(shell), "nothing is asked about a text that is being saved");
+  Expect(ReadFile(temp_dir.path() / "project" / "main.txt") == "xHELLO world\n", "the save lands before the quit");
+  Expect(shell.ConsumeQuitRequested(), "and the app quits");
+}
+
 void TestSaveThenCloseIsImmediateWithoutAFormatter() {
   TemporaryDirectory temp_dir;
   WorkspaceShell shell;
@@ -738,6 +821,11 @@ void RegisterSaveFormatterPipelineTests(std::vector<TestCase>& tests) {
   AddTest(tests, "SaveFormatterPipeline/ClosingRightAfterASaveWaitsForIt", TestClosingRightAfterASaveWaitsForIt);
   AddTest(tests, "SaveFormatterPipeline/ACloseThatWaitsAsksWhenTheTextIsNotOnDisk",
           TestACloseThatWaitsAsksWhenTheTextIsNotOnDisk);
+  AddTest(tests, "SaveFormatterPipeline/ClosingAProjectDuringASaveWaitsForIt",
+          TestClosingAProjectDuringASaveWaitsForIt);
+  AddTest(tests, "SaveFormatterPipeline/CancellingAProjectCloseKeepsTheSaveThatWasRunning",
+          TestCancellingAProjectCloseKeepsTheSaveThatWasRunning);
+  AddTest(tests, "SaveFormatterPipeline/QuittingDuringASaveWaitsForIt", TestQuittingDuringASaveWaitsForIt);
   AddTest(tests, "SaveFormatterPipeline/SaveThenCloseIsImmediateWithoutAFormatter",
           TestSaveThenCloseIsImmediateWithoutAFormatter);
   AddTest(tests, "SaveFormatterPipeline/ABlockingSaveDoesNotCloseAnotherTabUnderItself",
