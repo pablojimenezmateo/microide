@@ -324,17 +324,80 @@ void TestNotificationServiceProgressIsStickyAndOutsideTheVisibleCap() {
          "and updates its fraction in place");
 }
 
-void TestNotificationServiceStickyStackIsBounded() {
-  NotificationService service;
-  for (std::size_t i = 0; i < NotificationService::MaxSticky() + 3; ++i) {
-    service.Show(NotificationService::Request{.key = "k" + std::to_string(i),
-                                              .message = "state " + std::to_string(i),
-                                              .sticky = true},
-                 0);
+NotificationService::Request StickyRow(NotificationService::Tone tone, const std::string& key) {
+  return NotificationService::Request{.tone = tone, .key = key, .message = "state " + key, .sticky = true};
+}
+
+std::string ShownKeys(const NotificationService& service) {
+  std::string keys;
+  for (const auto& row : service.Active()) {
+    keys += row.key + " ";
   }
-  Expect(service.Active().size() == NotificationService::MaxSticky(),
-         "sticky rows past the cap are refused rather than stacked off screen");
-  Expect(service.Active().front().key == "k0", "and the ones already there are kept");
+  return keys;
+}
+
+void TestNotificationServiceStickyRowsPastTheCapWait() {
+  using Tone = NotificationService::Tone;
+  NotificationService service;
+  for (const std::string key : {"a", "b", "c"}) {
+    Expect(service.Show(StickyRow(Tone::Warning, key), 0), key + " is shown");
+  }
+  Expect(!service.Show(StickyRow(Tone::Warning, "d"), 0), "a fourth changes nothing on the screen");
+  service.Show(StickyRow(Tone::Warning, "e"), 0);
+  Expect(ShownKeys(service) == "a b c ", "three sticky rows are shown at most: " + ShownKeys(service));
+  Expect(service.Waiting().size() == 2 && service.Recent().size() == 5, "the others wait and count as posted");
+
+  service.Show(StickyRow(Tone::Warning, "d"), 0);
+  Expect(service.DismissKey("b"), "a row leaves by its key");
+  Expect(ShownKeys(service) == "a c d ", "the one that waited longest takes its place: " + ShownKeys(service));
+  Expect(!service.DismissKey("e"), "dismissing a waiting row changes nothing on the screen");
+  (void)service.DismissByUser(0);
+  Expect(ShownKeys(service) == "c d ", "and it does not come up later: " + ShownKeys(service));
+}
+
+void TestNotificationServiceAnErrorIsShownBeforeLesserStickyRows() {
+  using Tone = NotificationService::Tone;
+  NotificationService service;
+  service.Show(StickyRow(Tone::Info, "reminder"), 0);
+  service.Show(StickyRow(Tone::Error, "sync"), 0);
+  service.Show(StickyRow(Tone::Warning, "held"), 0);
+  Expect(service.Show(StickyRow(Tone::Error, "save"), 0), "an error is shown with the stack full");
+  Expect(ShownKeys(service) == "sync held save ", "in the place of the least serious row: " + ShownKeys(service));
+  service.DismissKey("save");
+  Expect(ShownKeys(service) == "sync held reminder ", "which comes back after it: " + ShownKeys(service));
+
+  service.Show(StickyRow(Tone::Info, "waits"), 0);
+  Expect(service.Waiting().size() == 1, "an equal row waits");
+  Expect(service.Show(StickyRow(Tone::Error, "waits"), 0), "a waiting row that becomes an error is shown");
+  Expect(ShownKeys(service) == "sync held waits ", ShownKeys(service));
+}
+
+void TestNotificationServiceARowInUseKeepsItsPlace() {
+  using Tone = NotificationService::Tone;
+  NotificationService service;
+  for (const std::string key : {"a", "b", "c"}) {
+    service.Show(StickyRow(Tone::Info, key), 0);
+  }
+  service.Focus();
+  service.SetHovered(1, std::nullopt, 0);
+  service.Show(StickyRow(Tone::Error, "error"), 0);
+  Expect(ShownKeys(service) == "b c error ", "neither the focused nor the hovered row moves away: " + ShownKeys(service));
+}
+
+void TestNotificationServiceAToastThatTurnsStickyKeepsTheCap() {
+  using Tone = NotificationService::Tone;
+  NotificationService service;
+  for (const std::string key : {"a", "b", "c"}) {
+    service.Show(StickyRow(Tone::Warning, key), 0);
+  }
+  service.Show(NotificationService::Request{.key = "turns", .message = "transient"}, 0);
+  service.Show(StickyRow(Tone::Error, "turns"), 0);
+  Expect(ShownKeys(service) == "a b turns ", "three sticky rows are shown: " + ShownKeys(service));
+  service.Show(StickyRow(Tone::Warning, "late"), 0);
+  service.Show(NotificationService::Request{.key = "late", .message = "over"}, 0);
+  service.DismissKey("a");
+  service.DismissKey("b");
+  Expect(ShownKeys(service) == "turns late c ", "a waiting row reposted as a toast is one: " + ShownKeys(service));
 }
 
 void TestNotificationServiceActionsAreCappedData() {
@@ -702,8 +765,12 @@ void RegisterNotificationServiceTests(std::vector<TestCase>& tests) {
           TestNotificationServiceKeylessStickyIsRefused);
   AddTest(tests, "NotificationService/ProgressIsStickyAndOutsideTheVisibleCap",
           TestNotificationServiceProgressIsStickyAndOutsideTheVisibleCap);
-  AddTest(tests, "NotificationService/StickyStackIsBounded",
-          TestNotificationServiceStickyStackIsBounded);
+  AddTest(tests, "NotificationService/StickyRowsPastTheCapWait", TestNotificationServiceStickyRowsPastTheCapWait);
+  AddTest(tests, "NotificationService/AnErrorIsShownBeforeLesserStickyRows",
+          TestNotificationServiceAnErrorIsShownBeforeLesserStickyRows);
+  AddTest(tests, "NotificationService/ARowInUseKeepsItsPlace", TestNotificationServiceARowInUseKeepsItsPlace);
+  AddTest(tests, "NotificationService/AToastThatTurnsStickyKeepsTheCap",
+          TestNotificationServiceAToastThatTurnsStickyKeepsTheCap);
   AddTest(tests, "NotificationService/ActionsAreCappedData",
           TestNotificationServiceActionsAreCappedData);
   AddTest(tests, "NotificationService/KeyedRowReplacesActionsInPlace",

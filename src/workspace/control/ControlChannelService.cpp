@@ -1169,13 +1169,20 @@ util::JsonValue ControlChannelService::BuildNotifications(bool recent) const {
     for (const NotificationService::Notification& row : operations_.notifications->Active()) {
       listed.emplace_back(&row, 0);
     }
+    for (const NotificationService::Notification& row : operations_.notifications->Waiting()) {
+      listed.emplace_back(&row, 0);
+    }
   }
+  const std::size_t shown = recent ? listed.size() : operations_.notifications->Active().size();
   for (std::size_t i = 0; i < listed.size(); ++i) {
     const NotificationService::Notification& row = *listed[i].first;
     util::JsonObject object;
     object["index"] = util::JsonValue(static_cast<std::int64_t>(i));
     if (recent) {
       object["seq"] = util::JsonValue(static_cast<std::int64_t>(listed[i].second));
+    }
+    if (i >= shown) {
+      object["waiting"] = util::JsonValue(true);
     }
     object["key"] = util::JsonValue(row.key);
     object["tone"] = util::JsonValue(tone_name(row.tone));

@@ -499,7 +499,8 @@ U+FFFD for each bad run. Capped at 20,000 rows (`rowsTruncated`) and 4 KiB of te
 
 **Notification buttons.** `notifications` lists every toast oldest first:
 `{index, key, tone, message, sticky, progress?, actions}`, each action
-`{index, label, command, args}`. With `{"recent": true}` it lists instead the last
+`{index, label, command, args}`. State rows that wait for a place on the screen follow
+the shown ones, with `waiting: true`. With `{"recent": true}` it lists instead the last
 32 rows POSTED (a new row, or a keyed row's update), oldest first, whether or not
 they are still up, each with its posting's `seq` (1, 2, 3…; filter on it, not
 on the list's length, which stops growing once the ring is full): a state row that is posted and dismissed between two looks

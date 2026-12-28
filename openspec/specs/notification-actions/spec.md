@@ -41,8 +41,15 @@ A failed operation SHALL produce one notification: a sentence saying what did no
 - **WHEN** an info notification without actions is posted
 - **THEN** it dismisses itself after 4 s
 
+### Requirement: A state row that does not fit waits
+At most three sticky rows SHALL be shown at once, so that the stack stays inside the window. A sticky row posted beyond that SHALL wait and SHALL be shown when a shown one goes away: the most serious tone first, then the one that waited longest. A waiting row more serious than a shown one SHALL take the place of the least serious shown row, which waits in its turn; a row under the pointer or with the keyboard focus SHALL keep its place. A waiting row SHALL follow its keyed updates and its dismissal like a shown one. The control channel SHALL list the waiting rows after the shown ones.
+
+#### Scenario: A refused save with three state rows up
+- **WHEN** the host refuses a save while a reminder and two sync rows are shown
+- **THEN** the error saying the file cannot be saved is shown at once and the reminder waits, coming back when one of the others goes away
+
 ### Requirement: A dismiss action runs only when the user closes the row
-A row MAY carry one dismiss action, an `ActionId` with arguments like a button's. It SHALL run when, and only when, the user closes that row by hand: its close button, or the close key while the row has the focus. It SHALL NOT run when the row expires, is dismissed by its key, is trimmed because too many sticky rows are up, is cleared, or is replaced by a keyed update; a keyed update SHALL replace the row's dismiss action with the new request's. Pressing one of the row's buttons SHALL run that button's action and not the dismiss action.
+A row MAY carry one dismiss action, an `ActionId` with arguments like a button's. It SHALL run when, and only when, the user closes that row by hand: its close button, or the close key while the row has the focus. It SHALL NOT run when the row expires, is dismissed by its key, waits because too many sticky rows are up, is cleared, or is replaced by a keyed update; a keyed update SHALL replace the row's dismiss action with the new request's. Pressing one of the row's buttons SHALL run that button's action and not the dismiss action.
 
 #### Scenario: A note reminder closed by hand
 - **WHEN** the user closes the toast of a rung note reminder with its close button

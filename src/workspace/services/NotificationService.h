@@ -119,13 +119,10 @@ class NotificationService {
     return on_dismiss;
   }
 
-  void Dismiss(std::size_t index) {
-    if (index < notifications_.size()) {
-      notifications_.erase(notifications_.begin() + static_cast<std::ptrdiff_t>(index));
-    }
-  }
+  void Dismiss(std::size_t index);
 
   const std::vector<Notification>& Active() const { return notifications_; }
+  const std::vector<Notification>& Waiting() const { return waiting_; }
   static constexpr std::size_t kRecentCapacity = 32;
   struct Posted {
     std::uint64_t seq = 0;
@@ -133,7 +130,10 @@ class NotificationService {
   };
   const std::deque<Posted>& Recent() const { return recent_; }
   bool Empty() const { return notifications_.empty(); }
-  void Clear() { notifications_.clear(); }
+  void Clear() {
+    notifications_.clear();
+    waiting_.clear();
+  }
 
   static constexpr std::uint64_t DurationMs() { return 4000; }
   static constexpr std::uint64_t ActionDurationMs() { return 10000; }
@@ -146,10 +146,15 @@ class NotificationService {
  private:
   static bool CapMessage(std::string& message);
   void TrimTransientOverflow();
+  bool SettleSticky();
+  std::size_t StickyShown() const;
+  std::optional<std::size_t> LeastSeriousIdleSticky() const;
+  void SendToWait(std::size_t index);
 
   void Remember(const Notification& posted);
 
   std::vector<Notification> notifications_;
+  std::vector<Notification> waiting_;
   std::deque<Posted> recent_;
   std::uint64_t posted_seq_ = 0;
 };

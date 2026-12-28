@@ -93,7 +93,7 @@ bool NotificationService::Show(Request request, std::uint64_t now_ms) {
                                         : std::optional<std::size_t>(existing.actions.size() - 1);
         }
         Remember(existing);
-        return painted_change;
+        return SettleSticky() || painted_change;
       }
     }
   } else {
@@ -108,17 +108,7 @@ bool NotificationService::Show(Request request, std::uint64_t now_ms) {
     }
   }
 
-  if (sticky) {
-    std::size_t sticky_count = 0;
-    for (const Notification& existing : notifications_) {
-      sticky_count += existing.sticky ? 1 : 0;
-    }
-    if (sticky_count >= MaxSticky()) {
-      return false;
-    }
-  }
-
-  notifications_.push_back(Notification{
+  Notification posted{
       .tone = request.tone,
       .key = std::move(request.key),
       .message = std::move(request.message),
@@ -128,10 +118,80 @@ bool NotificationService::Show(Request request, std::uint64_t now_ms) {
       .progress = request.progress,
       .actions = std::move(actions),
       .on_dismiss = std::move(request.on_dismiss),
-  });
-  Remember(notifications_.back());
+  };
+  Remember(posted);
+  const auto waiting = posted.key.empty() ? waiting_.end() : std::ranges::find(waiting_, posted.key, &Notification::key);
+  if (sticky) {
+    if (waiting != waiting_.end()) {
+      *waiting = std::move(posted);
+    } else {
+      waiting_.push_back(std::move(posted));
+    }
+    return SettleSticky();
+  }
+  if (waiting != waiting_.end()) {
+    waiting_.erase(waiting);
+  }
+  notifications_.push_back(std::move(posted));
   TrimTransientOverflow();
   return true;
+}
+
+std::size_t NotificationService::StickyShown() const {
+  return static_cast<std::size_t>(std::ranges::count_if(notifications_, &Notification::sticky));
+}
+
+std::optional<std::size_t> NotificationService::LeastSeriousIdleSticky() const {
+  std::optional<std::size_t> least;
+  for (std::size_t i = notifications_.size(); i-- > 0;) {
+    const Notification& row = notifications_[i];
+    if (row.sticky && !row.hovered && !row.focused &&
+        (!least.has_value() || row.tone < notifications_[*least].tone)) {
+      least = i;
+    }
+  }
+  return least;
+}
+
+void NotificationService::SendToWait(std::size_t index) {
+  const auto row = notifications_.begin() + static_cast<std::ptrdiff_t>(index);
+  waiting_.insert(waiting_.begin(), std::move(*row));
+  notifications_.erase(row);
+}
+
+bool NotificationService::SettleSticky() {
+  bool changed = false;
+  while (StickyShown() > MaxSticky()) {
+    const std::optional<std::size_t> least = LeastSeriousIdleSticky();
+    if (!least.has_value()) {
+      return changed;
+    }
+    SendToWait(*least);
+    changed = true;
+  }
+  while (!waiting_.empty()) {
+    const auto next = std::ranges::max_element(waiting_, {}, &Notification::tone);
+    const bool full = StickyShown() == MaxSticky();
+    const std::optional<std::size_t> least = full ? LeastSeriousIdleSticky() : std::nullopt;
+    if (full && (!least.has_value() || notifications_[*least].tone >= next->tone)) {
+      break;
+    }
+    Notification shown = std::move(*next);
+    waiting_.erase(next);
+    if (least.has_value()) {
+      SendToWait(*least);
+    }
+    notifications_.push_back(std::move(shown));
+    changed = true;
+  }
+  return changed;
+}
+
+void NotificationService::Dismiss(std::size_t index) {
+  if (index < notifications_.size()) {
+    notifications_.erase(notifications_.begin() + static_cast<std::ptrdiff_t>(index));
+    SettleSticky();
+  }
 }
 
 void NotificationService::Remember(const Notification& posted) {
@@ -163,9 +223,10 @@ bool NotificationService::DismissKey(std::string_view key) {
   const auto match = std::find_if(notifications_.begin(), notifications_.end(),
                                   [key](const Notification& n) { return n.key == key; });
   if (match == notifications_.end()) {
+    std::erase_if(waiting_, [key](const Notification& row) { return row.key == key; });
     return false;
   }
-  notifications_.erase(match);
+  Dismiss(static_cast<std::size_t>(match - notifications_.begin()));
   return true;
 }
 
