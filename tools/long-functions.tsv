@@ -2,11 +2,11 @@
 src/workspace/registries/WorkspaceKeybindingRegistry.cpp	BuiltinKeybindingSpecs	1532	table
 src/workspace/registries/WorkspaceSettingsRegistry.cpp	BuiltinSettingSpecs	1380	table
 src/editor/EditorViewRenderer.cpp	EditorViewRenderer::RunRows	609
-src/workspace/registries/WorkspaceCommandRegistry.cpp	WorkspaceCommandSpecs	589	table
-src/workspace/actions/WorkspaceActionServicesContextFactory.cpp	WorkspaceShell::MakeActionContext	387
+src/workspace/registries/WorkspaceCommandRegistry.cpp	WorkspaceCommandSpecs	592	table
+src/workspace/actions/WorkspaceActionServicesContextFactory.cpp	WorkspaceShell::MakeActionContext	385
 src/workspace/registries/WorkspaceMenuRegistry.cpp	WorkspaceMenuSpecs	321
-src/workspace/coordinators/WorkspaceKeyInputCoordinator.cpp	WorkspaceShell::MakeKeyInputCoordinator	299
 src/compare/CompareModel.cpp	BuildCompareModelProfiledInto	296
+src/workspace/coordinators/WorkspaceKeyInputCoordinator.cpp	WorkspaceShell::MakeKeyInputCoordinator	294
 src/editor/TextViewportMultiCaret.cpp	TextViewport::ApplyMultiCaretEdit	291
 src/workspace/shell/WorkspaceShellTerminalTabs.cpp	WorkspaceShell::MakeRemoteHostService	282
 src/workspace/coordinators/WorkspaceEditorMouseCoordinator.cpp	EditorMouseCoordinator::HandleButtonDown	217
@@ -19,10 +19,10 @@ src/workspace/shell/WorkspaceShellCompareMerge.cpp	WorkspaceShell::MakeDiffTabCo
 src/workspace/HoverTooltipSurface.cpp	WorkspaceShell::HoveredTooltip	195
 src/workspace/shell/WorkspaceShellBootstrapper.cpp	WorkspaceShell::Bootstrapper::BuildEventDispatcher	193
 src/workspace/coordinators/WorkspaceKeyInputCoordinatorEditor.cpp	KeyInputCoordinator::HandleDefaultEditorKeyDown	191
-src/workspace/shell/WorkspaceShellSidebar.cpp	WorkspaceShell::MakeNotesService	191
 src/workspace/coordinators/WorkspaceSidebarCoordinator.cpp	WorkspaceShell::MakeSidebarCoordinator	188
 src/workspace/control/ControlUiShellSources.cpp	WorkspaceShell::ControlUiSidebar	185
 src/terminal/TerminalSessionCsi.cpp	TerminalSession::HandleEscapeSequenceLocked	184
+src/workspace/shell/WorkspaceShellSidebar.cpp	WorkspaceShell::MakeNotesService	178
 src/workspace/shell/WorkspaceShellBootstrapper.cpp	WorkspaceShell::Bootstrapper::WirePluginRuntime	178
 src/workspace/shell/WorkspaceShellRedraw.cpp	WorkspaceShell::HandleScheduledWakeSources	178
 src/server/WorkspaceTree.cpp	WorkspaceTree::RowsFor	173

@@ -32,7 +32,7 @@ class NoteDeleteUndo {
   struct Inputs {
     std::function<void(NotificationService::Request request)> notify;
     std::function<void(std::vector<std::filesystem::path> paths)> sync_expect;
-    std::function<void(std::vector<std::filesystem::path> paths)> sync_settle;
+    std::function<void(std::vector<std::filesystem::path> paths)> mutation_ended;
     std::function<void(project::notes::SyncedChanges changes)> sync_changes;
     std::function<void(std::vector<project::notes::ReminderFile> reminders)> restore_reminders;
     std::function<void(std::string_view select_row)> changed;

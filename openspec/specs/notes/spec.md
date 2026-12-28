@@ -103,7 +103,7 @@ A note's tab SHALL open with word wrap on, whatever the editor's `editor.wrap` s
 - **THEN** the sentence wraps at the editor's edge, and a project file opened afterwards does not wrap
 
 ### Requirement: Notes save themselves
-A note with edits that are not yet on disk SHALL be written after the editor's autosave delay has passed without a further edit, whatever the value of `editor.autosave`. The write SHALL store the buffer as it is, without formatting or save-time fixes. Closing the note's tab, switching or closing its project, and quitting SHALL write it first and SHALL NOT ask whether to save it.
+A note with edits that are not yet on disk SHALL be written after the editor's autosave delay has passed without a further edit, whatever the value of `editor.autosave`. The write SHALL store the buffer as it is, without formatting or save-time fixes. Closing the note's tab, switching or closing its project, and quitting SHALL write it first and SHALL NOT ask whether to save it. While the note or a folder over it is being renamed, moved or deleted nothing SHALL be written to it; its edits SHALL be written as soon as that is over, under the name it then has.
 
 #### Scenario: Autosave is off
 - **WHEN** `editor.autosave` is `off`, the user types in a note and then stops
@@ -112,6 +112,10 @@ A note with edits that are not yet on disk SHALL be written after the editor's a
 #### Scenario: Closed straight after typing
 - **WHEN** the user types in a note and closes its tab before the delay has passed
 - **THEN** the tab closes without a prompt and the file holds the typed text
+
+#### Scenario: The delay passes during a rename
+- **WHEN** the user types in a note and renames its folder, and the delay passes, or the user switches project, before the rename is done
+- **THEN** the note's file in the renamed folder holds the typed text without a further edit, and the old folder is gone
 
 #### Scenario: Quit with an unwritten note
 - **WHEN** the user quits within the delay after typing in a note and no other document is unsaved

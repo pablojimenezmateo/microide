@@ -92,8 +92,9 @@ class TabCoordinator {
                                  std::size_t project_index);
   std::vector<GroupTabRef> DirtyGroupTabs() const;
   std::vector<GroupTabRef> ModifiedGroupTabs() const;
-  void SaveModifiedTabs(SaveMode mode, bool (*selects)(const TabEntry&));
+  void SaveModifiedTabs(SaveMode mode, const std::function<bool(const TabEntry&)>& selects);
   void WriteModifiedNotes();
+  void WriteModifiedNotesUnder(const std::vector<std::filesystem::path>& paths);
   std::vector<GroupTabRef> DirtyGroupTabsForProject(std::size_t project_index) const;
   bool ActiveTabIsEditor() const;
   TabEntry::EditorTabState* ActiveEditorTab();

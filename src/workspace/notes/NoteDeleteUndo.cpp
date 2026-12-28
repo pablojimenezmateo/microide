@@ -64,13 +64,13 @@ void NoteDeleteUndo::Undo(std::string_view offer) {
 
 void NoteDeleteUndo::Restored(const Deleted& deleted, notes::RestoredFromTrash restored) {
   if (!restored.ok()) {
-    util::InvokeIfSet(inputs_.sync_settle, PlacesOf(deleted));
+    util::InvokeIfSet(inputs_.mutation_ended, PlacesOf(deleted));
     Notify(NotificationService::Tone::Warning, "Could not put back " + Named(deleted) + ": " + restored.refusal);
     return;
   }
   const std::filesystem::path& place = deleted.moved.front().deleted_from;
   util::InvokeIfSet(inputs_.sync_changes, std::move(restored.changes));
-  util::InvokeIfSet(inputs_.sync_settle, PlacesOf(deleted));
+  util::InvokeIfSet(inputs_.mutation_ended, PlacesOf(deleted));
   if (deleted.folder) {
     const std::string folder = notes::NotesFolderOf(place).value_or(std::string());
     listings_.RecordCreatedFolder(notes::ParentFolder(folder), deleted.name);

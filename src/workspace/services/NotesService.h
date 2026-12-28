@@ -109,7 +109,7 @@ class NotesService {
     NotesSyncRows::Operations sync_rows;
     std::function<void()> sync_rescan;
     std::function<void(std::vector<std::filesystem::path> paths)> sync_expect;
-    std::function<void(std::vector<std::filesystem::path> paths)> sync_settle;
+    std::function<void(std::vector<std::filesystem::path> paths)> mutation_ended;
   };
 
   static constexpr std::string_view kRootFolderArgument = "/";
@@ -177,12 +177,12 @@ class NotesService {
   [[nodiscard]] std::vector<project::notes::ReminderFile> CloseDeleted(const std::filesystem::path& path) const;
   void ExpectSync(std::vector<std::filesystem::path> paths) const;
 
-  class SyncSettle {
+  class MutationEnd {
    public:
-    SyncSettle(const NotesService& service, std::vector<std::filesystem::path> paths);
-    SyncSettle(const SyncSettle&) = delete;
-    SyncSettle& operator=(const SyncSettle&) = delete;
-    ~SyncSettle();
+    MutationEnd(const NotesService& service, std::vector<std::filesystem::path> paths);
+    MutationEnd(const MutationEnd&) = delete;
+    MutationEnd& operator=(const MutationEnd&) = delete;
+    ~MutationEnd();
 
    private:
     const NotesService& service_;

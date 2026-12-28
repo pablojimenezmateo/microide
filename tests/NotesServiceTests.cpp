@@ -236,7 +236,7 @@ struct ServiceFixture {
             [this](std::vector<std::filesystem::path> paths) {
               std::ranges::move(paths, std::back_inserter(record.sync_expected));
             },
-        .sync_settle =
+        .mutation_ended =
             [this](std::vector<std::filesystem::path> paths) {
               std::ranges::move(paths, std::back_inserter(record.sync_settled));
             },
@@ -1750,12 +1750,9 @@ void TestRenamingAFolderWithAnOpenNote() {
   fixture.Settle();
   const std::filesystem::path moved = NotesFolder("Job") / "plan.md";
   Expect(fixture.ActiveTab().path == moved, "the open note's tab follows its folder");
-  Expect(Access::ActiveEditor(*fixture.shell).dirty(), "and keeps its unwritten edits");
+  Expect(Access::ActiveEditor(*fixture.shell).lines().front() == "edited draft", "and keeps the edits it held");
   Expect(Access::BreadcrumbLabel(*fixture.shell) == "Notes \u203a Job \u203a plan",
          "the breadcrumb reads the new folder: " + Access::BreadcrumbLabel(*fixture.shell));
-  const auto& group = Access::CurrentProjectState(*fixture.shell).focused_group();
-  Expect(Access::SaveTab(*fixture.shell, group.active_tab_index), "the note writes");
-  fixture.Settle();
   Expect(ReadFile(moved) == "edited draft\n" && !std::filesystem::exists(NotesFolder("Work")),
          "Job/plan.md holds the edits and Work is gone");
 }
@@ -1814,12 +1811,23 @@ void TestANoteIsNotWrittenWhileItsRenameIsInFlight() {
   Expect(!Access::SaveTab(*fixture.shell, group.active_tab_index), "an explicit save waits for the rename");
   Access::MaybeAutosaveDirtyTabs(*fixture.shell, false);
   fixture.Settle();
-  Expect(!std::filesystem::exists(plan), "no write behind the rename brought the old name back");
-  Expect(Access::ActiveEditor(*fixture.shell).dirty(), "the text is still waiting to be written");
-  Access::MaybeAutosaveDirtyTabs(*fixture.shell, false);
-  fixture.Settle();
   Expect(ReadFile(roadmap) == "typed just now" && !std::filesystem::exists(plan),
-         "the next tick writes it under the new name");
+         "the text is written once the rename is over, under the new name alone");
+  Expect(!Access::ActiveEditor(*fixture.shell).dirty(), "and nothing waits to be written");
+}
+
+void TestLeavingAProjectWhileItsNoteIsRenamedWritesTheNote() {
+  ShellFixture fixture;
+  (void)fixture.Notes().CreateNote("", "plan");
+  fixture.Settle();
+  const std::filesystem::path plan = NotesFolder("") / "plan.md";
+  Access::ActiveEditor(*fixture.shell).InsertText("typed just now");
+  Expect(fixture.Notes().Rename(plan, "roadmap") == notes::NameRefusal::None, "the rename is accepted");
+  const std::filesystem::path other = fixture.temp.path() / "other-project";
+  std::filesystem::create_directories(other);
+  Expect(Access::OpenProjectTab(*fixture.shell, other, false, false), "another project opens over it");
+  Expect(ReadFile(NotesFolder("") / "roadmap.md") == "typed just now" && !std::filesystem::exists(plan),
+         "the text left behind is written under the new name");
 }
 
 bool PressQuickNoteChord(WorkspaceShell& shell) {
@@ -2403,6 +2411,8 @@ void RegisterNotesServiceTests(std::vector<TestCase>& tests) {
       {"NotesShell/DeletingAFolderWithNotes", TestDeletingAFolderWithNotes},
       {"NotesShell/MovingANoteKeepsItsTab", TestMovingANoteKeepsItsTab},
       {"NotesShell/ANoteIsNotWrittenWhileItsRenameIsInFlight", TestANoteIsNotWrittenWhileItsRenameIsInFlight},
+      {"NotesShell/LeavingAProjectWhileItsNoteIsRenamedWritesTheNote",
+       TestLeavingAProjectWhileItsNoteIsRenamedWritesTheNote},
       {"NotesShell/TheQuickNoteChordCreatesTheRootQuickNote", TestTheQuickNoteChordCreatesTheRootQuickNote},
       {"NotesShell/TheQuickNoteChordFocusesAnOpenQuickNote", TestTheQuickNoteChordFocusesAnOpenQuickNote},
       {"NotesShell/TheQuickNoteChordReachesPastATerminal", TestTheQuickNoteChordReachesPastATerminal},

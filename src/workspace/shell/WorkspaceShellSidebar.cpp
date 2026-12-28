@@ -327,6 +327,25 @@ void WorkspaceShell::SetGitOutgoingBaseChoice(OutgoingBaseChoice choice) {
 
 namespace {
 
+editor::TextViewport* OpenViewOfDocumentIn(editor::TextViewport* active, std::span<EditorGroup> groups,
+                                           const void* document, const std::filesystem::path& folder_path) {
+  const auto matches = [document, folder = folder_path.lexically_normal()](const editor::TextViewport* viewport) {
+    return viewport != nullptr && viewport->document_identity() == document &&
+           viewport->path().parent_path().lexically_normal() == folder;
+  };
+  if (matches(active)) {
+    return active;
+  }
+  for (EditorGroup& group : groups) {
+    for (TabEntry& tab : group.open_tabs) {
+      if (tab.editor_state.has_value() && matches(&tab.editor_state->viewport)) {
+        return &tab.editor_state->viewport;
+      }
+    }
+  }
+  return nullptr;
+}
+
 std::vector<OpenNoteSnapshot> SnapshotOpenNotes(std::span<const EditorGroup> groups,
                                                 const std::function<bool(const std::filesystem::path&)>& wanted) {
   std::vector<OpenNoteSnapshot> texts;
@@ -388,22 +407,8 @@ NotesService& WorkspaceShell::MakeNotesService() {
           },
           .insert_into_note =
               [this](const void* document, const std::filesystem::path& folder_path, std::string_view text) {
-                editor::TextViewport* target = ActiveEditorViewport();
-                const auto is_the_note = [document, &folder_path](const editor::TextViewport* viewport) {
-                  return viewport != nullptr && viewport->document_identity() == document &&
-                         viewport->path().parent_path().lexically_normal() == folder_path.lexically_normal();
-                };
-                if (!is_the_note(target)) {
-                  target = nullptr;
-                  for (EditorGroup& group : context_.current_project_state.editor_groups) {
-                    for (TabEntry& tab : group.open_tabs) {
-                      if (target == nullptr && tab.editor_state.has_value() &&
-                          is_the_note(&tab.editor_state->viewport)) {
-                        target = &tab.editor_state->viewport;
-                      }
-                    }
-                  }
-                }
+                editor::TextViewport* target = OpenViewOfDocumentIn(
+                    ActiveEditorViewport(), context_.current_project_state.editor_groups, document, folder_path);
                 if (target == nullptr) {
                   return false;
                 }
@@ -557,7 +562,8 @@ NotesService& WorkspaceShell::MakeNotesService() {
           .sync_expect = [this](std::vector<std::filesystem::path> paths) {
             glue_->notes_sync->ExpectChanges(std::move(paths));
           },
-          .sync_settle = [this](std::vector<std::filesystem::path> paths) {
+          .mutation_ended = [this](std::vector<std::filesystem::path> paths) {
+            MakeEditorTabService().WriteModifiedNotesUnder(paths);
             glue_->notes_sync->SettleChanges(std::move(paths));
           },
       },

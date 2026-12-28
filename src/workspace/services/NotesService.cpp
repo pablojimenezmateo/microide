@@ -105,7 +105,7 @@ NotesService::NotesService(project::FileWriteService& writes, project::FileReadS
                    NoteDeleteUndo::Inputs{
                        .notify = operations_.notify,
                        .sync_expect = operations_.sync_expect,
-                       .sync_settle = operations_.sync_settle,
+                       .mutation_ended = operations_.mutation_ended,
                        .sync_changes = [this](notes::SyncedChanges changes) { SyncChanges(std::move(changes)); },
                        .restore_reminders = operations_.restore_reminders,
                        .changed = [this](std::string_view row) { Changed(row); }}) {}
@@ -371,10 +371,12 @@ void NotesService::ExpectSync(std::vector<std::filesystem::path> paths) const {
   util::InvokeIfSet(operations_.sync_expect, std::move(paths));
 }
 
-NotesService::SyncSettle::SyncSettle(const NotesService& service, std::vector<std::filesystem::path> paths)
+NotesService::MutationEnd::MutationEnd(const NotesService& service, std::vector<std::filesystem::path> paths)
     : service_(service), paths_(std::move(paths)) {}
 
-NotesService::SyncSettle::~SyncSettle() { util::InvokeIfSet(service_.operations_.sync_settle, std::move(paths_)); }
+NotesService::MutationEnd::~MutationEnd() {
+  util::InvokeIfSet(service_.operations_.mutation_ended, std::move(paths_));
+}
 
 std::vector<notes::ReminderFile> NotesService::CloseDeleted(const std::filesystem::path& path) const {
   return operations_.close_deleted ? operations_.close_deleted(path) : std::vector<notes::ReminderFile>{};
@@ -418,7 +420,7 @@ NotesService::NameRefusal NotesService::Rename(const std::filesystem::path& path
         notes::CarryHistory(root, path, target);
       }
       return [this, renamed, error, path, target, folder, old_name, name]() {
-        const SyncSettle settle(*this, {path, target});
+        const MutationEnd end(*this, {path, target});
         std::erase(in_flight_, path);
         std::erase(in_flight_, target);
         if (!renamed) {
@@ -469,7 +471,7 @@ NotesService::NameRefusal NotesService::Rename(const std::filesystem::path& path
       notes::CarryHistory(root, from, to);
     }
     return [this, renamed, error, from, to, parent, folder, renamed_folder, old_name, name]() {
-      const SyncSettle settle(*this, {from, to});
+      const MutationEnd end(*this, {from, to});
       std::erase(in_flight_, from);
       std::erase(in_flight_, to);
       if (!renamed) {
@@ -554,7 +556,7 @@ void NotesService::DeleteNote(const std::filesystem::path& note) {
             ? notes::TrashedNote{.result = {.ok = false, .resulting_path = {}, .error_message = *unwritten}}
             : notes::TrashNoteWithAttachments(note, orphans, trash);
     return [this, trashed = std::move(trashed), note, folder, unsaved = std::move(unsaved), folder_path]() mutable {
-      const SyncSettle settle(*this, {note, notes::AttachmentsFolder(folder_path)});
+      const MutationEnd end(*this, {note, notes::AttachmentsFolder(folder_path)});
       std::erase(in_flight_, note);
       const std::string name = NoteNameOf(note);
       if (!trashed.result.ok) {
@@ -614,7 +616,7 @@ void NotesService::TrashFolder(const std::filesystem::path& folder_path) {
         unwritten.has_value() ? platform::TrashOperationResult{.ok = false, .error_message = *unwritten}
                               : trash(folder_path);
     return [this, result = std::move(result), folder_path, folder, unsaved = std::move(unsaved)]() mutable {
-      const SyncSettle settle(*this, {folder_path});
+      const MutationEnd end(*this, {folder_path});
       std::erase(in_flight_, folder_path);
       const std::string name(notes::FolderName(folder));
       if (!result.ok) {
@@ -680,7 +682,7 @@ void NotesService::MoveNote(const std::filesystem::path& note, std::string desti
       notes::CarryHistory(root, result.moved->from, result.moved->to);
     }
     return [this, result = std::move(result), note, source, destination, name, touched]() {
-      const SyncSettle settle(*this, touched);
+      const MutationEnd end(*this, touched);
       std::erase(in_flight_, note);
       if (!result.moved.has_value()) {
         if (result.error == std::errc::file_exists) {
@@ -756,7 +758,7 @@ void NotesService::MoveFolder(const std::filesystem::path& folder_path, std::str
       notes::CarryHistory(root, from, to);
     }
     return [this, moved, error, from, to, folder, parent, destination, moved_folder, name]() {
-      const SyncSettle settle(*this, {from, to});
+      const MutationEnd end(*this, {from, to});
       std::erase(in_flight_, from);
       if (!moved) {
         Notify(error == std::errc::file_exists ? NotificationService::Tone::Warning : NotificationService::Tone::Error,
@@ -886,7 +888,7 @@ bool NotesService::DispatchAttach(const std::filesystem::path& note, StoreJob st
           discard(orphan);
         }
         return [this, orphans]() {
-          const SyncSettle settle(*this, orphans);
+          const MutationEnd end(*this, orphans);
           std::vector<TreeOp> deleted;
           for (const std::filesystem::path& orphan : orphans) {
             deleted.push_back(TreeOp{.kind = TreeOp::Kind::Delete, .path = orphan});

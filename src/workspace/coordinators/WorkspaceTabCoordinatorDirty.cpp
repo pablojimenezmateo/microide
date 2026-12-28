@@ -2,7 +2,11 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <filesystem>
+#include <functional>
 #include <vector>
+
+#include "util/PathMatch.h"
 
 namespace microide::workspace {
 
@@ -84,7 +88,7 @@ std::vector<GroupTabRef> TabCoordinator::ModifiedGroupTabs() const {
   return CollectGroupTabs(state_, TabEntryIsDirty);
 }
 
-void TabCoordinator::SaveModifiedTabs(SaveMode mode, bool (*selects)(const TabEntry&)) {
+void TabCoordinator::SaveModifiedTabs(SaveMode mode, const std::function<bool(const TabEntry&)>& selects) {
   std::vector<const void*> saved_documents;
   for (const GroupTabRef& ref : ModifiedGroupTabs()) {
     const TabEntry& tab = state_.editor_groups[ref.group_index].open_tabs[ref.tab_index];
@@ -104,6 +108,15 @@ void TabCoordinator::SaveModifiedTabs(SaveMode mode, bool (*selects)(const TabEn
 
 void TabCoordinator::WriteModifiedNotes() {
   SaveModifiedTabs(SaveMode::Autosave, TabAutosavesRegardlessOfSetting);
+}
+
+void TabCoordinator::WriteModifiedNotesUnder(const std::vector<std::filesystem::path>& paths) {
+  SaveModifiedTabs(SaveMode::Autosave, [&paths](const TabEntry& tab) {
+    return TabAutosavesRegardlessOfSetting(tab) &&
+           std::ranges::any_of(paths, [&tab](const std::filesystem::path& path) {
+             return util::PathEqualsOrWithinNormalized(tab.path, path);
+           });
+  });
 }
 
 std::vector<GroupTabRef> TabCoordinator::DirtyGroupTabsForProject(std::size_t project_index) const {
