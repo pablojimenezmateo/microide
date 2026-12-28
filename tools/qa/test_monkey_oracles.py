@@ -8505,7 +8505,7 @@ class _CommitWorld:
     def query(self, what: str, args=None):
         if what == "status":
             return {"projectRoot": "/elsewhere" if self.wrong == "elsewhere" else str(self.project)}
-        _refuse_unless(args == {"recent": True}, "a notice on the screen may have faded")
+        _refuse_unless((what, args) == ("notifications", {"recent": True}), "a notice on the screen may have faded")
         return [{"seq": seq, "message": text} for seq, text in enumerate(self.notices, 1)]
 
     def send_line(self, line: str, record: bool = True) -> None:
