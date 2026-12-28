@@ -827,8 +827,9 @@ def flow_terminal_links(app: q.App) -> None:
     app.send("focus", "panel")
     app.type('clear; printf "%$(( $(tput cols) - 10 ))s" ""; echo file://$PWD/README.md\n')
     lines_now = lambda: output().split("\n")
-    wrapped = lambda: next((i for i, line in enumerate(lines_now()) if "file://" in line and
-                            not line.lstrip().startswith("clear")), None)
+    # Three slashes: the URL itself, not the command that prints it, which is on
+    # screen until `clear` ran and wraps as well (soak 786fe2d71c03).
+    wrapped = lambda: next((i for i, line in enumerate(lines_now()) if "file:///" in line), None)
     app.wait_until(lambda: wrapped() is not None and wrapped() + 1 < len(lines_now()), 5.0,
                    "the wrapped URL printed")
     step(app, "print a wrapped link", 0.3)
