@@ -104,10 +104,11 @@ def flow_state_damaged_start(app: q.App) -> None:
         kept["body"] = records.read(_debug_state(app))[1]
 
     app.restart(between=keep)
-    # A launch configuration no plugin offers any more is not saved again.
+    app.expect(records.join([_launch_config()]) in kept["body"],
+               "the chosen launch configuration is kept while no plugin offers it", f"{kept['body']!r}")
     app.expect(records.join([_exception_choice()]) in kept["body"] and b"total" in kept["body"],
                "the exceptions to stop at and the watched expressions are saved with the breakpoints", f"{kept['body']!r}")
-    forms = [form for form in records.damaged(kept["body"] + records.join([_launch_config()])) if form[0].endswith(" cut")]
+    forms = [form for form in records.damaged(kept["body"]) if form[0].endswith(" cut")]
     app.expect(len(forms) > 20, "every record of the breakpoints is damaged in turn", f"{[name for name, _ in forms]}")
     path = _debug_state(app)
     for name, body in forms:
