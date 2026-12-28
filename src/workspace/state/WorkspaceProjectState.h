@@ -996,6 +996,7 @@ struct ProjectWorkspaceState {
   DebugPaneState debug_pane;
   std::vector<LaunchConfig> launch_configs;
   std::size_t selected_launch_config_index = 0;
+  std::optional<LaunchConfig> launch_config_not_offered;
   std::unique_ptr<LspManager> lsp_manager = std::make_unique<LspManager>();
   LspUiState lsp;
   std::unique_ptr<DapManager> dap_manager = std::make_unique<DapManager>();

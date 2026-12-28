@@ -30,6 +30,7 @@
 #include "workspace/lsp/LspViewportPositions.h"
 #include "workspace/PluginRasterSize.h"
 #include "workspace/SettingFlags.h"
+#include "workspace/state/LaunchConfigChoice.h"
 #include "workspace/actions/WorkspaceActionCoordinator.h"
 #include "workspace/coordinators/WorkspaceKeyInputCoordinator.h"
 #include "workspace/coordinators/WorkspaceChromeMouseCoordinator.h"
@@ -216,9 +217,7 @@ void WorkspaceShell::RebuildPhase3Registries(bool reconcile_language_servers) {
     }
     CurrentDapManager().RetainAdaptersIn(active_debug_adapter_types);
 
-    auto& project_state = context_.current_project_state;
-    const std::size_t previous_selected = project_state.selected_launch_config_index;
-    project_state.launch_configs.clear();
+    std::vector<LaunchConfig> launch_configs;
     for (const auto& config : host.ContributedLaunchConfigs()) {
       if (config.type.empty()) {
         continue;
@@ -232,12 +231,9 @@ void WorkspaceShell::RebuildPhase3Registries(bool reconcile_language_servers) {
           launch_config.arguments = std::move(*parsed);
         }
       }
-      project_state.launch_configs.push_back(std::move(launch_config));
+      launch_configs.push_back(std::move(launch_config));
     }
-    project_state.selected_launch_config_index =
-        project_state.launch_configs.empty()
-            ? 0
-            : std::min(previous_selected, project_state.launch_configs.size() - 1);
+    OfferLaunchConfigs(context_.current_project_state, std::move(launch_configs));
   }
 
   ApplyEditorPreferencesToAllTabs();

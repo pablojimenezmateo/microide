@@ -240,7 +240,10 @@ breakpoints (gated on `debug.enabled`), dots render via the editor view model,
 breakpoints + launch configs persist in a per-project `debug` record (binary +
 CRC32C, fuzzed), `setBreakpoints` is sent per file on launch (and live on toggle)
 with verification reflected back, and `ctx.debug.addConfig` lets plugins
-contribute launch configs that Start Debugging can target.
+contribute launch configs that Start Debugging can target. The configs are the
+plugins'; the user's choice among them is kept, in memory and in the record, while
+its plugin is disabled or failed (`state/LaunchConfigChoice`), and holds again once
+the plugin offers it.
 
 Original plan, retained for reference:
 

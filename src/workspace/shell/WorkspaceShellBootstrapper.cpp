@@ -27,6 +27,7 @@
 #include <utility>
 
 #include "workspace/services/TerminalPanelService.h"
+#include "workspace/state/LaunchConfigChoice.h"
 #include "workspace/actions/WorkspaceActionCoordinator.h"
 #include "workspace/coordinators/WorkspaceCommandLineCoordinator.h"
 #include "workspace/coordinators/WorkspaceKeyInputCoordinator.h"
@@ -513,7 +514,7 @@ void WorkspaceShell::Bootstrapper::WireQuickPick() const {
                 if (index >= state.launch_configs.size()) {
                   return;
                 }
-                state.selected_launch_config_index = index;
+                ChooseLaunchConfig(state, index);
                 shell->StartDebugging(state.launch_configs[index], state.root.generic_string());
               },
           .preview_theme =

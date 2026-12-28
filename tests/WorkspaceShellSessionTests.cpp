@@ -1719,6 +1719,57 @@ void TestWorkspaceShellRestoreClampsOutOfRangeSelectedLaunchConfig() {
          "an out-of-range persisted selected launch index should clamp to 0 on restore");
 }
 
+void TestWorkspaceShellTheChosenLaunchConfigOutlivesAMissingPlugin() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  WriteFile(root / "main.py", "print('hi')\n");
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path plugins = config_home / "microide" / "plugins";
+  ScopedPluginConfigHomeEnv scoped_plugins(config_home);
+  const auto offers = [&](std::string_view plugin, std::initializer_list<std::string_view> names) {
+    std::string text = "local ide = require(\"microide\")\nreturn ide.plugin({ id = \"" + std::string(plugin) +
+                       "\", capabilities = { process = { exec = true } }, setup = function(ctx)\n";
+    for (const std::string_view name : names) {
+      text += "ctx.debug.addConfig({ id = \"" + std::string(name) + "\", name = \"" + std::string(name) +
+              "\", type = \"debugpy\" })\n";
+    }
+    WritePluginInit(plugins, plugin, text + "end })\n");
+  };
+  const auto chosen = [](const WorkspaceShell& shell) {
+    const util::JsonValue status = WorkspaceShellTestAccess::ExecuteControlQuery(shell, "launch-configs");
+    for (const util::JsonValue& config : status.AsArray()) {
+      if (config["selected"].AsBool(false)) {
+        return config["name"].AsString();
+      }
+    }
+    return std::string("none");
+  };
+  offers("python", {"Run", "Attach"});
+  {
+    WorkspaceShell shell;
+    Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false), "the project opens");
+    (void)WorkspaceShellTestAccess::ReloadPluginsIfPluginAssetsChanged(shell, true);
+    WorkspaceShellTestAccess::OpenLaunchConfigPicker(shell);
+    WorkspaceShellTestAccess::SelectAndConfirmLaunchConfig(shell, 1);
+    Expect(chosen(shell) == "Attach", "the second configuration is chosen: " + chosen(shell));
+    WritePluginInit(plugins, "python", "error(\"broken\")\n");
+    offers("other", {"Other"});
+    Expect(WorkspaceShellTestAccess::ReloadPluginsIfPluginAssetsChanged(shell, true), "the plugin breaks");
+    Expect(chosen(shell) == "Other", "only another plugin's is offered: " + chosen(shell));
+    WorkspaceShellTestAccess::SaveSessionState(shell);
+  }
+  WorkspaceShell again;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(again, root, true, false), "the project opens again");
+  (void)WorkspaceShellTestAccess::ReloadPluginsIfPluginAssetsChanged(again, true);
+  Expect(chosen(again) == "Other", "the broken plugin's are still not offered: " + chosen(again));
+  offers("python", {"Run", "Attach"});
+  Expect(WorkspaceShellTestAccess::ReloadPluginsIfPluginAssetsChanged(again, true), "the plugin is mended");
+  Expect(chosen(again) == "Attach", "and the user's choice is chosen again: " + chosen(again));
+}
+
 void TestWorkspaceShellCompareSyntaxTokensAreDeferredUntilRender() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "repo";
@@ -5964,6 +6015,8 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellARestoredDiffSavedWhileItLoadsKeepsItsText);
   AddTest(tests, "WorkspaceShell/RestoreSessionPreservesRenamedWorkingTreeCompareState",
           TestWorkspaceShellRestoreSessionPreservesRenamedWorkingTreeCompareState);
+  AddTest(tests, "WorkspaceShell/TheChosenLaunchConfigOutlivesAMissingPlugin",
+          TestWorkspaceShellTheChosenLaunchConfigOutlivesAMissingPlugin);
   AddTest(tests, "WorkspaceShell/RestoreClampsOutOfRangeSelectedLaunchConfig",
           TestWorkspaceShellRestoreClampsOutOfRangeSelectedLaunchConfig);
   AddTest(tests, "WorkspaceShell/ReopenFileReloadsCleanEditorTab",

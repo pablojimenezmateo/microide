@@ -22,6 +22,7 @@
 #include "workspace/lsp/LspFeatureFlags.h"
 #include "workspace/lsp/LspViewportPositions.h"
 #include "workspace/SettingFlags.h"
+#include "workspace/state/LaunchConfigChoice.h"
 #include "workspace/coordinators/WorkspaceCommandLineCoordinator.h"
 #include "workspace/coordinators/WorkspaceDirtyPromptCoordinator.h"
 #include "workspace/coordinators/WorkspaceSidebarCoordinator.h"
@@ -374,7 +375,7 @@ std::string WorkspaceShell::StartNamedDebugConfig(const std::string& name) {
   const std::vector<LaunchConfig>& configs = context_.current_project_state.launch_configs;
   for (std::size_t i = 0; i < configs.size(); ++i) {
     if (configs[i].name == name) {
-      context_.current_project_state.selected_launch_config_index = i;
+      ChooseLaunchConfig(context_.current_project_state, i);
       if (!StartDebugging(configs[i], context_.current_project_state.root.generic_string())) {
         const std::string error = debug_service_.LastError();
         return error.empty() ? "failed to start debug session" : error;
