@@ -1954,7 +1954,7 @@ def check_finding(sig: str, state: dict[str, Any], log, runs: int | None = None,
     env = driver_env(meta.get("slow", 1), meta.get("build", "default"))
     minimize = minimize_command(state, replay, sig, binary, bundle)
     runs = runs or check_runs(meta["finding"])
-    result = run_check_replays(minimize, runs, jobs, timeout=5400, env=env, yields=yields)
+    result = run_check_replays(minimize, runs, env, jobs, timeout=5400, yields=yields)
     stdout, stderr = (result.stdout, result.stderr) if result else ("", "it timed out")
     report: dict[str, Any] = {}
     for line in stdout.splitlines():
@@ -2230,8 +2230,8 @@ def minimize_command(state: dict[str, Any], replay: Path, sig: str, binary: str,
             str(replay), "--signature", sig, "--binary", binary, "--out", str(out)]
 
 
-def run_check_replays(minimize: list[str], runs: int, jobs: int = 3, timeout: float = REPLAY_TIMEOUT_SECONDS,
-                      env: dict[str, str] | None = None, yields: bool = False) -> subprocess.CompletedProcess | None:
+def run_check_replays(minimize: list[str], runs: int, env: dict[str, str], jobs: int = 3,
+                      timeout: float = REPLAY_TIMEOUT_SECONDS, yields: bool = False) -> subprocess.CompletedProcess | None:
     """How often a replay shows its finding (`--check-only`); None at `timeout`,
     and with `yields` -- a job of the runner's; one started by hand runs under a
     pause -- ReplaysPaused when a pause ended it. `pause --wait` waits for every running
@@ -2244,14 +2244,25 @@ def run_check_replays(minimize: list[str], runs: int, jobs: int = 3, timeout: fl
     return result
 
 
+def replay_on_new_build(entry: ld.Entry, replay: Path, good: dict[str, Any], state: dict[str, Any],
+                        yields: bool) -> subprocess.CompletedProcess | None:
+    """A finding's replays on the current default build, as often as its rate needs
+    and in the environment its job had: without it a flow that clones the repository
+    failed in every verification of its own fix (soak 44f33f3643b1)."""
+    bundle = FINDINGS / entry.sig
+    meta_path = bundle / "meta.json"
+    slow = json.loads(meta_path.read_text()).get("slow", 1) if meta_path.exists() else 1
+    return run_check_replays(minimize_command(state, replay, entry.sig, good["binary"], bundle / "verify"),
+                             verify_runs(entry.rate or 1.0), driver_env(slow, "default"), yields=yields)
+
+
 def recheck_one(entry: ld.Entry, good: dict[str, Any], state: dict[str, Any], log, yields: bool = False) -> None:
     """Replays an open finding on `good`: gone -> closed (a later sighting
     reopens it, and the bundle keeps its replays), still there -> rechecked."""
     bundle = FINDINGS / entry.sig
     replay = bundle / "minimal.json" if (bundle / "minimal.json").exists() else bundle / "replay.json"
     runs = verify_runs(entry.rate or 1.0)
-    result = run_check_replays(minimize_command(state, replay, entry.sig, good["binary"], bundle / "verify"), runs,
-                               yields=yields)
+    result = replay_on_new_build(entry, replay, good, state, yields)
     if result is None:
         ledger().append(entry.sig, "rechecked", on=good["sha"], rate=None, note="its replays timed out")
         log(f"re-check of {entry.sig}: its replays timed out; left open")
@@ -2302,8 +2313,7 @@ def verify_one(sig: str, state: dict[str, Any], log, yields: bool = False) -> No
         return
     # As often as its rate needs (verify_runs); --check-only tries the default
     # pace and then the recorded one, so a paced finding is replayed paced.
-    result = run_check_replays(minimize_command(state, replay, entry.sig, good["binary"], bundle / "verify"),
-                               verify_runs(entry.rate or 1.0), yields=yields)
+    result = replay_on_new_build(entry, replay, good, state, yields)
     if result is None:
         ledger().append(entry.sig, "rechecked", on=good["sha"], rate=None, note="its verify replays timed out")
         log(f"verify of {entry.sig}: its replays timed out on {good['sha'][:10]}; not retried on this build")

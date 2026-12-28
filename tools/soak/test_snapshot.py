@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 HERE = Path(__file__).resolve().parent
@@ -56,6 +57,23 @@ class SnapshotTests(unittest.TestCase):
                 self.assertRaises(StopIteration):
             flows.flow_big_repo(mock.Mock(work=Path("/nowhere")))
         self.assertIn(named, run.call_args.args[0])
+
+    def test_a_finding_is_verified_in_the_environment_its_job_had(self):
+        entry = SimpleNamespace(sig="44f33f3643b1", rate=1.0, status="reopened", replay_reproduces=True, sightings=[])
+        good = {"sha": "a" * 40, "binary": "/nowhere/microide"}
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as scratch:
+            bundle = Path(scratch) / entry.sig
+            bundle.mkdir()
+            (bundle / "replay.json").write_text("{}")
+            (bundle / "meta.json").write_text('{"slow": 3, "build": "coverage"}')
+            ledger = mock.Mock(entries=lambda: {entry.sig: entry})
+            for fixed in ([(entry, good)], []):
+                with mock.patch.multiple(soak, FINDINGS=Path(scratch), ledger=lambda: ledger, driver_root=lambda _: HERE,
+                                         fixes_to_verify=lambda _, found=fixed: found), \
+                        mock.patch.object(soak, "run_replays", return_value=None) as run:
+                    soak.verify_one(entry.sig, {"good": {"default": good}}, lambda _: None)
+                env = run.call_args.kwargs["env"]
+                self.assertEqual((env["MQA_REPOSITORY"], env["MQA_SLOW_FACTOR"]), (str(soak.WORKTREE), "3"))
 
     def test_the_driver_itself_is_in_the_snapshot(self):
         for path in (q.CAPTURE, Path(q.__file__), HERE / "minimize.py"):

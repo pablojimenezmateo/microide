@@ -59,14 +59,14 @@ class RunnerTests(unittest.TestCase):
     def test_only_the_runners_replays_watch_the_pause(self) -> None:
         for yields in (True, False):
             with mock.patch.object(soak, "run_replays", return_value=None) as run:
-                soak.run_check_replays(["minimize.py"], 3, yields=yields)
+                soak.run_check_replays(["minimize.py"], 3, {}, yields=yields)
             self.assertEqual("--stop-file" in run.call_args.args[0], yields)
 
     def test_a_stopped_check_is_no_result(self) -> None:
         stopped = SimpleNamespace(returncode=soak.PAUSED_EXIT, stdout='{"stopped": "x"}\n', stderr="")
         with mock.patch.object(soak, "run_replays", return_value=stopped):
             with self.assertRaises(soak.ReplaysPaused):
-                soak.run_check_replays(["minimize.py"], 3, yields=True)
+                soak.run_check_replays(["minimize.py"], 3, {}, yields=True)
 
     def reap(self, job_type: soak.JobType, cell: str, code: int) -> dict:
         state: dict = {"pending_checks": ["c9"], "pending_verifies": ["v9"]}
