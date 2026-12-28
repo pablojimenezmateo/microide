@@ -28,6 +28,7 @@ class GitRepositoryMetadataTracker {
     std::uint64_t index = 0;
     std::uint64_t packed_refs = 0;
     std::uint64_t worktrees = 0;
+    std::uint64_t exclude = 0;
   };
 
   std::optional<MetadataFingerprint> ReadCurrentFingerprint() const;

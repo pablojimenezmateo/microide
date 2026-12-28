@@ -1085,6 +1085,9 @@ void TestTheGitSamplerSleepsUntilTheRepositoryMoves() {
   const long woke = ThreadSwitches("srv-git") - before;
   Expect(woke <= 1, "an unmoving repository is not polled: woke " + std::to_string(woke) + " times in 1.5 s");
   seen = count();
+  WriteFile(root / ".git/info/exclude", "*.log\n");
+  expect_past(seen, "an edit to the repository's own ignore rules is noticed");
+  seen = count();
   git({"commit", "-q", "--allow-empty", "-m", "two"}, "second commit");
   expect_past(seen, "a commit is noticed");
   seen = count();
