@@ -225,6 +225,9 @@ std::array<SDL_FRect, 4> ComputeMergeResultActionButtonRects(
     float button_gap,
     float pane_right) {
   std::array<SDL_FRect, 4> rects{};
+  if (!conflict_rect.has_value()) {
+    return rects;
+  }
   float x = start_x;
   float row = 0.0f;
   bool row_empty = true;
@@ -242,8 +245,8 @@ std::array<SDL_FRect, 4> ComputeMergeResultActionButtonRects(
   }
   const float block_height = row_empty ? 0.0f : row * (button_height + button_gap) + button_height;
 
-  float y = conflict_rect.has_value() ? conflict_rect->y + conflict_rect->h + 2.0f : rows_y + 2.0f;
-  if (y + block_height > content_bottom - 4.0f && conflict_rect.has_value()) {
+  float y = conflict_rect->y + conflict_rect->h + 2.0f;
+  if (y + block_height > content_bottom - 4.0f) {
     y = std::max(rows_y + 2.0f, conflict_rect->y - block_height - 2.0f);
   }
   for (SDL_FRect& rect : rects) {

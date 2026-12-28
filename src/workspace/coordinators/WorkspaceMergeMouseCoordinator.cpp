@@ -101,7 +101,7 @@ bool MergeMouseCoordinator::HandleButtonDown(const SDL_Event& event,
   }
 
   const auto source_button_rect = [&](const MergeTrackedConflict& conflict, bool incoming) {
-    return operations_.build_merge_source_action_button_rect(surface_layout, interaction, conflict,
+    return operations_.build_merge_source_action_button_rect(surface_layout, interaction, *merge_tab, conflict,
                                                             incoming);
   };
   const auto result_action_rects = [&](const MergeTrackedConflict& conflict) {
@@ -468,8 +468,8 @@ MergeMouseCoordinator& WorkspaceShell::MakeMergeMouseCoordinator() {
               },
           .build_merge_source_action_button_rect =
               [this](const MergeSurfaceLayout& surface, const MergeInteractionLayout& interaction,
-                     const MergeTrackedConflict& conflict, bool incoming) {
-                return BuildMergeSourceActionButtonRect(surface, interaction, conflict, incoming);
+                     const MergeTabState& merge_tab, const MergeTrackedConflict& conflict, bool incoming) {
+                return BuildMergeSourceActionButtonRect(surface, interaction, merge_tab, conflict, incoming);
               },
           .build_merge_result_action_button_rects =
               [](const MergeSurfaceLayout& surface, const MergeInteractionLayout& interaction,

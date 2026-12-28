@@ -944,7 +944,7 @@ void WorkspaceShell::ControlUiButtons(const WorkspaceLayout& layout, ControlUiEl
       }
       const std::string prefix = "merge/" + std::to_string(i) + "/";
       for (const bool incoming : {true, false}) {
-        const SDL_FRect rect = BuildMergeSourceActionButtonRect(surface, interaction, conflict, incoming);
+        const SDL_FRect rect = BuildMergeSourceActionButtonRect(surface, interaction, *merge_tab, conflict, incoming);
         if (visible(rect) &&
             resolves_to(rect, i,
                         incoming ? MergeHoverState::Kind::IncomingAccept : MergeHoverState::Kind::CurrentAccept,

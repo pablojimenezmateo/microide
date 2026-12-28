@@ -222,12 +222,15 @@ workspace::MergeInteractionLayout WorkspaceShell::BuildMergeInteractionLayout(co
 SDL_FRect WorkspaceShell::BuildMergeSourceActionButtonRect(
     const MergeSurfaceLayout& surface,
     const MergeInteractionLayout& interaction,
+    const MergeTabState& merge_tab,
     const MergeTrackedConflict& conflict,
     bool incoming) const {
-  const MergeTabState* merge_tab = const_cast<WorkspaceShell*>(this)->ActiveMergeTab();
-  const int source_scroll_row =
-      merge_tab != nullptr ? std::max(0, merge_tab->scroll_row)
-                           : static_cast<int>(interaction.result.text.scroll_line);
+  const int source_scroll_row = std::max(0, merge_tab.scroll_row);
+  if (!MergeRowsOnScreen(incoming ? conflict.incoming_start_line : conflict.current_start_line,
+                         incoming ? conflict.incoming_end_line : conflict.current_end_line,
+                         static_cast<std::size_t>(source_scroll_row), static_cast<std::size_t>(surface.visible_rows))) {
+    return {};
+  }
   return ComputeMergeSourceActionButtonRect(
       incoming ? surface.left_x : surface.right_x, surface.gutter_width, surface.rows_y,
       surface.line_height, source_scroll_row,

@@ -503,7 +503,7 @@
                                                      const MergeSurfaceLayout& surface,
                                                      MergeTabState& merge_tab) const;
   SDL_FRect BuildMergeSourceActionButtonRect(const MergeSurfaceLayout& surface,
-                                             const MergeInteractionLayout& interaction,
+                                             const MergeInteractionLayout& interaction, const MergeTabState& merge_tab,
                                              const MergeTrackedConflict& conflict, bool incoming) const;
   std::optional<MergeHoverState> ClassifyMergeHoverState(const MergeSurfaceLayout& surface,
                                                          const MergeInteractionLayout& interaction,

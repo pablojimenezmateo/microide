@@ -1,4 +1,5 @@
 #include "TestSupport.h"
+#include "WorkspaceShellEventHelpers.h"
 #include "support/RetainedRedraw.h"
 
 #include "support/SoftwareCanvas.h"
@@ -203,6 +204,72 @@ void TestEditorSurfacePaintsWithARealRenderer() {
   WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
 }
 
+void TestAMergePanesAcceptButtonFollowsItsOwnScroll() {
+  TemporaryDirectory temp_dir;
+  const MergeFixture fixture = MakeMergeFixture(temp_dir.path());
+  SoftwareCanvas canvas(kWindowWidth, kWindowHeight);
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, fixture.root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, kWindowWidth, kWindowHeight);
+  WorkspaceShellTestAccess::OpenFile(shell, fixture.current);
+  Expect(WorkspaceShellTestAccess::SplitEditorGroup(shell, microide::workspace::EditorSplitOrientation::Horizontal),
+         "the editor splits");
+  WorkspaceShellTestAccess::FocusEditorGroup(shell, 0);
+  Expect(WorkspaceShellTestAccess::OpenMergeEditor(shell, fixture.base, fixture.incoming, fixture.current,
+                                                   fixture.current),
+         "a merge opens in the first pane");
+  WorkspaceShellTestAccess::FocusEditorGroup(shell, 1);
+  const std::filesystem::path other = fixture.root / "src" / "other.cpp";
+  WriteFile(other, NumberedLines("current", 120));
+  Expect(WorkspaceShellTestAccess::OpenMergeEditor(shell, fixture.base, fixture.incoming, other, other),
+         "a second merge opens in the other pane");
+  auto& groups = WorkspaceShellTestAccess::CurrentProjectState(shell).editor_groups;
+  Expect(groups.size() == 2 && groups[0].active_tab().merge.has_value() && groups[1].active_tab().merge.has_value(),
+         "both panes show a merge");
+  auto& hovered = *groups[0].active_tab().merge;
+  auto& focused = WorkspaceShellTestAccess::ActiveMerge(shell);
+  Expect(&hovered != &focused, "the hovered merge is not the focused one");
+  hovered.hover_state = microide::workspace::MergeHoverState{
+      .kind = microide::workspace::MergeHoverState::Kind::IncomingConflict,
+      .conflict_index = 0,
+      .preview_choice = microide::compare::MergeChoice::Incoming,
+  };
+  WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
+  (void)shell.ConsumePendingRenderInvalidation();
+
+  const SDL_FRect pane = WorkspaceShellTestAccess::ActiveTabSurface(shell);
+  const auto redraw =
+      DispatchEvents(shell, {MouseWheelEvent(pane.x + pane.w * 0.5f, pane.y + pane.h * 0.5f, -20.0f)});
+  Expect(hovered.hover_state.has_value(), "the first merge keeps its hovered conflict");
+  const auto beside = PaintAndDiffWithFullRepaint(shell, canvas, kWindowWidth, kWindowHeight, redraw);
+  Expect(beside.count == 0, "scrolling one merge leaves the other's button alone: " + DescribePixelDiff(beside));
+  Expect(focused.scroll_row > 20, "the focused merge scrolled");
+}
+
+void TestAConflictOffScreenHasNoAcceptButton() {
+  TemporaryDirectory temp_dir;
+  const MergeFixture fixture = MakeMergeFixture(temp_dir.path());
+  SoftwareCanvas canvas(kWindowWidth, kWindowHeight);
+  WorkspaceShell shell;
+  OpenMergeTab(shell, fixture);
+  WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
+  auto& merge = WorkspaceShellTestAccess::ActiveMerge(shell);
+  for (const bool incoming : {true, false}) {
+    Expect(WorkspaceShellTestAccess::MergeSourceAcceptRect(shell, 0, incoming).w > 0.0f,
+           "the first conflict has its button while it shows");
+  }
+  merge.scroll_row = 60;
+  WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
+  Expect(merge.scroll_row > 20, "the merge scrolled past the first conflict");
+  for (const bool incoming : {true, false}) {
+    Expect(WorkspaceShellTestAccess::MergeSourceAcceptRect(shell, 0, incoming).w == 0.0f,
+           "a conflict above the rows has no button over the header");
+  }
+  for (const SDL_FRect& rect : WorkspaceShellTestAccess::MergeResultActionRects(shell, 0)) {
+    Expect(rect.w == 0.0f, "nor result buttons over other rows");
+  }
+}
+
 void TestMergePaintsOfOneFrameAgree() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -299,6 +366,10 @@ void TestMergeColumnsPaintAtOneRowPastTheEnd() {
 
 void RegisterWorkspaceShellRenderSurfaceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShellRenderSurface/MergePaintsOfOneFrameAgree", TestMergePaintsOfOneFrameAgree);
+  AddTest(tests, "WorkspaceShellRenderSurface/AMergePanesAcceptButtonFollowsItsOwnScroll",
+          TestAMergePanesAcceptButtonFollowsItsOwnScroll);
+  AddTest(tests, "WorkspaceShellRenderSurface/AConflictOffScreenHasNoAcceptButton",
+          TestAConflictOffScreenHasNoAcceptButton);
   AddTest(tests, "WorkspaceShellRenderSurface/MergeColumnsPaintAtOneRowPastTheEnd",
           TestMergeColumnsPaintAtOneRowPastTheEnd);
   AddTest(tests, "WorkspaceShellRenderSurface/MergePaintsWithRealRenderer",

@@ -26,7 +26,7 @@ class MergeMouseCoordinator {
     std::function<MergeHeader(const SDL_FRect&, const MergeTabState&)> merge_header;
     std::function<bool(ActionId, const std::vector<std::string>&, ActionSource)> execute_action;
     std::function<SDL_FRect(const workspace::MergeSurfaceLayout&, const workspace::MergeInteractionLayout&,
-                            const MergeTrackedConflict&, bool)>
+                            const MergeTabState&, const MergeTrackedConflict&, bool)>
         build_merge_source_action_button_rect;
     std::function<std::array<SDL_FRect, 4>(const workspace::MergeSurfaceLayout&,
                                            const workspace::MergeInteractionLayout&, const MergeTrackedConflict&)>

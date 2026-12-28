@@ -539,12 +539,12 @@ void WorkspaceShell::RenderMergeSurface(SDL_Renderer* renderer,
   switch (hover.kind) {
     case MergeHoverState::Kind::IncomingConflict:
     case MergeHoverState::Kind::IncomingAccept:
-      PaintMergeConflictAction(pass, BuildMergeSourceActionButtonRect(surface, interaction, conflict, true),
+      PaintMergeConflictAction(pass, BuildMergeSourceActionButtonRect(surface, interaction, merge_tab, conflict, true),
                                "Accept Remote", hover.kind == MergeHoverState::Kind::IncomingAccept);
       break;
     case MergeHoverState::Kind::CurrentConflict:
     case MergeHoverState::Kind::CurrentAccept:
-      PaintMergeConflictAction(pass, BuildMergeSourceActionButtonRect(surface, interaction, conflict, false),
+      PaintMergeConflictAction(pass, BuildMergeSourceActionButtonRect(surface, interaction, merge_tab, conflict, false),
                                "Accept Local", hover.kind == MergeHoverState::Kind::CurrentAccept);
       break;
     case MergeHoverState::Kind::ResultConflict:
