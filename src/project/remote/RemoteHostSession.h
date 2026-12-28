@@ -18,6 +18,7 @@
 #include "project/remote/LinkHeartbeat.h"
 #include "project/remote/RemoteProtocol.h"
 #include "project/remote/RemoteConnection.h"
+#include "project/remote/ReconnectPace.h"
 #include "project/remote/RemoteServerClient.h"
 
 namespace microide::project::remote {
@@ -138,6 +139,8 @@ class RemoteHostSession {
 
   void Run();
   bool Attempt(bool reconnecting);
+  bool BringUp(bool reconnecting);
+  bool AttemptServesConnect() const;
   enum class MasterCheck : std::uint8_t { Answered, Absent, Hung };
   MasterCheck CheckMaster();
   bool MasterAlive() { return CheckMaster() == MasterCheck::Answered; }
@@ -171,6 +174,7 @@ class RemoteHostSession {
   void RetryUntilReady(std::chrono::milliseconds delay);
 
   Config config_;
+  ReconnectPace pace_{config_.min_backoff, config_.max_backoff};
   Listener listener_;
   std::atomic_bool update_installed_{false};
   std::string host_architecture_;
@@ -180,6 +184,7 @@ class RemoteHostSession {
   mutable std::mutex mutex_;
   std::condition_variable wake_;
   Wake pending_ = Wake::None;
+  bool attempting_ = false;
   std::string disconnect_reason_;
   std::optional<std::chrono::steady_clock::time_point> give_up_at_;
   std::string link_loss_reason_;

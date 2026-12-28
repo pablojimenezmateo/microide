@@ -173,6 +173,26 @@ void TestADroppedLinkReattachesItsTerminals() {
   Expect(host.opens == 2, "one new stream for one drop");
 }
 
+void TestALinkThatDropsAsSoonAsItIsUpIsNotReopenedWithoutAPause() {
+  Host host;
+  host.InstallServer();
+  LinkStateLog log;
+  RemoteStreamLink link(host.Config(), log.Listener());
+  link.Connect();
+  for (const std::size_t ups : {1U, 2U}) {
+    Await([&] { return log.Count(State::Ready) == ups; }, [&] { return "the link comes up:\n" + log.Describe(); });
+    ::kill(-host.last_pid, SIGKILL);
+  }
+  Await([&] { return log.Count(State::Ready) == 3; }, [&] { return "and once more:\n" + log.Describe(); });
+  const std::vector<State> states = log.States();
+  const auto offline = std::ranges::find(states, State::Offline);
+  Expect(log.Count(State::Offline) == 1 && std::count(states.begin(), offline, State::Ready) == 2,
+         [&] { return "the second link lost at once is waited for, not replaced in a loop:\n" + log.Describe(); });
+  const auto index = static_cast<std::size_t>(offline - states.begin());
+  Expect(log.RetryIn(index).count() > 0 && log.Message(index) == "the peer closed the connection",
+         [&] { return "and the wait says why, and how long:\n" + log.Describe(); });
+}
+
 void TestWhatRetryingCannotFixIsNotRetried() {
   Host host;
   host.InstallServer();
@@ -263,6 +283,8 @@ void RegisterRemoteStreamLinkTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteStreamLink/AnUnreachableHostIsRetriedUntilItAnswers",
           TestAnUnreachableHostIsRetriedUntilItAnswers);
   AddTest(tests, "RemoteStreamLink/ADroppedLinkReattachesItsTerminals", TestADroppedLinkReattachesItsTerminals);
+  AddTest(tests, "RemoteStreamLink/ALinkThatDropsAsSoonAsItIsUpIsNotReopenedWithoutAPause",
+          TestALinkThatDropsAsSoonAsItIsUpIsNotReopenedWithoutAPause);
   AddTest(tests, "RemoteStreamLink/WhatRetryingCannotFixIsNotRetried", TestWhatRetryingCannotFixIsNotRetried);
   AddTest(tests, "RemoteStreamLink/StoppingDetachesAndClosingDoesNotWaitOutTheBackoff",
           TestStoppingDetachesAndClosingDoesNotWaitOutTheBackoff);

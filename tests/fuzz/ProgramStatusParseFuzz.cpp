@@ -38,7 +38,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     std::abort();
   }
   for (std::size_t i = 0; i < table.records().size(); ++i) {
-    (void)table.EffectiveApp(i);
+    (void)EffectiveProgramApp(table.records(), i);
   }
   return 0;
 }

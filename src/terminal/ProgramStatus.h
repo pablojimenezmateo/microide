@@ -83,7 +83,6 @@ class ProgramStatusTable {
   std::span<const ProgramStatusRecord> records() const { return records_; }
   bool empty() const { return records_.empty(); }
   std::uint64_t generation() const { return generation_; }
-  std::string_view EffectiveApp(std::size_t index) const;
 
  private:
   void Changed() { ++generation_; }

@@ -5,6 +5,8 @@
 #include "platform/AsyncSubprocess.h"
 #include "platform/ProcessLauncher.h"
 #include "platform/Subprocess.h"
+#include "project/remote/ReconnectPace.h"
+#include "project/remote/RemoteFrame.h"
 #include "project/remote/RemoteHostSession.h"
 #include "project/remote/RemoteProcessLauncher.h"
 #include "project/remote/RemoteServerClient.h"
@@ -455,6 +457,82 @@ void TestLinkDeathReconnectsAndTerminalsResume() {
   terminal.Stop();
 }
 
+void TestAConnectAskedForDuringTheFirstAttemptIsThatAttempt() {
+  FakeHost host;
+  StateLog log;
+  const std::filesystem::path attempts = host.home / "attempts";
+  const std::filesystem::path held = host.home / "held";
+  WriteFile(held, "");
+  RemoteHostSession::Config config = host.Config();
+  config.ssh = {"sh", "-c",
+                "case \"$*\" in *-fN*) echo tried >> \"$0/attempts\"; "
+                "while [ -e \"$0/held\" ]; do sleep 0.01; done;; esac; exit 255",
+                host.home.string()};
+  RemoteHostSession session(config, log.Listener());
+  session.Connect();
+  Await([&] { return std::filesystem::exists(attempts); }, "ssh is started");
+  session.Connect();
+  std::filesystem::remove(held);
+  Await([&] { return !log.Error().empty(); }, "the attempt fails");
+  session.Disconnect("asked to stop");
+  Await([&] { return session.status().message == "asked to stop"; }, "the session settles");
+  Expect(ReadFile(attempts) == "tried\n", "one attempt, not a second for the same wish:\n" + ReadFile(attempts));
+}
+
+void TestReconnectPauses() {
+  using namespace std::chrono_literals;
+  remote::ReconnectPace pace(1s, 30s);
+  remote::ReconnectPace::Clock::time_point now{};
+  const auto lost_after = [&](std::chrono::seconds up) {
+    pace.LinkUp(now);
+    now += up;
+    return pace.PauseAfterLoss(now);
+  };
+  Expect(lost_after(1s) == 0s, "a first loss is reconnected at once");
+  Expect(lost_after(1s) == 1s && lost_after(1s) == 2s && lost_after(29s) == 4s,
+         "links that do not last are waited for longer each time");
+  for (int i = 0; i < 4; ++i) {
+    (void)lost_after(1s);
+  }
+  Expect(lost_after(1s) == 30s, "up to the longest pause");
+  Expect(lost_after(30s) == 0s, "a link that lasted starts over");
+  Expect(lost_after(1s) == 1s, "and counts from there");
+  pace.Restart();
+  Expect(lost_after(1s) == 0s, "so does a reconnect the user asked for");
+}
+
+void TestALinkThatDiesAsSoonAsItIsUpIsNotReconnectedWithoutAPause() {
+  FakeHost host;
+  RemoteHostSession* live = nullptr;
+  std::atomic<int> links{0};
+  std::mutex mutex;
+  std::vector<State> between_second_and_third;
+  std::string shown_while_offline;
+  RemoteHostSession session(host.Config(), [&](const RemoteHostSession::Status& status) {
+    if (status.state == State::Ready) {
+      if (links.fetch_add(1) < 2) {
+        live->connection()->client()->peer().Fail("the server broke the protocol");
+      }
+      return;
+    }
+    if (links.load() == 2) {
+      std::lock_guard lock(mutex);
+      between_second_and_third.push_back(status.state);
+      if (status.state == State::Offline && !status.error.empty()) {
+        shown_while_offline = status.error;
+      }
+    }
+  });
+  live = &session;
+  session.Connect();
+  Await([&] { return links.load() == 3; }, "it keeps trying");
+  std::lock_guard lock(mutex);
+  Expect(std::ranges::count(between_second_and_third, State::Offline) > 0,
+         "a second link lost at once is waited for, not replaced in a loop");
+  Expect(shown_while_offline.find("the server broke the protocol") != std::string::npos,
+         "and the wait says why it was lost: " + shown_while_offline);
+}
+
 void TestAReconnectRequestDoesNotHideALinkThatDied() {
   FakeHost host;
   RemoteHostSession* live = nullptr;
@@ -737,6 +815,28 @@ void TestABrokenServerCommandFailsFastWithAReason() {
          "the error names the setting to fix: " + log.Error());
 }
 
+void TestAServerThatRefusesTheHelloIsNotWaitedForToExit() {
+  FakeHost host;
+  StateLog log;
+  std::string refusal;
+  Expect(remote::AppendFrame(refusal, remote::FrameType::Response, remote::Lane::Interactive, 1,
+                             R"({"error":{"code":-32000,"message":"too tired"}})"),
+         "the refusal is a frame");
+  WriteFile(host.home / "refusal", refusal);
+  const std::filesystem::path server = host.home / "refuses";
+  WriteFile(server, "#!/bin/sh\ncat \"" + (host.home / "refusal").string() + "\"\nexec cat > /dev/null\n");
+  std::filesystem::permissions(server, std::filesystem::perms::owner_all);
+  RemoteHostSession::Config config = host.Config();
+  config.server_command = server.string();
+  RemoteHostSession session(config, log.Listener());
+  const auto started = std::chrono::steady_clock::now();
+  session.Connect();
+  Await([&] { return !log.Error().empty(); }, "the attempt reports an error");
+  Expect(std::chrono::steady_clock::now() - started < std::chrono::seconds(5),
+         "at once: the answer is the reason, and the server stays until it is hung up on");
+  Expect(log.Error() == "too tired", "in the server's words: " + log.Error());
+}
+
 void TestSocketDirAndBackfillBoundReachTheServer() {
   FakeHost host;
   StateLog log;
@@ -846,6 +946,13 @@ void RegisterRemoteHostSessionTests(std::vector<TestCase>& tests) {
           TestAFrozenMasterTheSessionDidNotRecordIsLeftAlone);
   AddTest(tests, "RemoteHostSession/LinkDeathReconnectsAndTerminalsResume",
           TestLinkDeathReconnectsAndTerminalsResume);
+  AddTest(tests, "RemoteHostSession/AConnectAskedForDuringTheFirstAttemptIsThatAttempt",
+          TestAConnectAskedForDuringTheFirstAttemptIsThatAttempt);
+  AddTest(tests, "RemoteHostSession/ReconnectPauses", TestReconnectPauses);
+  AddTest(tests, "RemoteHostSession/AServerThatRefusesTheHelloIsNotWaitedForToExit",
+          TestAServerThatRefusesTheHelloIsNotWaitedForToExit);
+  AddTest(tests, "RemoteHostSession/ALinkThatDiesAsSoonAsItIsUpIsNotReconnectedWithoutAPause",
+          TestALinkThatDiesAsSoonAsItIsUpIsNotReconnectedWithoutAPause);
   AddTest(tests, "RemoteHostSession/AReconnectRequestDoesNotHideALinkThatDied",
           TestAReconnectRequestDoesNotHideALinkThatDied);
   AddTest(tests, "RemoteHostSession/HostProcessSurvivesAReconnectAndEndsOnDisconnect",

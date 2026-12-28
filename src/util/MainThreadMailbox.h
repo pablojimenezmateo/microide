@@ -41,12 +41,6 @@ class MainThreadMailbox {
 
   int PendingCount() const { return queued_.load(std::memory_order_acquire); }
 
-  bool HasUndeliveredWake() const {
-    return wake_delivery_failed_.load(std::memory_order_acquire);
-  }
-
-  bool RetryWakeIfPending() const;
-
  private:
   struct Posted {
     Action action;
@@ -58,7 +52,6 @@ class MainThreadMailbox {
   std::unordered_map<std::string, std::size_t> keyed_index_;
   std::atomic<int> queued_{0};
   std::atomic<WakeChannel> wake_channel_{0};
-  mutable std::atomic<bool> wake_delivery_failed_{false};
 };
 
 }

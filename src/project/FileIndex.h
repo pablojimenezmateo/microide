@@ -84,8 +84,6 @@ class FileIndex {
   std::vector<ProjectFile> Snapshot() const;
   FilePathSnapshot SnapshotPathsWithVersion(
       ProjectFileScanMode mode = ProjectFileScanMode::ExcludeHidden) const;
-  std::vector<std::filesystem::path> SnapshotPaths(
-      ProjectFileScanMode mode = ProjectFileScanMode::ExcludeHidden) const;
   std::uint64_t VisitRelativePaths(
       ProjectFileScanMode mode,
       const std::function<void(const std::filesystem::path&)>& visit) const;

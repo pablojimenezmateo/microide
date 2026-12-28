@@ -366,10 +366,6 @@ void ProgramStatusTable::Replace(std::vector<ProgramStatusRecord> records) {
   Changed();
 }
 
-std::string_view ProgramStatusTable::EffectiveApp(std::size_t index) const {
-  return EffectiveProgramApp(records_, index);
-}
-
 std::string_view ProgramStatusChannel::Handle(std::string_view payload) {
   ProgramStatusCommand parsed = ParseProgramStatus(payload);
   if (std::holds_alternative<ProgramStatusQuery>(parsed)) {

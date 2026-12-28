@@ -7,10 +7,11 @@ from __future__ import annotations
 
 import errno
 import shutil
+import subprocess
 from typing import Callable
 
 import microide_qa as q
-from flows_common import dismiss, open_file, step, tree_rows, write
+from flows_common import active_root, dismiss, open_file, step, tree_rows, write
 
 
 def _finds(app: q.App, name: str) -> bool:
@@ -68,7 +69,45 @@ def flow_watch_limit(app: q.App) -> None:
     step(app, "partly watched", 0.2)
 
 
+def flow_watch_repository_born(app: q.App) -> None:
+    """A folder that becomes a git repository while it is open, piece by piece as a slow
+    `git init` or a copy makes it, and stops being one: the git view follows."""
+    plain = app.work / "plain"
+    (plain / "inner").mkdir(parents=True)
+    (plain / "a.txt").write_text("a\n")
+    (plain / "inner/b.txt").write_text("b\n")
+    made = app.work / "made"
+    subprocess.run(["git", "init", "-q", "-b", "qa-born", str(made)], check=True)
+
+    def branch() -> str:
+        return next((e.get("label", "") for e in app.elements("button", prefix="button:git/branch")), "")
+
+    def rows() -> set[str]:
+        return {e["name"].removeprefix("row:git/") for e in app.elements("row", prefix="row:git/")}
+
+    app.send("project-open", str(plain))
+    app.wait_until(lambda: active_root(app) == str(plain), 5.0, "the plain folder to open")
+    app.send("sidebar-show", "git")
+    app.settle(0.5)
+    app.expect(not rows() & {"a.txt", "b.txt"}, "a plain folder has no changes to show")
+    for folder in (plain, plain / "inner"):
+        git_folder = folder / ".git"
+        git_folder.mkdir()
+        app.settle(0.3)
+        for part in ("refs", "objects", "config", "HEAD"):
+            source = made / ".git" / part
+            shutil.copytree(source, git_folder / part) if source.is_dir() else shutil.copy(source, git_folder / part)
+        app.wait_until(lambda: branch() == "qa-born", 10.0, "the branch of the new repository")
+        shown = {"a.txt", "b.txt"} if folder == plain else {"a.txt"}
+        app.wait_until(lambda: rows() & {"a.txt", "b.txt"} == shown, 10.0,
+                       f"{shown} to be the project's own changes once {folder.name} is a repository")
+    shutil.rmtree(plain / ".git")
+    app.wait_until(lambda: branch() != "qa-born", 10.0, "the branch to go with the repository")
+    step(app, "a repository made and removed", 0.3)
+
+
 FLOWS: dict[str, Callable[[q.App], None]] = {
+    "watch-repository-born": flow_watch_repository_born,
     "watch-polling": flow_watch_polling,
     "watch-limit": flow_watch_limit,
 }

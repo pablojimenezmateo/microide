@@ -372,7 +372,7 @@ void RemoteHostSession::LinkDied(std::string_view reason) {
 void RemoteHostSession::Connect() {
   {
     std::lock_guard lock(mutex_);
-    if (pending_ == Wake::Stop) {
+    if (pending_ == Wake::Stop || AttemptServesConnect()) {
       return;
     }
     pending_ = Wake::Connect;
@@ -656,7 +656,7 @@ std::shared_ptr<RemoteServerClient> RemoteHostSession::StartServer(bool* not_ins
     return client;
   }
   *incompatible = client->incompatible();
-  *not_installed = client->command_exit_code(std::chrono::seconds(5)) == 127;
+  *not_installed = client->peer().closed() && client->command_exit_code(std::chrono::seconds(5)) == 127;
   return nullptr;
 }
 
@@ -690,7 +690,19 @@ bool RemoteHostSession::Install(std::string* error) {
   return true;
 }
 
+bool RemoteHostSession::AttemptServesConnect() const {
+  return attempting_ && status_.state != State::NeedsAuth &&
+         (pending_ == Wake::None || pending_ == Wake::LinkDied);
+}
+
 bool RemoteHostSession::Attempt(bool reconnecting) {
+  const bool up = BringUp(reconnecting);
+  std::lock_guard lock(mutex_);
+  attempting_ = false;
+  return up;
+}
+
+bool RemoteHostSession::BringUp(bool reconnecting) {
   if (!config_.server_socket_dir.empty() && !ValidSocketDir(config_.server_socket_dir)) {
     Report(State::Disconnected, {},
            "remote.server_socket_dir must be an absolute path of letters, digits, '.', '_', '-' "
@@ -754,6 +766,7 @@ bool RemoteHostSession::Attempt(bool reconnecting) {
   }
   connection_->Replace(std::move(client));
   ReapplyForwards();
+  pace_.LinkUp(ReconnectPace::Clock::now());
   Report(State::Ready, "connected to " + config_.target.Display());
   return true;
 }
@@ -873,7 +886,10 @@ void RemoteHostSession::ReconnectUntilReady() {
     reason = std::exchange(link_loss_reason_, std::string());
   }
   Report(State::Reconnecting, "reconnecting to " + config_.target.Display(), std::move(reason));
-  if (!Attempt(true)) {
+  const std::chrono::milliseconds pause = pace_.PauseAfterLoss(ReconnectPace::Clock::now());
+  if (pause.count() > 0) {
+    RetryUntilReady(pause);
+  } else if (!Attempt(true)) {
     RetryUntilReady(config_.min_backoff);
   }
 }
@@ -900,6 +916,7 @@ void RemoteHostSession::Run() {
       std::unique_lock lock(mutex_);
       wake_.wait(lock, [this] { return pending_ != Wake::None; });
       wake = std::exchange(pending_, Wake::None);
+      attempting_ = wake == Wake::Connect && status_.state != State::Ready;
       if (wake == Wake::Stop) {
         pending_ = Wake::Stop;
         return;
@@ -913,6 +930,7 @@ void RemoteHostSession::Run() {
         }
         if (state == State::Ready) {
           if (!LinkAlive()) {
+            pace_.Restart();
             ReconnectUntilReady();
           }
           break;

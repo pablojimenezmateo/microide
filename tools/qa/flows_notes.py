@@ -9,14 +9,16 @@ desktop trash -- not only against the buffer.
 
 from __future__ import annotations
 
+import re
 import struct
 import time
 import zlib
 from pathlib import Path
 from typing import Callable
+from urllib.parse import unquote
 
 import microide_qa as q
-from flows_common import step, titles
+from flows_common import messages, step, titles
 
 
 def _notes_root(app: q.App) -> Path:
@@ -196,6 +198,82 @@ def flow_notes_drop_image(app: q.App) -> None:
     app.expect(_active_note(app, "pics"), "the note stays the active tab, nothing else opened")
     app.key("ctrl+w")
     _expect_disk(app, note, "Before\n" + link, "the note's file holds the link")
+
+
+def _linked(note: Path) -> list[Path]:
+    """The files a note's links lead to, read as Markdown reads them."""
+    found = []
+    for angled, bare in re.findall(r"\]\((?:<((?:\\.|[^<>\n])*)>|((?:\\.|[^ ()\\])*))\)", note.read_text()):
+        found.append(note.parent / unquote(re.sub(r"\\([!-/:-@\[-`{-~])", r"\1", angled or bare)))
+    return found
+
+
+def flow_notes_attachments(app: q.App) -> None:
+    """Files with awkward names dropped on a note, the note moved to a folder that has
+    other files by those names, and back: every link still leads to the bytes that were
+    dropped, and a file another note links stays for it."""
+    _show_place(app)
+    note = _new_note(app, "files")
+    if note is None:
+        return
+    dropped: dict[str, bytes] = {}
+    names = ("plain.txt", "a (1) [x].png", "100%25 sure.txt", "back\\slash <b>.md", "caf\u00e9.png", ".hidden", "no-extension")
+    app.type("Files:\n")
+    for number, name in enumerate(names):
+        source = app.work / "dropped" / name
+        source.parent.mkdir(exist_ok=True)
+        dropped[name] = f"{number} {name}".encode()
+        source.write_bytes(dropped[name])
+        x, y, w, h = app.ui()["surfaces"]["editorSurface"]
+        before = app.text()
+        app.drop(x + w / 2, y + h / 2, source)
+        if not app.wait_until(lambda: app.text() != before, 5.0, f"{name} to be linked"):
+            return
+        app.type("\n")
+
+    def intact(where: Path, when: str) -> None:
+        links = _linked(where)
+        app.expect([path.read_bytes() if path.is_file() else path for path in links] == list(dropped.values()),
+                   f"{when} every link leads to what was dropped", f"{links}\n{where.read_text()}")
+
+    app.key("ctrl+w")
+    app.wait_until(lambda: note.read_text().count("](") == len(names), 8.0, "the note to be written")
+    intact(note, "as dropped")
+
+    shared = _folder(app) / "other.md"
+    shared.write_text("[mine too](attachments/plain.txt)\n")
+    there = _folder(app, "Team") / "attachments"
+    there.mkdir(parents=True)
+    for name in names[:4]:
+        (there / name).write_bytes(b"theirs")
+    (there / names[4]).write_bytes(dropped[names[4]])
+    app.send("notes-move", "Team", str(note))
+    moved = _folder(app, "Team") / "files.md"
+    app.wait_until(lambda: moved.is_file() and not note.exists(), 8.0, "the note to move")
+    intact(moved, "moved among files of the same names")
+    app.expect(all((there / name).read_bytes() == b"theirs" for name in names[:4]), "the files that were there are untouched")
+    app.expect([path.name for path in (_folder(app) / "attachments").iterdir()] == ["plain.txt"],
+               "only the file another note links stays behind", f"{list((_folder(app) / 'attachments').iterdir())}")
+
+    app.send("open", str(moved))
+    app.wait_until(lambda: _active_note(app, "files"), 5.0, "the moved note to open")
+    (_folder(app) / "attachments" / "caf\u00e9.png").write_bytes(b"another")
+    app.send("notes-move", "", str(moved))
+    app.wait_until(lambda: note.is_file() and not moved.exists(), 8.0, "the open note to move back")
+    app.key("ctrl+w")
+    app.wait_until(lambda: "café-2.png" in note.read_text(), 8.0, "the link to its renamed file to be written")
+    intact(note, "moved while it is open")
+    step(app, "attachments with awkward names", 0.2)
+
+    locked = _folder(app, "Locked")
+    locked.mkdir()
+    locked.chmod(0o500)
+    app.send("notes-move", "Locked", str(note))
+    app.wait_until(lambda: any("Could not move the note" in text for text in messages(app)), 5.0,
+                   "a move into a folder that cannot be written to be refused")
+    intact(note, "after a move that failed")
+    locked.chmod(0o700)
+    app.expect(not list(locked.iterdir()), "nothing of it is left there", f"{list(locked.iterdir())}")
 
 
 def flow_notes_delete(app: q.App) -> None:
@@ -485,6 +563,7 @@ FLOWS: dict[str, Callable[[q.App], None]] = {
     "notes-lifecycle": flow_notes_lifecycle,
     "notes-quick-terminal": flow_notes_quick_from_terminal,
     "notes-drop-image": flow_notes_drop_image,
+    "notes-attachments": flow_notes_attachments,
     "notes-delete": flow_notes_delete,
     "notes-reminder": flow_notes_reminder,
     "notes-folders": flow_notes_folders,

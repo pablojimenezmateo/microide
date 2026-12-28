@@ -29,6 +29,11 @@ class PathFailures {
     }
   }
 
+  void Clear() {
+    std::lock_guard lock(mutex_);
+    failures_.clear();
+  }
+
   [[nodiscard]] std::pair<std::size_t, std::string> CountAndFirst() const {
     std::lock_guard lock(mutex_);
     return {failures_.size(), failures_.empty() ? std::string() : failures_.begin()->second};

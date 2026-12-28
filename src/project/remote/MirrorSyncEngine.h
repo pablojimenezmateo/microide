@@ -26,7 +26,7 @@
 #include "project/remote/HostCopies.h"
 #include "project/remote/HostChangeList.h"
 #include "project/remote/HostRemovals.h"
-#include "project/remote/HostUnreadablePaths.h"
+#include "project/remote/UnreadablePaths.h"
 #include "project/remote/LocalChangesUnderway.h"
 #include "project/remote/MirrorObjects.h"
 #include "project/remote/MirrorLock.h"
@@ -255,7 +255,7 @@ class MirrorSyncEngine {
   bool history_unsaved_ = false;
   bool state_save_queued_ = false;
   MirrorPuller puller_;
-  HostUnreadablePaths host_unreadable_;
+  UnreadablePaths unreadable_;
   HeldTransfers held_transfers_{options_.transfer_waits};
   PathFailures trash_failures_{"cannot move ", " to the trash: "};
   MirrorDeleter deleter_;

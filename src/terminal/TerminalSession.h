@@ -183,7 +183,7 @@ class TerminalSession {
   void ReverseIndexLocked();
   void HandleEscapeSequenceLocked(std::string_view sequence);
   std::size_t AddressingOriginRowLocked() const;
-  std::size_t CursorRowUpLocked(std::size_t count) const;
+  std::size_t CursorRowMovedLocked(std::ptrdiff_t rows) const;
   void HandlePrivateCsiLocked(char final, char intermediate, const std::vector<int>& params);
   void SoftResetLocked();
   void InsertLinesLocked(std::size_t count);

@@ -192,13 +192,13 @@ void TestFileIndexInitialBatchPopulatesSortedUniqueFilesAndVersion() {
              files[2].relative_path == std::filesystem::path("src/b.cpp"),
          "initial batch should normalize and sort stored relative paths");
 
-  const auto with_hidden = index.SnapshotPaths(ProjectFileScanMode::IncludeHidden);
-  const auto without_hidden = index.SnapshotPaths(ProjectFileScanMode::ExcludeHidden);
+  const auto with_hidden = *index.SnapshotPathsWithVersion(ProjectFileScanMode::IncludeHidden).files;
+  const auto without_hidden = *index.SnapshotPathsWithVersion(ProjectFileScanMode::ExcludeHidden).files;
   Expect(with_hidden.size() == 3,
          "include-hidden snapshot should keep hidden paths from the index");
   Expect(without_hidden.size() == 2 &&
-             without_hidden[0] == std::filesystem::path("src/a.cpp") &&
-             without_hidden[1] == std::filesystem::path("src/b.cpp"),
+             without_hidden[0] == "src/a.cpp" &&
+             without_hidden[1] == "src/b.cpp",
          "exclude-hidden snapshot should filter hidden entries from the same index content");
 }
 
@@ -673,10 +673,10 @@ void TestFileIndexHidesAtomicWriteStagingFiles() {
 
   for (const ProjectFileScanMode mode :
        {ProjectFileScanMode::ExcludeHidden, ProjectFileScanMode::IncludeHidden}) {
-    const auto paths = index.SnapshotPaths(mode);
-    Expect(std::find(paths.begin(), paths.end(), staging) == paths.end(),
+    const auto paths = *index.SnapshotPathsWithVersion(mode).files;
+    Expect(std::find(paths.begin(), paths.end(), staging.string()) == paths.end(),
            "an in-flight staging temp must never appear in a file index snapshot");
-    Expect(std::find(paths.begin(), paths.end(), std::filesystem::path("main.cpp")) != paths.end(),
+    Expect(std::find(paths.begin(), paths.end(), "main.cpp") != paths.end(),
            "the real file beside the staging temp must still be indexed");
   }
 }

@@ -180,8 +180,8 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                        for (std::size_t i = 0; i < query_model.hunks.size(); ++i) {
                          query.selected_hunk_index = static_cast<int>(i);
                          Expect((batched[i].has_note && !batched[i].note_outdated) ==
-                                    service.HasNote(query, BranchReviewNoteScope::Hunk),
-                                std::string("an up-to-date batched note must match HasNote: ") + what);
+                                    service.NoteText(query, BranchReviewNoteScope::Hunk).has_value(),
+                                std::string("an up-to-date batched note must match NoteText: ") + what);
                          saw_reviewed |= batched[i].status == BranchReviewMarkerStatus::Reviewed;
                          saw_unreviewed |=
                              batched[i].status == BranchReviewMarkerStatus::Unreviewed;
@@ -477,7 +477,7 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                      };
                      Expect(service.FileStatus(query) == BranchReviewMarkerStatus::Reviewed,
                             "a normalized query must match a persisted un-normalized entry");
-                     Expect(service.HasNote(query, BranchReviewNoteScope::File),
+                     Expect(service.NoteText(query, BranchReviewNoteScope::File).has_value(),
                             "a normalized query must find a persisted un-normalized note");
                    }});
 

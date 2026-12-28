@@ -473,19 +473,6 @@ FilePathSnapshot FileIndex::SnapshotPathsWithVersion(ProjectFileScanMode mode) c
   };
 }
 
-std::vector<std::filesystem::path> FileIndex::SnapshotPaths(ProjectFileScanMode mode) const {
-  const FilePathSnapshot snapshot = SnapshotPathsWithVersion(mode);
-  std::vector<std::filesystem::path> paths;
-  if (!snapshot.files) {
-    return paths;
-  }
-  paths.reserve(snapshot.files->size());
-  for (const std::string& text : *snapshot.files) {
-    paths.emplace_back(text);
-  }
-  return paths;
-}
-
 std::uint64_t FileIndex::VisitRelativePaths(
     ProjectFileScanMode mode,
     const std::function<void(const std::filesystem::path&)>& visit) const {

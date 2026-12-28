@@ -123,10 +123,10 @@ void TerminalSession::HandleEscapeSequenceLocked(std::string_view sequence) {
       SendBytesLocked("\x1b[?1;2c");
       return;
     case 'A':
-      cursor_row_ = CursorRowUpLocked(count_param());
+      cursor_row_ = CursorRowMovedLocked(-static_cast<std::ptrdiff_t>(count_param()));
       return;
     case 'B':
-      MoveCursorLocked(cursor_row_ + count_param(), cursor_column_);
+      MoveCursorLocked(CursorRowMovedLocked(static_cast<std::ptrdiff_t>(count_param())), cursor_column_);
       return;
     case 'C': {
       const std::size_t next_column = cursor_column_ + count_param();
@@ -139,10 +139,10 @@ void TerminalSession::HandleEscapeSequenceLocked(std::string_view sequence) {
       return;
     }
     case 'E':
-      MoveCursorLocked(cursor_row_ + count_param(), 0);
+      MoveCursorLocked(CursorRowMovedLocked(static_cast<std::ptrdiff_t>(count_param())), 0);
       return;
     case 'F':
-      MoveCursorLocked(CursorRowUpLocked(count_param()), 0);
+      MoveCursorLocked(CursorRowMovedLocked(-static_cast<std::ptrdiff_t>(count_param())), 0);
       return;
     case 'G':
       MoveCursorLocked(cursor_row_, position_param(0));
@@ -246,9 +246,17 @@ std::size_t TerminalSession::AddressingOriginRowLocked() const {
   return PrimaryScreenTopLocked() + (origin_mode_ ? ActiveScrollRegionTopLocked() : 0);
 }
 
-std::size_t TerminalSession::CursorRowUpLocked(std::size_t count) const {
-  const std::size_t floor_row = AddressingOriginRowLocked();
-  return cursor_row_ >= floor_row + count ? cursor_row_ - count : floor_row;
+std::size_t TerminalSession::CursorRowMovedLocked(std::ptrdiff_t rows) const {
+  const std::size_t screen_top = PrimaryScreenTopLocked();
+  const std::size_t region_top = screen_top + ActiveScrollRegionTopLocked();
+  const std::size_t region_bottom = screen_top + ActiveScrollRegionBottomLocked();
+  if (rows >= 0) {
+    const std::size_t moved = cursor_row_ + static_cast<std::size_t>(rows);
+    return cursor_row_ <= region_bottom ? std::min(moved, region_bottom) : moved;
+  }
+  const std::size_t up = static_cast<std::size_t>(-rows);
+  const std::size_t floor_row = cursor_row_ >= region_top ? region_top : screen_top;
+  return cursor_row_ >= floor_row + up ? cursor_row_ - up : floor_row;
 }
 
 void TerminalSession::HandlePrivateCsiLocked(char final, char intermediate,

@@ -235,8 +235,76 @@ def flow_review_controls(app: q.App) -> None:
     git(app, "worktree", "remove", "--force", str(tree))
 
 
+def flow_review_follows_edits(app: q.App) -> None:
+    """Comments and marks stay with the change they were made on while the file goes on
+    changing: lines added above it, a restart, a change taken back; the comments handed
+    over name the lines as they are now, and only once."""
+    base = [f"line {i}\n" for i in range(1, 61)]
+    write(app, "follow/calc.txt", "".join(base))
+    git(app, "add", "-A")
+    git(app, "commit", "-q", "-m", "qa: follow base")
+    git(app, "checkout", "-q", "-b", "qa-follow")
+
+    def changed(first: str | None = "changed 3\n", added: int = 0) -> str:
+        lines = [*base[:2], first or base[2], *base[3:19], *base[20:39], "new 40\n", "new 41\n", "new 42\n", *base[41:]]
+        return "".join([f"above {i}\n" for i in range(added)] + lines)
+
+    write(app, "follow/calc.txt", changed())
+    git(app, "commit", "-q", "-am", "qa: follow fixture")
+    app.expect(app.send("review-branch", "main").get("ok") is True, "Review Branch runs")
+    app.wait_until(lambda: q.loaded_diff(_diff_tab(app)), 5.0, "the diff against main")
+
+    def comment(text: str) -> None:
+        app.send("add-review-comment")
+        app.wait_until(lambda: app.ui().get("modal") == "prompt", 3.0, "the comment prompt")
+        app.type(text)
+        app.key("Return")
+        app.wait_until(lambda: app.ui().get("modal") is None, 3.0, "the prompt to close")
+
+    comment("first changed")
+    app.send("mark-branch-hunk-reviewed")
+    app.send("diff-next-change")
+    comment("why removed")
+    app.send("diff-next-change")
+    app.key("Down")
+    comment("second of three")
+    app.send("branch-review-comment", "whole change")
+    app.send("mark-branch-hunk-reviewed")
+    app.wait_until(lambda: _diff_tab(app).get("reviewedHunks") == 2, 3.0, "two changes marked")
+    step(app, "commented", 0.3)
+
+    def marks() -> int:
+        return _diff_tab(app).get("reviewedHunks", -1)
+
+    write(app, "follow/calc.txt", changed(added=5))
+    app.wait_until(lambda: "above 4" in app.buffer().get("text", ""), 5.0, "the diff to show the lines added above")
+    app.wait_until(lambda: marks() == 2, 5.0, "the marks to follow their changes down")
+    step(app, "moved down", 0.4)
+    app.restart()
+    app.wait_until(lambda: q.loaded_diff(_diff_tab(app)) and marks() == 2, 10.0, "the marks after a restart")
+
+    write(app, "follow/calc.txt", changed(first=None, added=5))
+    app.wait_until(lambda: marks() == 1, 5.0, "the change taken back to lose its mark")
+    step(app, "one change taken back", 0.4)
+    app.expect(app.send("copy-review-comments").get("ok") is True, "the comments are handed over")
+    open_file(app, "README.md")
+    app.key("ctrl+a")
+    app.key("ctrl+v")
+    app.settle(0.3)
+    text = app.buffer()["text"]
+    app.expect(text.splitlines() == [
+        "follow/calc.txt:8: first changed", "follow/calc.txt (removed line 20): why removed",
+        "follow/calc.txt:44-46: whole change", "follow/calc.txt:45: second of three"],
+        "each comment names its line as it is now", text)
+    app.key("ctrl+z")
+    again = app.send("copy-review-comments")
+    app.expect(again.get("error") == "No unsent review comments", "what was handed over is not handed over again", f"{again}")
+    step(app, "handed over", 0.3)
+
+
 FLOWS: dict[str, Callable[[q.App], None]] = {
     "review-marks": flow_review_marks,
+    "review-follows-edits": flow_review_follows_edits,
     "review-controls": flow_review_controls,
     "git-unstage-and-push": flow_git_unstage_and_push,
 }

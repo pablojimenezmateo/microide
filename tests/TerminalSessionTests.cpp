@@ -175,6 +175,32 @@ void TestTerminalSessionInsertLineRespectsScrollRegion() {
   ExpectLineText(lines, 3, "C", "insert line should shift later rows down within the region");
 }
 
+void TestTerminalSessionCursorUpAndDownStopAtTheMargins() {
+  struct Case {
+    std::string_view sequence;
+    std::size_t row;
+    std::size_t column;
+    const char* what;
+  };
+  for (const Case& moved : {
+           Case{"\x1b[3;2H\x1b[9A", 1, 1, "up stops at the top margin"},
+           Case{"\x1b[2;2H\x1b[9B", 2, 1, "down stops at the bottom margin"},
+           Case{"\x1b[3;2H\x1b[9F", 1, 0, "previous line stops at the top margin"},
+           Case{"\x1b[2;2H\x1b[9E", 2, 0, "next line stops at the bottom margin"},
+           Case{"\x1b[1;2H\x1b[A", 0, 1, "up from above the region goes to the screen's top"},
+           Case{"\x1b[1;2H\x1b[9B", 2, 1, "down from above the region stops at the bottom margin"},
+           Case{"\x1b[4;2H\x1b[9B", 3, 1, "down from below the region goes to the screen's end"},
+           Case{"\x1b[4;2H\x1b[9A", 1, 1, "up from below the region stops at the top margin"},
+       }) {
+    microide::terminal::TerminalSession session;
+    ResetAlternateScreenFixture(session);
+    TerminalSessionTestAccess::AppendOutput(session, "\x1b[2;3r");
+    TerminalSessionTestAccess::AppendOutput(session, moved.sequence);
+    Expect(session.cursor_row() == moved.row && session.cursor_column() == moved.column,
+           std::string(moved.what) + ", not row " + std::to_string(session.cursor_row()));
+  }
+}
+
 void TestTerminalSessionDeleteLineRespectsScrollRegion() {
   microide::terminal::TerminalSession session;
   ResetAlternateScreenFixture(session);
@@ -3391,6 +3417,8 @@ void RegisterTerminalSessionTests(std::vector<TestCase>& tests) {
           TestTerminalSessionReverseIndexScrollsTopMargin);
   AddTest(tests, "TerminalSession/PrimaryReverseIndexDoesNotClimbScrollback",
           TestTerminalSessionPrimaryReverseIndexDoesNotClimbScrollback);
+  AddTest(tests, "TerminalSession/CursorUpAndDownStopAtTheMargins",
+          TestTerminalSessionCursorUpAndDownStopAtTheMargins);
   AddTest(tests, "TerminalSession/InsertLineScrollRegion",
           TestTerminalSessionInsertLineRespectsScrollRegion);
   AddTest(tests, "TerminalSession/DeleteLineScrollRegion",

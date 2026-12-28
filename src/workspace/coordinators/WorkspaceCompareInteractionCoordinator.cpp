@@ -569,8 +569,18 @@ void CompareInteractionCoordinator::MoveMergeSelection(int delta) {
 
 void CompareInteractionCoordinator::ApplyMergeChoice(compare::MergeChoice choice) {
   MergeTabState* merge_tab = operations_.active_merge_tab();
-  if (merge_tab == nullptr || merge_tab->conflicts.empty() ||
-      !merge_tab->file_conflict.text_hunks_available) {
+  if (merge_tab == nullptr || merge_tab->conflicts.empty()) {
+    return;
+  }
+  if (!merge_tab->file_conflict.text_hunks_available) {
+    const bool takes_a_side = choice == compare::MergeChoice::Incoming || choice == compare::MergeChoice::Current;
+    if (merge_tab->file_conflict.kind == compare::MergeFileConflictKind::Binary && takes_a_side &&
+        operations_.keep_whole_side_of_active_merge) {
+      if (std::string refusal = operations_.keep_whole_side_of_active_merge(choice); !refusal.empty()) {
+        merge_tab->status_message = std::move(refusal);
+        operations_.request_frame();
+      }
+    }
     return;
   }
 
@@ -682,7 +692,8 @@ void CompareInteractionCoordinator::MarkMergeResolved() {
   if (merge_tab == nullptr || merge_tab->output_path.empty()) {
     return;
   }
-  if (!merge_tab->file_conflict.text_hunks_available) {
+  if (!merge_tab->file_conflict.text_hunks_available &&
+      merge_tab->file_conflict.kind != compare::MergeFileConflictKind::BothDeleted) {
     merge_tab->status_message = merge_tab->file_conflict.summary;
     operations_.request_frame();
     return;
