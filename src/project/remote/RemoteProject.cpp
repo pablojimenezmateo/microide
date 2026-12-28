@@ -152,17 +152,24 @@ ProjectLocality RemoteProject::locality() const {
   return ProjectLocality{.launcher = launcher_, .write_gate = gate_.get()};
 }
 
+void RemoteProject::AskForReports() {
+  HostReports reports;
+  bool native = false;
+  if (workspace_->SubscribeWatch(engine_->WatchSink(), &native, &reports.changes_refused)) {
+    reports.watch_native = native;
+  }
+  (void)workspace_->SubscribeGitStatus(config_.git_status_changed, &reports.git_status_refused);
+  if (workspace_->connected()) {
+    std::lock_guard lock(reports_mutex_);
+    reports_ = std::move(reports);
+  }
+}
+
 void RemoteProject::OnSessionStatus(const RemoteHostSession::Status& status) {
   if (status.state == RemoteHostSession::State::Ready) {
     std::lock_guard mirror(mirror_mutex_);
     if (engine_ != nullptr) {
-      std::string error;
-      bool native = false;
-      if (workspace_->SubscribeWatch(engine_->WatchSink(), &native, &error)) {
-        std::lock_guard lock(watch_mutex_);
-        watch_native_ = native;
-      }
-      (void)workspace_->SubscribeGitStatus(config_.git_status_changed, &error);
+      AskForReports();
       engine_->RescanLocalAndSync();
     }
   }

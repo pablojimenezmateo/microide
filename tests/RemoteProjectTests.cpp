@@ -54,7 +54,7 @@ void TestRemoteProjectOpensAMirrorOverSsh() {
       [&] {
         return "it connects and syncs: " + project.engine().status().error + " / " + project.session().status().error;
       });
-  Expect(project.watch_native() == std::optional(true),
+  Expect(project.host_reports().watch_native == std::optional(true),
          "the host reports how it watches the tree (natively, here)");
   Expect(ReadFile(project.tree() / "main.c") == "int main(void) { return 0; }\n" &&
              ReadFile(project.tree() / "lib/util.h") == "#pragma once\n",

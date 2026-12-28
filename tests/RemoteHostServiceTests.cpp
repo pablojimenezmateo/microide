@@ -3055,6 +3055,36 @@ void TestOpeningADisconnectedHostFolderAgainConnectsIt() {
   RemoveFakeMaster(target);
 }
 
+void TestAHostThatRefusesToReportChangesIsNamed() {
+  const std::pair<std::string_view, std::string_view> refusals[] = {
+      {"watch/subscribe", "changes made there"}, {"git/subscribe", "git status"}};
+  for (const auto& [method, what] : refusals) {
+    FakeSshHost host;
+    const std::filesystem::path host_root = host.home / "src" / "unwatched";
+    WriteFile(host_root / "main.c", "int main(void) { return 0; }\n");
+    const std::filesystem::path rules = host.dir.scratch() / "answers.json";
+    WriteFile(rules, "[{\"method\": \"" + std::string(method) + "\", \"error\": \"no more watches\"}]");
+    const std::string target = "dev@fake-unwatched-" + std::to_string(::getpid());
+    WorkspaceShell shell;
+    PointAtFakeHost(shell, host);
+    const std::filesystem::path altered = TestRoot().parent_path() / "tools" / "qa" / "altered_server.py";
+    Expect(WorkspaceShellTestAccess::SetSettingValueTransient(
+               shell, "remote.server_command", JoinArgv({"python3", altered.string(), rules.string(), ServerBinary()})),
+           "the host's server refuses one request");
+    Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open " + target + ":" + host_root.string()),
+           "the remote folder opens");
+    Await([&] {
+                 Pump(shell);
+                 return MirrorIsSynced(shell);
+               },
+          [&] { return "the mirror fills from the host: " + WhatTheShellSaid(shell); });
+    const std::string said = WhatTheShellSaid(shell);
+    Expect(said.find("no more watches") != std::string::npos && said.find(what) != std::string::npos,
+           "refusing " + std::string(method) + " is told, with what it means: " + said);
+    RemoveFakeMaster(target);
+  }
+}
+
 void TestASaveIntoAMirrorFromALocalProjectReachesTheHost() {
   FakeSshHost host;
   const std::filesystem::path host_root = host.home / "src" / "routed";
@@ -3310,6 +3340,8 @@ void RegisterRemoteHostServiceTests(std::vector<TestCase>& tests) {
           TestAMirrorWhoseRecordIsDamagedSaysSoInTheStatus);
   AddTest(tests, "RemoteHostService/OpeningADisconnectedHostFolderAgainConnectsIt",
           TestOpeningADisconnectedHostFolderAgainConnectsIt);
+  AddTest(tests, "RemoteHostService/AHostThatRefusesToReportChangesIsNamed",
+          TestAHostThatRefusesToReportChangesIsNamed);
   AddTest(tests, "RemoteHostService/ASaveIntoAMirrorFromALocalProjectReachesTheHost",
           TestASaveIntoAMirrorFromALocalProjectReachesTheHost);
 }

@@ -33,6 +33,8 @@ class RemoteWorkspace {
   explicit RemoteWorkspace(std::shared_ptr<RemoteConnection> connection)
       : connection_(std::move(connection)) {}
 
+  bool connected() const;
+
   std::uint64_t FetchManifest(ManifestDone done);
   std::optional<Manifest> FetchManifestSync(std::string* error,
                                             std::chrono::milliseconds timeout = std::chrono::seconds(120));
