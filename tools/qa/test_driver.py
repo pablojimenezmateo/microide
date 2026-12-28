@@ -516,6 +516,31 @@ class RecordingTests(unittest.TestCase):
         (finding,) = q.App.check(app, "end")
         self.assertEqual(finding.kind, "crash")
 
+    def test_every_launch_on_wayland_gets_a_compositor_of_its_own(self):
+        with tempfile.TemporaryDirectory() as runtime:
+            socket = Path(runtime) / "mqa-wl"
+            started: list[Mock] = []
+
+            def start(w, h):
+                self.assertFalse(socket.exists(), "the socket waited for is the new compositor's")
+                socket.touch()
+                started.append(Mock(poll=Mock(return_value=None)))
+                app.xvfb = started[-1]
+
+            app = SimpleNamespace(xvfb=None, size=(1440, 900), env={"XDG_RUNTIME_DIR": runtime},
+                                  findings=[], _start_weston=start)
+            app.display_ended = lambda: q.App.display_ended(app)
+            q.App._replace_weston(app)
+            q.App._replace_weston(app)
+            started[0].terminate.assert_called_once()
+            started[0].wait.assert_called_once()
+            self.assertEqual((len(started), app.findings), (2, []))
+            started[1].poll.return_value = -11
+            q.App._replace_weston(app)
+            self.assertEqual([(found.kind, found.detail) for found in app.findings],
+                             [("recorder", "the display server exited (-11: SIGSEGV)")])
+            started[1].terminate.assert_not_called()
+
     def test_the_apps_pid_is_the_recorders_child_running_the_binary(self):
         app = SimpleNamespace(proc=SimpleNamespace(pid=100), recording=True, _app_pid=None, binary="/bin/microide")
         exes = {"/proc/101/exe": "/usr/bin/rr", "/proc/102/exe": "/bin/microide"}

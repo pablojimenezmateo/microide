@@ -983,7 +983,6 @@ class App:
     def _start(self, project: Path | None, extra_args: list[str]) -> None:
         w, h = self.size
         if self.wayland:
-            self._start_weston(w, h)
             self.env.pop("DISPLAY", None)
             self.env["WAYLAND_DISPLAY"] = "mqa-wl"
         else:
@@ -1091,6 +1090,8 @@ class App:
             self._spawn(project if project is not None else self.project, self._extra_args)
 
     def _spawn(self, project: Path | None, extra_args: list[str]) -> None:
+        if self.wayland:
+            self._replace_weston()
         self.log_path = self.work / f"microide-{self._launches}.log" if self._launches else self.work / "microide.log"
         self._launches += 1
         # Input sent through X that the app has not been seen to take yet -- the
@@ -1320,6 +1321,24 @@ class App:
         if self.wm.poll() is not None:
             raise QaFailure("openbox exited at startup")
 
+    def _replace_weston(self) -> None:
+        """Each launch gets a compositor of its own. A kiosk weston (13 and 14 both)
+        keeps a pointer to the last window after freeing it and follows it when the
+        next one appears, so a restart on the same compositor ends it now and then."""
+        if self.xvfb is not None:
+            if (ended := self.display_ended()) is not None:
+                self.findings.append(Finding("recorder", ended))
+            else:
+                self.xvfb.terminate()
+                try:
+                    self.xvfb.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    self.xvfb.kill()
+                    self.xvfb.wait()
+            self.xvfb = None
+        (Path(self.env["XDG_RUNTIME_DIR"]) / "mqa-wl").unlink(missing_ok=True)
+        self._start_weston(*self.size)
+
     def _start_weston(self, w: int, h: int) -> None:
         """A headless weston of its own (kiosk shell: the one window fills the
         output, as a maximized window does) on a socket under this run's
@@ -1342,7 +1361,7 @@ class App:
         self.xvfb = subprocess.Popen(
             [str(weston), "--backend=headless", "--shell=kiosk", "--socket=mqa-wl", "--no-config",
              f"--width={w}", f"--height={h}", f"--scale={WAYLAND_SCALE}"],
-            env=env, stdout=open(self.work / "weston.log", "wb"), stderr=subprocess.STDOUT,
+            env=env, stdout=open(self.work / "weston.log", "ab"), stderr=subprocess.STDOUT,
             start_new_session=True)
         socket_path = Path(self.env["XDG_RUNTIME_DIR"]) / "mqa-wl"
         _wait(lambda: socket_path.exists() or self.xvfb.poll() is not None, 10.0,
