@@ -235,7 +235,12 @@ bool CodeActionAssist::RunServerCommand(CodeActionSessionItem& action, std::stri
     return false;
   }
   request->client->ExecuteServerCommandAsync(std::move(action.server_command), std::move(action.server_arguments),
-                                             [ticket = request->ticket](LspResult<util::JsonValue>) {});
+                                             [this, title = action.title, ticket = request->ticket](
+                                                 const LspResult<util::JsonValue>& result) {
+                                               if (!result.answered()) {
+                                                 host_.Report("lsp.log", "LSP Log", ServerCommandFailure(title));
+                                               }
+                                             });
   return true;
 }
 

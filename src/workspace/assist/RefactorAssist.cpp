@@ -20,6 +20,10 @@ void LogLsp(const AssistHost& host, const char* message) {
   host.output().AppendLine("lsp.log", "LSP Log", message);
 }
 
+void TellLsp(AssistHost& host, std::string_view message) {
+  host.Report("lsp.log", "LSP Log", std::string(message));
+}
+
 std::string CountOf(std::size_t count, std::string_view one, std::string_view many) {
   std::string text = std::to_string(count);
   text += ' ';
@@ -82,29 +86,29 @@ void RefactorAssist::ApplyRenameResult(const std::filesystem::path& request_path
     return;
   }
   if (!edit.answered()) {
-    LogLsp(host_, "Rename request did not complete (server timed out or errored)");
+    TellLsp(host_, "The language server did not rename it: it reported an error or took too long");
     return;
   }
   if (!edit.has_value() || (edit->changes.empty() && edit->resource_ops.empty())) {
-    LogLsp(host_, "No rename edits returned");
+    TellLsp(host_, "The language server found nothing to rename here");
     return;
   }
   if (const editor::TextViewport* viewport = ops.active_editable_viewport();
       viewport == nullptr || viewport->content_revision() != revision ||
       !lsp_workspace_edit::VersionsCurrent(client, *edit)) {
-    LogLsp(host_, "Rename aborted: the document changed while the server computed the rename");
+    TellLsp(host_, "Nothing was renamed: the document changed while the server computed the rename");
     return;
   }
   std::optional<std::vector<WorkspaceResourceOp>> flattened_ops =
       lsp_workspace_edit::FlattenResourceOps(edit->resource_ops);
   if (!flattened_ops.has_value()) {
-    LogLsp(host_, "Rename aborted: server returned an unusable resource-operation URI");
+    TellLsp(host_, "Nothing was renamed: the server named a file that cannot be changed");
     return;
   }
   const std::vector<WorkspaceResourceOp> resource_ops = *std::move(flattened_ops);
   const std::optional<std::vector<CodeActionEdit>> workspace_edits = lsp_workspace_edit::FlattenTextEdits(*edit);
   if (!workspace_edits.has_value()) {
-    LogLsp(host_, "Rename aborted: server returned an unusable edit target URI");
+    TellLsp(host_, "Nothing was renamed: the server named a file that cannot be changed");
     return;
   }
   host_.edits().ApplyRename(new_name, *workspace_edits, resource_ops);

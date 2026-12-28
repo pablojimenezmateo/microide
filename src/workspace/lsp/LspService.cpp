@@ -21,6 +21,7 @@
 #include "editor/PluginDecorationStore.h"
 #include "editor/SyntaxHighlighter.h"
 #include "render/Theme.h"
+#include "util/InvokeIfSet.h"
 #include "util/PathMatch.h"
 #include "util/PerformanceTrace.h"
 #include "util/StringUtil.h"
@@ -837,7 +838,8 @@ void LspService::PublishLspCodeLenses(ProjectWorkspaceState& state, std::string 
                 CodeLensCommand{.uri = uri,
                                 .language_id = language_id,
                                 .command = std::move(lens.command),
-                                .arguments = std::move(lens.arguments)});
+                                .arguments = std::move(lens.arguments),
+                                .title = decoration.text});
           }
           data.code_lenses.push_back(std::move(decoration));
         }
@@ -855,7 +857,12 @@ void LspService::ActivateCodeLens(std::uint64_t payload) {
     return;
   }
   client->ExecuteServerCommandAsync(it->second.command, it->second.arguments,
-                                    [ticket = BeginTrackedLspRequest()](LspResult<util::JsonValue>) {});
+                                    [this, title = it->second.title, ticket = BeginTrackedLspRequest()](
+                                        const LspResult<util::JsonValue>& result) {
+                                      if (!result.answered()) {
+                                        util::InvokeIfSet(operations_.notify_info, ServerCommandFailure(title));
+                                      }
+                                    });
 }
 
 

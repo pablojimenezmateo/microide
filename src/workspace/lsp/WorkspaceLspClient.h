@@ -105,6 +105,12 @@ struct LspResult {
   bool timed_out() const { return outcome == LspRequestOutcome::kTimeout; }
 };
 
+inline std::string ServerCommandFailure(std::string_view title) {
+  std::string message(title);
+  message += " failed: the language server did not carry it out";
+  return message;
+}
+
 constexpr int kLspInsertTextAsIs = 1;
 constexpr int kLspInsertTextIndented = 2;
 

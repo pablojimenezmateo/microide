@@ -880,6 +880,7 @@ void WorkspaceShell::Bootstrapper::WireLsp() const {
           .active_editable_viewport = [shell]() { return shell->ActiveEditableViewport(); },
           .refresh_problems_sidebar = [shell]() { shell->RefreshProblemsSidebar(); },
           .request_frame = [shell]() { shell->RequestPreparedFrame(); },
+          .notify_info = [shell](std::string message) { shell->Notify(NotificationService::Tone::Info, message); },
           .apply_server_workspace_edit =
               [shell](const LspClient& client, LspClient::WorkspaceEdit edit) {
                 return shell->workspace_edit_service_.ApplyServerEdit(client, std::move(edit));
