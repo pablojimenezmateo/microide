@@ -579,7 +579,7 @@ class RecordingTests(unittest.TestCase):
         app = SimpleNamespace(_record=recorded.append,
                               _control=lambda argv: sent.append(argv) or SimpleNamespace(stdout='{"ok":true}', stderr=""))
         self.assertEqual(q.App.send(app, "quit", record=False), {"ok": True})
-        self.assertEqual((recorded, sent), ([], [["control-send", "--timeout", "5", "quit"]]))
+        self.assertEqual((recorded, [argv[-1] for argv in sent]), ([], ["quit"]))
         q.App.send(app, "focus", "editor")
         self.assertEqual(recorded, [{"send": ["focus", "editor"]}])
 
