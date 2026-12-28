@@ -81,10 +81,14 @@ bool SnippetAssist::TryPrefixExpansion(TabEntry::EditorTabState& tab,
   }
 
   const AssistHost::EditSnapshot snapshot = AssistHost::CaptureEditSnapshot(viewport);
+  const std::optional<editor::SelectionRange> selection = viewport.selection_range();
+  const bool replaces_selection =
+      selection.has_value() && editor::TextViewport::NormalizeRange(*selection) == range;
   viewport.BeginUndoGroup();
   if (!editor::ExpandSnippetAtSelection(viewport, tab.snippet_session, range, match->body,
                                         editor::InsertedIndentation::UnderTheLine,
-                                        host_.context().current_project_state.root)) {
+                                        host_.SurroundingsOfSnippet(
+                                            replaces_selection ? viewport.SelectedText() : std::string()))) {
     if (viewport.UndoGroupActive()) {
       viewport.EndUndoGroup();
     }

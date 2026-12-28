@@ -98,6 +98,29 @@ CompletionKind CompletionKindFromLsp(int kind) {
   }
 }
 
+std::optional<std::string_view> TypedToFilter(CompletionSessionState& session, const editor::TextViewport& viewport) {
+  if (viewport.has_multiple_carets()) {
+    return std::nullopt;
+  }
+  if (viewport.has_selection()) {
+    return !session.selected_text.empty() &&
+                   editor::TextViewport::NormalizeRange(*viewport.selection_range()) == session.replacement_range
+               ? std::optional(std::string_view())
+               : std::nullopt;
+  }
+  const editor::TextPosition anchor = session.replacement_range.start;
+  if (viewport.cursor_line() != anchor.line) {
+    return std::nullopt;
+  }
+  const std::string_view line = assist::LineViewAt(viewport, anchor.line);
+  const std::size_t caret = std::min(viewport.cursor_column(), line.size());
+  if (caret < anchor.column || util::Utf8IdentifierRunStart(line, caret) > anchor.column) {
+    return std::nullopt;
+  }
+  session.replacement_range.end = editor::TextPosition{anchor.line, caret};
+  return line.substr(anchor.column, caret - anchor.column);
+}
+
 bool CompletionListUp(const OverlayState& overlay) {
   return overlay.visible && overlay.mode == OverlayMode::Completion;
 }
@@ -114,6 +137,7 @@ CompletionSessionState& CompletionAssist::ResetSession(const editor::TextViewpor
   session.replacement_range = assist::CompletionReplacementRange(viewport);
   session.request_column = viewport.cursor_column();
   session.query.clear();
+  session.selected_text.clear();
   session.is_incomplete = false;
   session.automatic = automatic;
   session.source = source;
@@ -251,25 +275,17 @@ void CompletionAssist::RequestCompletions(editor::TextViewport& viewport, bool r
 bool CompletionAssist::RefilterCompletion(CompletionSessionState& session,
                                           const editor::TextViewport& viewport,
                                           bool keep_selection) {
-  const editor::TextPosition anchor = session.replacement_range.start;
-  if (viewport.has_multiple_carets() || viewport.has_selection() ||
-      viewport.cursor_line() != anchor.line) {
+  const std::optional<std::string_view> typed = TypedToFilter(session, viewport);
+  if (!typed.has_value()) {
     return false;
   }
-  const std::string_view line = assist::LineViewAt(viewport, anchor.line);
-  const std::size_t caret = std::min(viewport.cursor_column(), line.size());
-  if (caret < anchor.column || util::Utf8IdentifierRunStart(line, caret) > anchor.column) {
-    return false;
-  }
-  session.replacement_range.end = editor::TextPosition{anchor.line, caret};
   const std::optional<std::uint32_t> selected_item =
       keep_selection && session.selected_index < session.visible.size()
           ? std::optional<std::uint32_t>(session.visible[session.selected_index])
           : std::nullopt;
-  const std::string_view word = line.substr(anchor.column, caret - anchor.column);
-  session.query.assign(word);
+  session.query.assign(*typed);
   editor::RankCompletionCandidates(
-      session.items.size(), word,
+      session.items.size(), *typed,
       [&](std::size_t i) { return session.items[i].FilterText(); }, rank_scratch_,
       session.visible);
   session.selected_index = 0;
@@ -476,7 +492,7 @@ bool CompletionAssist::ApplySelectedCompletion() {
     viewport->BeginUndoGroup();
     inserted = editor::ExpandSnippetAtSelection(*viewport, snippet_tab->snippet_session,
                                                 replacement_range, item.insert_text, indentation,
-                                                host_.context().current_project_state.root);
+                                                host_.SurroundingsOfSnippet(session.selected_text));
     if (!inserted && viewport->UndoGroupActive()) {
       viewport->EndUndoGroup();
     }
@@ -509,6 +525,10 @@ bool CompletionAssist::ShowInsertSnippetOverlay(std::string* error_message) {
     return util::Fail(error_message, "No snippets for this language");
   }
   CompletionSessionState& session = ResetSession(*viewport, false, "snippet");
+  if (viewport->has_selection() && !viewport->has_multiple_carets()) {
+    session.replacement_range = editor::TextViewport::NormalizeRange(*viewport->selection_range());
+    session.selected_text = viewport->SelectedText();
+  }
   session.items.reserve(contract->snippets.size());
   for (const auto& sn : contract->snippets) {
     session.items.push_back(CompletionSessionItem{
@@ -525,7 +545,7 @@ bool CompletionAssist::ShowInsertSnippetOverlay(std::string* error_message) {
     session.replacement_range.start = session.replacement_range.end =
         editor::TextPosition{viewport->cursor_line(), viewport->cursor_column()};
     if (!RefilterCompletion(session, *viewport)) {
-      return util::Fail(error_message, "Insert Snippet needs one caret and no selection");
+      return util::Fail(error_message, "Insert Snippet needs one caret");
     }
   }
   host_.ops().show_overlay(OverlayMode::Completion);

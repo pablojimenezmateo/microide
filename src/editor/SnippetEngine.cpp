@@ -492,11 +492,11 @@ std::string RandomHexDigits(std::size_t count) {
 std::optional<std::string> ResolveEditorSnippetVariable(const TextViewport& viewport,
                                                         const SelectionRange& trigger,
                                                         std::string_view name,
-                                                        const std::filesystem::path& project_root) {
+                                                        const SnippetSurroundings& surroundings) {
   const std::filesystem::path& path = viewport.path();
   const std::size_t line = std::min(trigger.start.line, viewport.lines().size() - 1);
   if (name == "TM_SELECTED_TEXT") {
-    return std::string{};
+    return surroundings.selected_text;
   }
   if (name == "TM_CURRENT_LINE") {
     return viewport.lines().empty() ? std::string{} : viewport.lines()[line];
@@ -523,16 +523,16 @@ std::optional<std::string> ResolveEditorSnippetVariable(const TextViewport& view
     return path.string();
   }
   if (name == "RELATIVE_FILEPATH") {
-    return util::RelativePathWithin(path, project_root).value_or(path.string());
+    return util::RelativePathWithin(path, surroundings.project_root).value_or(path.string());
   }
   if (name == "WORKSPACE_NAME") {
-    return project_root.filename().string();
+    return surroundings.project_root.filename().string();
   }
   if (name == "WORKSPACE_FOLDER") {
-    return project_root.string();
+    return surroundings.project_root.string();
   }
   if (name == "CLIPBOARD") {
-    return std::string{};
+    return surroundings.read_clipboard ? surroundings.read_clipboard().value_or(std::string{}) : std::string{};
   }
   if (name == "CURSOR_INDEX") {
     return std::string("0");
@@ -979,14 +979,14 @@ bool ExpandSnippetAtSelection(TextViewport& viewport,
                               const SelectionRange& trigger_range,
                               std::string_view snippet_body,
                               InsertedIndentation indentation,
-                              const std::filesystem::path& project_root) {
+                              const SnippetSurroundings& surroundings) {
   session.Reset(&viewport);
 
   const SelectionRange trigger = TextViewport::NormalizeRange(trigger_range);
   const std::string body = IndentInsertedText(viewport, trigger.start, snippet_body, indentation);
   const SnippetParseResult parsed =
       ParseSnippetBody(body, [&](std::string_view name) {
-        return ResolveEditorSnippetVariable(viewport, trigger, name, project_root);
+        return ResolveEditorSnippetVariable(viewport, trigger, name, surroundings);
       });
 
   session.saved_secondary_carets = viewport.secondary_carets();

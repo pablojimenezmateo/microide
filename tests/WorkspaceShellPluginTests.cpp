@@ -4164,6 +4164,43 @@ return ide.plugin({
   Expect(starts(), "the reload that was asked for lets the repaired server start");
 }
 
+void TestWorkspaceShellInsertSnippetReplacesTheSelection() {
+  WithMarkdownCompletionServer(
+      "say one two\n", 0, 0,
+      [](std::string, workspace::LspClient::Position, workspace::LspClient::CompletionCallback) {},
+      [](WorkspaceShell& shell, editor::TextViewport& editor) {
+        int reads = 0;
+        WorkspaceShellTestAccess::SetClipboardTextReader(shell, [&reads]() -> std::optional<std::string> {
+          ++reads;
+          return "copied";
+        });
+        const auto insert = [&](std::string_view typed) {
+          editor.LoadContent("say one two\n", std::filesystem::path(editor.path()));
+          editor.MoveCursorTo(0, 4);
+          editor.MoveCursorTo(0, 11, true);
+          Expect(editor.SelectedText() == "one two", "fixture: two words are selected");
+          Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "insert-snippet"), "the snippets are listed");
+          for (const char key : typed) {
+            Expect(WorkspaceShellTestAccess::HandleTextInput(shell, std::string_view(&key, 1)), "typing filters them");
+          }
+          Expect(SendKeyDown(shell, SDLK_RETURN, SDL_KMOD_NONE), "one is picked");
+          (void)SendKeyDown(shell, SDLK_ESCAPE, SDL_KMOD_NONE);
+          return std::string(editor.lines()[0]);
+        };
+        Expect(insert("") == "say <b>one two</b>", "the snippet is put around the selection: " + std::string(editor.lines()[0]));
+        Expect(reads == 0, "a body that does not name the clipboard does not read it");
+        Expect(insert("bo") == "say <b>one two</b>", "typing to filter keeps what was selected: " + std::string(editor.lines()[0]));
+        Expect(insert("li") == "say [one two](copied)", "CLIPBOARD is the clipboard's text: " + std::string(editor.lines()[0]));
+        Expect(reads == 1, "read once");
+      },
+      {}, R"(
+    ctx.snippets.add({ id = "bold", language_id = "markdown", prefix = "bold", label = "bold",
+                       body = "<b>$TM_SELECTED_TEXT</b>$0" })
+    ctx.snippets.add({ id = "link", language_id = "markdown", prefix = "link", label = "link",
+                       body = "[${TM_SELECTED_TEXT}](${CLIPBOARD})$0" })
+)");
+}
+
 void TestWorkspaceShellACodeActionAppliesItsEditAndRunsItsServerCommand() {
   WithMarkdownCompletionServer(
       "value\n", 0, 0,
@@ -8448,9 +8485,11 @@ return ide.plugin({
   };
   insert_snippet();
   const std::string once = editor.SerializeText();
-  Expect(editor.has_selection() && !WorkspaceShellTestAccess::ExecuteCommandLine(shell, "insert-snippet") &&
-             !WorkspaceShellTestAccess::OverlayVisible(shell),
-         "over the selected placeholder no empty list opens");
+  Expect(editor.has_selection() && WorkspaceShellTestAccess::ExecuteCommandLine(shell, "insert-snippet") &&
+             WorkspaceShellTestAccess::OverlayVisible(shell),
+         "over the selected placeholder the snippets are listed");
+  Expect(SendKeyDown(shell, SDLK_ESCAPE, SDL_KMOD_NONE) && !WorkspaceShellTestAccess::OverlayVisible(shell),
+         "and Escape puts the list away");
   Expect(SendKeyDown(shell, SDLK_RIGHT, SDL_KMOD_NONE) && WorkspaceShellTestAccess::SnippetSessionActive(shell),
          "fixture: the caret is in the first snippet's session");
   insert_snippet();
@@ -9042,6 +9081,8 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellPluginsReloadReportsTheReloadItRan);
   AddTest(tests, "WorkspaceShell/AnAskedReloadGivesAServerNewStarts",
           TestWorkspaceShellAnAskedReloadGivesAServerNewStarts);
+  AddTest(tests, "WorkspaceShell/InsertSnippetReplacesTheSelection",
+          TestWorkspaceShellInsertSnippetReplacesTheSelection);
   AddTest(tests, "WorkspaceShell/AnOvertakenPluginsReloadStillReports",
           TestWorkspaceShellAnOvertakenPluginsReloadStillReports);
   AddTest(tests, "WorkspaceShell/APluginThatFailsToLoadSaysSo", TestWorkspaceShellAPluginThatFailsToLoadSaysSo);

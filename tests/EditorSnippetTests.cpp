@@ -740,7 +740,7 @@ void TestSnippetProjectVariables() {
   TextViewport viewport;
   viewport.LoadContent("", "/tmp/proj/src/main.cpp");
   const auto resolved = [&](std::string_view name, const std::filesystem::path& root) {
-    return microide::editor::ResolveEditorSnippetVariable(viewport, SelectionRange{}, name, root);
+    return microide::editor::ResolveEditorSnippetVariable(viewport, SelectionRange{}, name, {.project_root = root});
   };
   Expect(resolved("RELATIVE_FILEPATH", "/tmp/proj") == "src/main.cpp", "the path from the project's folder");
   Expect(resolved("RELATIVE_FILEPATH", "/tmp/other") == "/tmp/proj/src/main.cpp", "a file outside keeps its whole path");
@@ -753,9 +753,30 @@ void TestSnippetProjectVariables() {
   SnippetSessionState session;
   viewport.BeginUndoGroup();
   Expect(ExpandSnippetAtSelection(viewport, session, SelectionRange{}, "$WORKSPACE_NAME/$RELATIVE_FILEPATH",
-                                  microide::editor::InsertedIndentation::UnderTheLine, "/tmp/proj"),
+                                  microide::editor::InsertedIndentation::UnderTheLine,
+                                  {.project_root = "/tmp/proj"}),
          "a body with the project's names expands");
   Expect(viewport.lines()[0] == "proj/src/main.cpp", "through the editor too");
+}
+
+void TestSnippetReadsTheClipboardOnlyWhenNamed() {
+  int reads = 0;
+  const microide::editor::SnippetSurroundings around{.selected_text = "chosen", .read_clipboard = [&reads] {
+                                                       ++reads;
+                                                       return std::optional<std::string>("clip");
+                                                     }};
+  const auto expanded = [&](std::string_view body) {
+    TextViewport viewport;
+    viewport.LoadContent("", "/tmp/a.cpp");
+    SnippetSessionState session;
+    viewport.BeginUndoGroup();
+    Expect(ExpandSnippetAtSelection(viewport, session, SelectionRange{}, body,
+                                    microide::editor::InsertedIndentation::UnderTheLine, around),
+           "the body expands");
+    return std::string(viewport.lines()[0]);
+  };
+  Expect(expanded("<$TM_SELECTED_TEXT>") == "<chosen>" && reads == 0, "a body without CLIPBOARD leaves it unread");
+  Expect(expanded("$CLIPBOARD") == "clip" && reads > 0, "a body that names it gets its text");
 }
 
 void TestSnippetNestedPlaceholderSession() {
@@ -1098,6 +1119,8 @@ void RegisterEditorSnippetTests(std::vector<TestCase>& tests) {
   AddTest(tests, "EditorSnippet/ParseVariables", TestSnippetParseVariables);
   AddTest(tests, "EditorSnippet/EditorVariables", TestSnippetEditorVariables);
   AddTest(tests, "EditorSnippet/ProjectVariables", TestSnippetProjectVariables);
+  AddTest(tests, "EditorSnippet/ReadsTheClipboardOnlyWhenNamed",
+          TestSnippetReadsTheClipboardOnlyWhenNamed);
   AddTest(tests, "EditorSnippet/NestedPlaceholderSession", TestSnippetNestedPlaceholderSession);
   AddTest(tests, "EditorSnippet/ManyMirrorBatchedShift", TestSnippetManyMirrorBatchedShift);
   AddTest(tests, "EditorSnippet/ParseHonorsEscapedDelimiters",

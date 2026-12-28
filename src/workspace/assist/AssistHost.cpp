@@ -47,6 +47,12 @@ bool AssistHost::SnippetsEnabled() const {
                             true);
 }
 
+editor::SnippetSurroundings AssistHost::SurroundingsOfSnippet(std::string selected_text) const {
+  return {.project_root = context_->current_project_state.root,
+          .selected_text = std::move(selected_text),
+          .read_clipboard = operations_.read_clipboard_text};
+}
+
 editor::TextViewport* AssistHost::RequireActiveEditableViewport(std::string* error_message) const {
   editor::TextViewport* viewport = operations_.active_editable_viewport();
   if (viewport == nullptr || viewport->path().empty()) {
