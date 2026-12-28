@@ -5,6 +5,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -138,6 +139,16 @@ void TestProjectBackgroundExecutorCancelPreventsQueuedTasksFromRunning() {
          "executor should continue accepting work after a cancellation cycle");
 }
 
+void WaitUntilPostsAreRefused(ProjectBackgroundExecutor& executor, std::atomic<int>& ran) {
+  const auto held_by_the_queue = std::make_shared<int>();
+  long held = 0;
+  do {
+    held = held_by_the_queue.use_count();
+    executor.Post([&ran, held_by_the_queue]() { ran.fetch_add(1); });
+    std::this_thread::yield();
+  } while (held_by_the_queue.use_count() > held);
+}
+
 void TestProjectBackgroundExecutorShutdownDropsQueuedWork() {
   std::atomic<int> ran{0};
   std::mutex gate_mutex;
@@ -163,12 +174,14 @@ void TestProjectBackgroundExecutorShutdownDropsQueuedWork() {
     for (int i = 0; i < 3; ++i) {
       executor.Post([&]() { ran.fetch_add(1); });
     }
-    executor.Cancel();
+    std::thread shutting_down([&]() { executor.Shutdown(); });
+    WaitUntilPostsAreRefused(executor, ran);
     {
       std::lock_guard lock(gate_mutex);
       release_gate = true;
     }
     gate_cv.notify_all();
+    shutting_down.join();
   }
   Expect(ran.load() == 1,
          "shutdown should drop queued tasks while letting the in-flight task finish");
