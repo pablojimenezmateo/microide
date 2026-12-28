@@ -61,5 +61,25 @@ A note's reminder SHALL ring on the phone as a notification with Snooze 15 min a
 - **THEN** the phone shows the reminder's notification
 
 #### Scenario: Exact alarms not allowed
-- **WHEN** the user has revoked the exact-alarm permission
+- **WHEN** a reminder is pending and exact alarms are not allowed for the app
 - **THEN** the app says once that reminders may ring late, and still schedules them
+
+#### Scenario: Notifications not allowed
+- **WHEN** the user sets a reminder for the first time
+- **THEN** the app asks for the notification permission, and if it is refused keeps the reminder and says that reminders cannot be shown
+
+#### Scenario: The phone was off when a reminder was due
+- **WHEN** the phone starts after a reminder's due time
+- **THEN** the reminder rings once and says when it was due
+
+#### Scenario: Acknowledged on a PC
+- **WHEN** a reminder rang on both machines and is seen or snoozed on the PC
+- **THEN** the phone's notification goes when the next sync brings the change
+
+#### Scenario: No reminders
+- **WHEN** no note has a reminder
+- **THEN** no alarm is set, and neither a reboot nor a clock change starts the app
+
+#### Scenario: A note with a reminder is renamed, moved or deleted on the phone
+- **WHEN** the note changes its place or is deleted
+- **THEN** its reminder follows it, goes with it, and comes back when the note is restored

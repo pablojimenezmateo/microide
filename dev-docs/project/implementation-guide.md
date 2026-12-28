@@ -125,6 +125,11 @@ The current SDL shell already includes:
   note's first line read there), `SidebarItem::Mark::Attention` on the row and the rail's
   `notes_due` badge. The open, rename and delete hooks of `NotesService` call `MarkSeen`,
   `FollowRename` and `Forget`
+- note reminders on the phone: `mobile/PhoneNotes` works on the same files with the same kernel (the
+  records' transitions, claims and moves of `project/NoteReminderFiles`), and `RingDue` answers the
+  unseen reminders and the next due time. The app's `reminders/` carries that out: one alarm, one
+  notification per note, one receiver that is disabled while no note has a reminder
+  (`openspec/changes/android-client/design.md` § D8)
 - notes sync: a host's server serves its own notes folder as the named root `notes` (protocol 8's
   `named_root` in the hello, `WorkspaceTree`'s notes hub). The kernel `project/remote/NotesSyncLink`
   owns one `RemoteHostSession`, `RemoteWorkspace`, `MirrorStore` (a `UserTree`: the notes folder,
