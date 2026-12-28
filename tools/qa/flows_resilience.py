@@ -54,7 +54,7 @@ def _signal_and_relaunch(app: q.App, signo: int, label: str) -> None:
 
 
 def flow_signal_quit(app: q.App) -> None:
-    """SIGTERM (logout, shutdown) with an unsaved buffer AND the quit prompt open,
+    """SIGTERM (logout, shutdown) with an unsaved buffer AND its close prompt open,
     then SIGHUP (the launching terminal closed): each quits the way a window close
     does, the unsaved text kept for the next start and the file left alone. Before,
     SIGTERM was ignored while the prompt was open (the session manager then
@@ -64,8 +64,8 @@ def flow_signal_quit(app: q.App) -> None:
     app.click_text(1, 1)
     app.type("edited ")
     step(app, "edit", 0.3)
-    app.send("quit")  # the unsaved-changes prompt: nobody will answer it
-    app.settle(0.3)
+    app.key("ctrl+w")  # the unsaved-changes prompt: nobody will answer it
+    app.wait_until(lambda: app.ui().get("modal") == "unsaved-prompt", 5.0, "closing the unsaved tab to ask first")
     _signal_and_relaunch(app, _signal.SIGTERM, "SIGTERM")
     app.wait_until(lambda: (app.buffer().get("path") or "").endswith("notes/term.txt"), 8.0,
                    "the unsaved tab to come back after SIGTERM")
