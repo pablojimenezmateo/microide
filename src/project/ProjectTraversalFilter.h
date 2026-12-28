@@ -31,7 +31,7 @@ class ProjectTraversalFilter {
   }
 
  private:
-  ProjectTraversalFilter(std::filesystem::path root, std::shared_ptr<const IgnoreMatcher> root_matcher);
+  ProjectTraversalFilter(std::shared_ptr<const IgnoreMatcher> root_matcher, std::filesystem::path root);
 
   bool IncludesNormalized(std::string_view normalized_text, platform::PathType type);
 
