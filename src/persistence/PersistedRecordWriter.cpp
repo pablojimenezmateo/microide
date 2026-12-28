@@ -127,12 +127,11 @@ bool PersistedRecordWriter::WriteFile(const std::filesystem::path& path,
   }
 
   util::PerformanceTrace::Scope rotate_scope("persistence::WriteFile::RotateAndRename");
-  const bool destination_exists = FileExists(target);
-  if (destination_exists) {
+  if (FileExists(target)) {
     std::filesystem::remove(backup_path, fs_error);
     fs_error.clear();
     std::error_code backup_error;
-    if (!RenameReplacing(target, backup_path, &backup_error)) {
+    if (!util::LinkOrCopyDurably(target, backup_path, &backup_error)) {
       SetCause(cause, backup_error);
       std::filesystem::remove(temp_path, fs_error);
       SetError(error, PersistedRecordWriterError::BackupFailed);
@@ -143,9 +142,6 @@ bool PersistedRecordWriter::WriteFile(const std::filesystem::path& path,
   std::error_code rename_error;
   if (!RenameReplacing(temp_path, target, &rename_error)) {
     SetCause(cause, rename_error);
-    if (destination_exists && !FileExists(target) && FileExists(backup_path)) {
-      RenameReplacing(backup_path, target);
-    }
     std::filesystem::remove(temp_path, fs_error);
     SetError(error, PersistedRecordWriterError::RenameFailed);
     return false;

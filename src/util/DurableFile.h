@@ -38,6 +38,9 @@ bool WriteFileBytesDurable(const std::filesystem::path& path, std::span<const st
 [[nodiscard]] bool CopyRegularFileDurably(const std::filesystem::path& source, const std::filesystem::path& staging,
                                           std::error_code* error = nullptr);
 
+[[nodiscard]] bool LinkOrCopyDurably(const std::filesystem::path& source, const std::filesystem::path& second_name,
+                                     std::error_code* error = nullptr);
+
 bool RenameReplacing(const std::filesystem::path& from, const std::filesystem::path& to,
                      std::error_code* error = nullptr);
 

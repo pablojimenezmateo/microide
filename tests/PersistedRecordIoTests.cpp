@@ -1,5 +1,6 @@
 #include "TestSupport.h"
 
+#include "util/CrashPoint.h"
 #include "persistence/PersistedRecord.h"
 #include "persistence/PersistedRecordReader.h"
 #include "persistence/PersistedRecordWriter.h"
@@ -269,6 +270,37 @@ void TestPersistedRecordWriterRoundTripsWithAtomicBackupFlow() {
          "backup should preserve previous capability flags");
   Expect(TextFromBytes(backup_result.body) == "version-one",
          "backup should preserve previous body payload");
+}
+
+struct RecordWatch {
+  std::filesystem::path record;
+  std::size_t looks = 0;
+  std::vector<std::string> gone_at;
+};
+RecordWatch g_record_watch;
+
+int LookForTheRecord(const char* site, std::string_view detail) {
+  if (detail.starts_with(g_record_watch.record.parent_path().native())) {
+    ++g_record_watch.looks;
+    if (!std::filesystem::exists(g_record_watch.record)) {
+      g_record_watch.gone_at.emplace_back(site);
+    }
+  }
+  return 0;
+}
+
+void TestARecordIsThereAtEveryMomentOfItsReplacement() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path path = temp_dir.path() / "state" / "session";
+  Expect(PersistedRecordWriter::WriteFile(path, BytesFromText("one"), 0u), "the first write succeeds");
+  g_record_watch = {.record = path};
+  microide::util::SetCrashPointHook(&LookForTheRecord);
+  const bool replaced = PersistedRecordWriter::WriteFile(path, BytesFromText("two"), 0u);
+  microide::util::SetCrashPointHook(nullptr);
+  Expect(replaced && g_record_watch.looks > 0, "the second write succeeds, watched");
+  Expect(g_record_watch.gone_at.empty(),
+         "a crash at any moment leaves the record, but it was gone at " +
+             (g_record_watch.gone_at.empty() ? std::string() : g_record_watch.gone_at.front()));
 }
 
 void TestPersistedRecordReaderFallsBackToBackupOnCorruption() {
@@ -629,6 +661,8 @@ void RegisterPersistedRecordIoTests(std::vector<TestCase>& tests) {
           TestRemovingOnlyPrimaryResurrectsFromBackup);
   AddTest(tests, "PersistedRecordIo/PrimitiveReaderSanitizesNonFiniteF32",
           TestPrimitiveReaderSanitizesNonFiniteF32);
+  AddTest(tests, "PersistedRecordIo/ARecordIsThereAtEveryMomentOfItsReplacement",
+          TestARecordIsThereAtEveryMomentOfItsReplacement);
   AddTest(tests, "PersistedRecordIo/WriterRoundTripsWithAtomicBackupFlow",
           TestPersistedRecordWriterRoundTripsWithAtomicBackupFlow);
   AddTest(tests, "PersistedRecordIo/ReaderFallsBackToBackupOnCorruption",

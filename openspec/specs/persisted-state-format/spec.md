@@ -28,6 +28,10 @@ Persisted files SHALL be written atomically and SHALL include an integrity check
 - **WHEN** any persisted artifact is saved
 - **THEN** the writer SHALL write to a sibling temporary file, call `fsync` (or platform equivalent), rename it over the destination, `fsync` the destination's directory so the rename itself survives a power cut, and SHALL NOT leave the destination in a partially-written state on crash
 
+#### Scenario: A crash at any moment of a save
+- **WHEN** the process dies at any point while a record that exists is being replaced
+- **THEN** a record SHALL exist under the record's own name, the earlier one or the new one: the backup SHALL be made as a second name (or a copy) of the record before the new file takes its place in one rename, never by renaming the record away
+
 ### Requirement: A stored record that was not read is never replaced
 
 The user config, project config, project session, workspace session, debug state and recents records SHALL all follow one rule when they load. A record that is missing, with no backup, is a new user's: nothing is said and saves are accepted. A record that could not be read, or whose format version is unknown, SHALL stay as it is until a later load reads it whole, in the same run (a project closed and opened again) or at a later start: until then no save and no delete SHALL touch it or its backup. A record that is damaged (its header, its checksum or its body does not decode) SHALL be renamed beside itself to `<file>.damaged-<date>-<time>`, never over an existing file, and its backup SHALL be used when that one is whole; a damaged backup is set aside the same way. Unsaved text that a session's backup holds for a file written since the backup recorded that file SHALL NOT be restored: the file on disk is the newer of the two, and the user is told which files this left out. When a damaged file cannot be set aside, it SHALL be treated as one that could not be read. For a record behind a symbolic link this applies to the file the link leads to.

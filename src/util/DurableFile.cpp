@@ -212,6 +212,18 @@ bool CopyRegularFileDurably(const std::filesystem::path& source, const std::file
   return in.IsValid() && CopyOpenFileDurably(in.Get(), staging, error);
 }
 
+bool LinkOrCopyDurably(const std::filesystem::path& source, const std::filesystem::path& second_name,
+                       std::error_code* error) {
+  if (const int code = FaultPoint("durable.linking", second_name.native()); code != 0) {
+    return FailWith(error, code);
+  }
+  if (::link(source.c_str(), second_name.c_str()) != 0 && !CopyRegularFileDurably(source, second_name, error)) {
+    return false;
+  }
+  CrashPoint("durable.linked", second_name.native());
+  return true;
+}
+
 bool RenameReplacing(const std::filesystem::path& from, const std::filesystem::path& to,
                      std::error_code* error_out) {
   std::error_code error;
