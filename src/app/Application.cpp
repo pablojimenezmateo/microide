@@ -434,6 +434,7 @@ bool Application::Initialize() {
 
   SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
   SDL_SetHint(SDL_HINT_VIDEO_WAYLAND_ALLOW_LIBDECOR, "0");
+  SDL_SetHint(SDL_HINT_MOUSE_DOUBLE_CLICK_RADIUS, "8");
 
   if (startup_options_.handle_termination_signals) {
     SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");

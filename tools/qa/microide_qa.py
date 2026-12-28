@@ -376,7 +376,7 @@ def chord_for_key_command(chord: str) -> str:
 # half as long; with margin. SDL's default radius, with margin.
 DOUBLE_CLICK_MS = round(250 * SLOW_FACTOR)
 DOUBLE_CLICK_SECONDS = DOUBLE_CLICK_MS / 1000 + 0.03
-DOUBLE_CLICK_RADIUS = 40
+DOUBLE_CLICK_RADIUS = 10
 
 
 WORK_OWNER_FILE = "owner.pid"
