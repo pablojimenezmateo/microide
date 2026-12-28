@@ -42,6 +42,9 @@ fun NotesStatus.warnings(): List<String> = buildList {
     if (otherHubSetAside.isNotEmpty()) {
         add("These notes were last synced with another hub. That sync state was set aside in $otherHubSetAside, and the notes are linked with $hub as new.")
     }
+    if (changesRefused.isNotEmpty()) {
+        add("The hub refused to report changes made there: ${sentence(changesRefused)} They arrive only when notes sync connects again.")
+    }
 }
 
 fun KeptTwice.message(): String =

@@ -30,6 +30,7 @@ struct NotesSyncProblem {
     VersionNotKept,
     StateSetAside,
     OtherHub,
+    ChangesRefused,
   };
   Kind kind = Kind::HeldDeletes;
   std::filesystem::path target;

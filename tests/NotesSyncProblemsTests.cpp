@@ -40,6 +40,7 @@ LinkStatus EverythingWrong() {
   status.unkept_version_error = "plan.md: cannot write";
   status.state_set_aside = "/notes/.sync/state.broken";
   status.other_hub_set_aside = "/notes/.sync/state.other";
+  status.changes_refused = "no more watches";
   return status;
 }
 
@@ -51,10 +52,10 @@ std::vector<NotesSyncProblem> ProblemsOf(const LinkStatus& status, const UnseenN
 
 void TestEveryProblemIsOneRowUnderTheOpenLine() {
   const std::vector<NotesSyncProblem> problems = ProblemsOf(EverythingWrong(), kCopies);
-  Expect(problems.size() == 10, "two refused saves, one copy and the seven single facts are ten problems");
+  Expect(problems.size() == 11, "two refused saves, one copy and the eight single facts are eleven problems");
   std::vector<SidebarItem> rows;
   workspace::AppendNotesSyncRows(rows, {.text = "Synced"}, problems, true);
-  Expect(rows.size() == 11 && rows.front().id == kNotesSyncLineRowId && rows.front().collapsible && !rows.front().collapsed,
+  Expect(rows.size() == 12 && rows.front().id == kNotesSyncLineRowId && rows.front().collapsible && !rows.front().collapsed,
          "the line opens onto one row per problem");
   for (std::size_t index = 0; index < problems.size(); ++index) {
     const SidebarItem& row = rows[index + 1];

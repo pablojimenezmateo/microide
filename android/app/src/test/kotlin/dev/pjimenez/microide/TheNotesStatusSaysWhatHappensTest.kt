@@ -51,6 +51,14 @@ class TheNotesStatusSaysWhatHappensTest {
     }
 
     @Test
+    fun aHubThatRefusesToReportChangesIsTold() {
+        assertEquals(
+            listOf("The hub refused to report changes made there: no more watches. They arrive only when notes sync connects again."),
+            NotesStatus(NotesState.Synced, "desk", changesRefused = "no more watches").warnings(),
+        )
+    }
+
+    @Test
     fun aHeldDeletionAndACopyAreAskedAndToldLikeOnTheDesktop() {
         assertEquals("The hub removed 40 notes at once. Remove them here too?", heldDeletesQuestion(40))
         assertEquals(

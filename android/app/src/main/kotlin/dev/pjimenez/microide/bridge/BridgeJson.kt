@@ -86,6 +86,7 @@ internal fun notesSyncFrom(json: JSONObject): NotesStatus =
         firstRefusedHubPath = json.getString("first_refused_hub_path"),
         stateSetAside = json.getString("state_set_aside"),
         otherHubSetAside = json.getString("other_hub_set_aside"),
+        changesRefused = json.getString("changes_refused"),
     )
 
 internal fun notesNewsFrom(json: JSONObject): NotesNews =

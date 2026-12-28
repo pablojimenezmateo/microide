@@ -28,7 +28,7 @@ class BridgeJsonOnTheDeviceTest {
     private val notes =
         """{"state":"synced","hub":"desk","reason":"","waiting":0,"held_deletes":0,"blocked":[{"path":"a.md","reason":"r"}],""" +
             """"trash_error":"","unkept_versions":0,"unkept_version_error":"","unreadable":0,"first_unreadable":"",""" +
-            """"refused_hub_paths":0,"first_refused_hub_path":"","state_set_aside":"","other_hub_set_aside":""}"""
+            """"refused_hub_paths":0,"first_refused_hub_path":"","state_set_aside":"","other_hub_set_aside":"","changes_refused":""}"""
 
     private fun without(json: String, key: String) = JSONObject(json).apply { remove(key) }
 

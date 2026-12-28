@@ -462,6 +462,31 @@ void TestAnotherHubSetsAsideAStateThatCouldNotBeOpenedBefore() {
   Await([&]() { return std::filesystem::exists(other_hub / "plan.md"); }, "the note reaches the second hub as new");
 }
 
+remote::RemoteHostSession::Config SessionWhoseServerRefuses(const LinkedMachine& machine, std::string_view method) {
+  const std::filesystem::path rules = machine.dir.scratch() / "answers.json";
+  WriteFile(rules, "[{\"method\": \"" + std::string(method) + "\", \"error\": \"no more room\"}]");
+  remote::RemoteHostSession::Config session = machine.Session();
+  session.server_command = JoinArgv({"python3", (TestRoot().parent_path() / "tools" / "qa" / "altered_server.py").string(),
+                                     rules.string(), ServerBinary()});
+  return session;
+}
+
+void TestAFirstSyncThatFailsSaysWhy() {
+  LinkedMachine machine;
+  machine.Start(machine.Config(SessionWhoseServerRefuses(machine, "tree/manifest")));
+  machine.Reaches(NotesSyncLink::State::Stopped, "a link whose first sync failed does not say it is syncing");
+  const std::string reason = machine.link->status().reason;
+  Expect(reason.find("no more room") != std::string::npos, "and it says why: '" + reason + "'");
+}
+
+void TestAHubThatRefusesToReportChangesIsTold() {
+  LinkedMachine machine;
+  machine.Start(machine.Config(SessionWhoseServerRefuses(machine, "watch/subscribe")));
+  machine.Reaches(NotesSyncLink::State::Synced, "the notes sync all the same");
+  const std::string refused = machine.link->status().changes_refused;
+  Expect(refused.find("no more room") != std::string::npos, "the refusal is told: '" + refused + "'");
+}
+
 void TestAPathOutsideTheRootIsNamed() {
   for (const std::string_view outside :
        {std::string_view("../../.ssh/authorized_keys"), std::string_view("/etc/passwd"),
@@ -735,6 +760,8 @@ void RegisterNotesSyncLinkTests(std::vector<TestCase>& tests) {
           TestANoteCreatedWhileTheHubWasUnreachableTravelsAtTheConnect);
   AddTest(tests, "NotesSyncLink/APhoneSyncsNotesOverItsBackgroundLink", TestAPhoneSyncsNotesOverItsBackgroundLink);
   AddTest(tests, "NotesSyncLink/AHostWithNoServerNeedsTheUser", TestAHostWithNoServerNeedsTheUser);
+  AddTest(tests, "NotesSyncLink/AFirstSyncThatFailsSaysWhy", TestAFirstSyncThatFailsSaysWhy);
+  AddTest(tests, "NotesSyncLink/AHubThatRefusesToReportChangesIsTold", TestAHubThatRefusesToReportChangesIsTold);
   AddTest(tests, "NotesSyncLink/APathOutsideTheRootIsNamed", TestAPathOutsideTheRootIsNamed);
   AddTest(tests, "NotesSyncLink/AnotherHubSetsAsideAStateThatCouldNotBeOpenedBefore",
           TestAnotherHubSetsAsideAStateThatCouldNotBeOpenedBefore);

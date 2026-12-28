@@ -86,6 +86,7 @@ class NotesSyncLink {
     std::string unkept_version_error;
     std::string state_set_aside;
     std::string other_hub_set_aside;
+    std::string changes_refused;
   };
 
   struct Callbacks {
@@ -164,6 +165,7 @@ class NotesSyncLink {
   void ConnectUnlessHeld();
   [[nodiscard]] std::shared_ptr<Engine> OpenFor(const NamedRoot& hub);
   std::shared_ptr<Engine> EngineFor(const NamedRoot& hub, std::string* error);
+  void AskForHubChanges(const Engine& engine);
   void OnEngineChanged();
   [[nodiscard]] std::shared_ptr<Engine> CurrentEngine() const;
   [[nodiscard]] std::shared_ptr<Engine> ReadyEngine() const;
@@ -203,6 +205,7 @@ class NotesSyncLink {
   std::string hub_reason_;
   std::uint64_t listing_failures_seen_ = 0;
   std::string other_hub_set_aside_;
+  std::string changes_refused_;
   PushDebounce debounce_;
   std::vector<std::function<void()>> jobs_;
   std::uint64_t wakes_ = 0;

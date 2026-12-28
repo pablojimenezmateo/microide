@@ -73,6 +73,7 @@ JsonObject StatusJson(const std::string& hub, const PhoneNotes::Link::Status& st
                     {"first_refused_hub_path", status.first_refused_hub_path},
                     {"state_set_aside", status.state_set_aside},
                     {"other_hub_set_aside", status.other_hub_set_aside},
+                    {"changes_refused", status.changes_refused},
                     {"blocked", std::move(blocked)}};
 }
 

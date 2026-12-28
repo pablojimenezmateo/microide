@@ -357,12 +357,22 @@ void NotesSyncLink::OnHubStatus(const NotesHubConnection::Status& status) {
       Changed();
       return;
     }
-    std::string error;
-    bool native = false;
-    (void)workspace_->SubscribeWatch(engine->engine->WatchSink(), &native, &error);
+    AskForHubChanges(*engine);
     engine->engine->RescanLocalAndSync();
   }
   Changed();
+}
+
+void NotesSyncLink::AskForHubChanges(const Engine& engine) {
+  std::string refused;
+  bool native = false;
+  if (workspace_->SubscribeWatch(engine.engine->WatchSink(), &native, &refused)) {
+    refused.clear();
+  }
+  if (workspace_->connected()) {
+    std::lock_guard lock(mutex_);
+    changes_refused_ = std::move(refused);
+  }
 }
 
 std::shared_ptr<NotesSyncLink::Engine> NotesSyncLink::OpenFor(const NamedRoot& hub) {
@@ -671,6 +681,7 @@ NotesSyncLink::Status NotesSyncLink::status() const {
     refusal = refusal_;
     held_offline = held_offline_;
     out.other_hub_set_aside = other_hub_set_aside_;
+    out.changes_refused = changes_refused_;
     debounced = debounce_.Paths();
   }
   MirrorSyncEngine::Status synced;
@@ -700,11 +711,13 @@ NotesSyncLink::Status NotesSyncLink::status() const {
     out.reason = std::move(held_offline);
     out.held = true;
   } else if (hub == NotesHubConnection::State::Ready) {
-    if (synced.Busy() || !synced.synced_once()) {
+    if (synced.Busy()) {
       out.state = State::Syncing;
     } else if (!synced.error.empty()) {
       out.state = State::Stopped;
       out.reason = synced.error;
+    } else if (!synced.synced_once()) {
+      out.state = State::Syncing;
     } else {
       out.state = out.waiting <= synced.pushes_held ? State::Synced : State::Syncing;
     }

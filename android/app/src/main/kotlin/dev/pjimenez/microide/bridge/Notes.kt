@@ -31,6 +31,7 @@ data class NotesStatus(
     val firstRefusedHubPath: String = "",
     val stateSetAside: String = "",
     val otherHubSetAside: String = "",
+    val changesRefused: String = "",
 )
 
 data class NotesNews(val sync: NotesStatus?, val keptTwice: List<KeptTwice>, val revision: Long)

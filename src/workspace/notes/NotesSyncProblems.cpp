@@ -36,6 +36,7 @@ constexpr std::array kKinds = {
     KindSpec{Kind::VersionNotKept, "version", Tone::Error, false, true, TreeContextTargetKind::NotesSyncNews},
     KindSpec{Kind::StateSetAside, "set-aside", Tone::Warning, false, true, TreeContextTargetKind::NotesSyncNews},
     KindSpec{Kind::OtherHub, "other-hub", Tone::Info, false, true, TreeContextTargetKind::NotesSyncNews},
+    KindSpec{Kind::ChangesRefused, "changes", Tone::Warning, false, true, TreeContextTargetKind::NotesSyncNews},
 };
 
 const KindSpec& SpecOf(Kind kind) {
@@ -123,6 +124,12 @@ std::vector<NotesSyncProblem> NotesSyncProblemsOf(const project::remote::NotesSy
                         .message = "These notes were last synced with another hub. That sync state was set aside in " +
                                    status.other_hub_set_aside + ", and the notes are linked with " + std::string(host) +
                                    " as new."});
+  }
+  if (!status.changes_refused.empty()) {
+    problems.push_back({.kind = Kind::ChangesRefused,
+                        .target = SpecOf(Kind::ChangesRefused).name,
+                        .message = "The hub refused to report changes made there: " + status.changes_refused +
+                                   ". They arrive only when notes sync connects again."});
   }
   return problems;
 }
