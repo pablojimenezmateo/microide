@@ -65,13 +65,11 @@ def open_file(app: q.App, relative: str, content: str | None = None) -> None:
 def expect_text(app: q.App, expected: str, label: str, timeout: float = 2.0) -> bool:
     """Waits for the buffer to hold `expected`; records a finding naming the
     first difference otherwise."""
-    deadline = time.monotonic() + timeout * q.SLOW_FACTOR
     actual = ""
-    while time.monotonic() < deadline:
+    for _ in q.looks(timeout, 0.05):
         actual = app.text()
         if actual == expected:
             return True
-        time.sleep(0.05)
     index = next((i for i, (a, b) in enumerate(zip(actual, expected)) if a != b),
                  min(len(actual), len(expected)))
     app.expect(False, f"{label}: buffer differs at byte {index}: "

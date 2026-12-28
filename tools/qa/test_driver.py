@@ -32,6 +32,29 @@ class PollingTimeoutTests(unittest.TestCase):
         app.expect.assert_not_called()
         self.assertEqual(app.text.call_count, 3)
 
+    def test_a_look_that_took_all_the_time_is_not_the_last(self):
+        for wait in (lambda app, predicate: q.App.wait_until(app, predicate, 1, "ready"),
+                     lambda app, predicate: q._wait(predicate, 1, "ready") is None):
+            app, clock = SimpleNamespace(expect=Mock()), [0.0]
+
+            def slow_look(clock=clock, looks=iter((False, True))):
+                clock[0] += 23
+                return next(looks)
+            with patch.object(q.time, "monotonic", side_effect=lambda clock=clock: clock[0]), \
+                 patch.object(q.time, "sleep"):
+                self.assertTrue(wait(app, slow_look))
+            app.expect.assert_not_called()
+
+    def test_a_late_answer_resolves_no_stack_while_it_is_waited_for(self):
+        stall = ("microide stall: the main loop has not turned for 1296 ms; the main thread is at:\n"
+                 "/b/microide(+0x9b589b) [0x5581dfd0a89b]\nmicroide stall: end of backtrace\n")
+        app = SimpleNamespace(slowest_answer=("", 0.0), log_since=lambda _: stall, binary=Path("/b/microide"))
+        with patch.object(q, "symbolize_backtrace", return_value="#0 Frame()\n") as resolve:
+            q.App.note_latency(app, "query 'ui'", 9.0, None, 0)
+            resolve.assert_not_called()
+            self.assertEqual(app.slowest_stall, stall)
+            self.assertEqual(q.App.resolve_stalls(app, app.slowest_stall), "#0 Frame()\n")
+
     def test_scaled_timeout_still_reports_failure(self):
         app = SimpleNamespace(expect=Mock())
         with patch.object(q, "SLOW_FACTOR", 3), \

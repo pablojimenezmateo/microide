@@ -1654,6 +1654,7 @@ class Liveness:
         subject = latency_subject(what)
         if seconds <= self.budget or subject in self.reported:
             return []
+        stall = self.app.resolve_stalls(stall)
         where = ""
         account = ""  # pragma: no mutate
         if sched is not None:

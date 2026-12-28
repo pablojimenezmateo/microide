@@ -264,6 +264,9 @@ class SlowApp:
         self.slowest_waits = waits
         self.slowest_helpers = helpers
 
+    def resolve_stalls(self, reports):
+        return reports
+
 
 class LivenessTests(unittest.TestCase):
     def setUp(self):

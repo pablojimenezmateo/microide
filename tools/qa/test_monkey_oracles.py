@@ -1332,7 +1332,8 @@ class LivenessTests(unittest.TestCase):
     def app(self, what="query 'ui'", seconds=0.0, sched=None, stall="", waits="", helpers=None, profile=""):
         from types import SimpleNamespace
         return SimpleNamespace(slowest_answer=(what, seconds), slowest_sched=sched, slowest_stall=stall,
-                               slowest_waits=waits, slowest_helpers=helpers, slowest_profile=profile)
+                               slowest_waits=waits, slowest_helpers=helpers, slowest_profile=profile,
+                               resolve_stalls=lambda reports: reports.replace("+0x3", "FileWriteService::Flush"))
 
     def oracle(self, app):
         with mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 1.0):
@@ -4549,7 +4550,8 @@ class LivenessDetailTests(LivenessTests):
 
     def test_an_app_without_the_newer_fields(self):
         from types import SimpleNamespace
-        app = SimpleNamespace(slowest_answer=("query 'ui'", 3.5), slowest_sched=None, slowest_stall="")
+        app = SimpleNamespace(slowest_answer=("query 'ui'", 3.5), slowest_sched=None, slowest_stall="",
+                              resolve_stalls=lambda reports: reports)
         oracle = self.oracle(app)
         self.assertEqual(len(oracle.check()), 1)
         self.assertEqual(set(oracle.evidence), {"latency.txt"})
@@ -5692,7 +5694,7 @@ class CleanBufferStillReadingTests(CleanBufferTests):
 
 
 class LivenessFlushTests(LivenessTests):
-    FLUSH = "#3 FileWriteService::Flush\n#4 ExecuteControlCommand\n"
+    FLUSH = "#3 +0x3\n#4 ExecuteControlCommand\n"
 
     def test_an_answer_blocked_in_the_channels_flush_is_counted_each_time(self):
         app = self.app(seconds=4.0, sched=(0.5, 0.5), stall=self.FLUSH)

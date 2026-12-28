@@ -581,6 +581,16 @@ def _resolve_frames(binary: Path, addresses: list[str], timeout: float) -> dict[
     return known
 
 
+def newest_stalls(text: str) -> str:
+    """The stall watchdog's newest three reports in `text`, as printed.
+
+    >>> said = "".join(f"microide stall: the main loop has not turned {n}\\nmicroide stall: ended after {n}\\n" for n in range(4))
+    >>> [line[-1] for line in newest_stalls("other\\n" + said).splitlines() if "ended" in line]
+    ['1', '2', '3']
+    """
+    return "".join(block + "\n" for block in STALL_BLOCK.findall(text)[-3:])
+
+
 def symbolize_backtrace(block: str, binary: Path, timeout: float = 120.0) -> str:
     """A crash or stall block of the app's log with its frames resolved: one
     `#N 0xOFF in function file:line` per frame (the shape findings.stack_key
@@ -1783,9 +1793,13 @@ class App:
 
     def stall_reports(self, text: str) -> str:
         """The stall watchdog's newest three reports in `text`, their stacks resolved."""
-        blocks = [match.group(0) for match in STALL_BLOCK.finditer(text)]
-        return "\n".join(symbolize_backtrace(block, self.binary) if "the main thread is at:" in block
-                         else block + "\n" for block in blocks[-3:])
+        return self.resolve_stalls(newest_stalls(text))
+
+    def resolve_stalls(self, reports: str) -> str:
+        """`reports` with their stacks resolved: some 20 s for each in a binary with
+        its debug info, so never while something is waited for."""
+        return STALL_BLOCK.sub(lambda block: symbolize_backtrace(block[0], self.binary).rstrip("\n")
+                               if "the main thread is at:" in block[0] else block[0], reports)
 
     def capture_stall(self, why: str, sched_before: tuple[float, float] | None = None,
                       waited: float = 0.0) -> None:
@@ -1864,7 +1878,8 @@ class App:
                      helpers: tuple[float, float] | None = None, profile: str = "") -> None:
         """The liveness oracle's input: the slowest control answer per step
         (the monkey reads and resets `slowest_answer`), with where its time went
-        for the main thread and what the stall watchdog printed during it."""
+        for the main thread and what the stall watchdog printed during it, as it
+        printed it (resolve_stalls names its frames)."""
         if seconds > self.slowest_answer[1]:
             self.slowest_answer = (what, seconds)
             sched_now = self._main_thread_sched() if sched_before is not None else None
@@ -1880,7 +1895,7 @@ class App:
                 # The app's own account of a wait that slept through a wake
                 # (DescribeLateWake): whether the lost-wake relay nudged.
                 late = [line for line in text.splitlines() if "microide idle-wait:" in line][:4]
-                self.slowest_stall = self.stall_reports(text) + "".join(line + "\n" for line in late)
+                self.slowest_stall = newest_stalls(text) + "".join(line + "\n" for line in late)
 
     # Element kinds whose labels are chrome the app composes itself (menus, the
     # status bar, buttons, settings), not text copied from a file or typed into a
@@ -2062,14 +2077,10 @@ class App:
         """Polls `predicate` (a callable over nothing) until true; records an
         expectation finding and returns False on timeout -- never sleeps a fixed
         time for a state the app reports."""
-        deadline = time.monotonic() + timeout * SLOW_FACTOR
-        while time.monotonic() < deadline:
-            try:
+        for _ in looks(timeout, 0.05):
+            with contextlib.suppress(QaFailure):
                 if predicate():
                     return True
-            except QaFailure:
-                pass
-            time.sleep(0.05)
         self.expect(False, f"timed out waiting for {message}")
         return False
 
@@ -4040,12 +4051,23 @@ def quote_arg(word: str) -> str:
     return '"' + word.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+def looks(seconds: float, pause: float) -> Iterator[None]:
+    """One turn per look at what a wait waits for, `pause` apart, for `seconds` (a
+    slow run's are longer), the last once they are over: a look that took all of
+    them is not the only one (soak 3fbc88fc801a)."""
+    deadline = time.monotonic() + seconds * SLOW_FACTOR
+    last = False
+    while not last:
+        last = time.monotonic() >= deadline
+        yield
+        if not last:
+            time.sleep(pause)
+
+
 def _wait(predicate, timeout: float, message: str) -> None:
-    deadline = time.monotonic() + timeout * SLOW_FACTOR
-    while time.monotonic() < deadline:
+    for _ in looks(timeout, 0.1):
         if predicate():
             return
-        time.sleep(0.1)
     raise QaFailure(message)
 
 

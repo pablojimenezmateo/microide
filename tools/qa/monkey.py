@@ -2907,10 +2907,10 @@ class Monkey:
         fired = False
         try:
             self.app.send_line("type " + q.quote_arg("~"), record=False)
-            deadline = time.monotonic() + 8.0 * q.SLOW_FACTOR
-            while time.monotonic() < deadline and not fired:
+            for _ in q.looks(8.0, 0.1):
                 fired = bool(self.app.query("crash-points").get("armedMatches"))
-                time.sleep(0.1)
+                if fired:
+                    break
         finally:
             with contextlib.suppress(q.QaFailure):
                 self.app.query("crash-points", {"disarm": True})
@@ -2951,11 +2951,11 @@ class Monkey:
             self.app.send_line("save", record=False)
             if not self.app.query("crash-points").get("armedMatches"):
                 return []
-            deadline = time.monotonic() + 5.0 * q.SLOW_FACTOR
-            while time.monotonic() < deadline and not said:
+            for _ in q.looks(5.0, 0.05):
                 said = any(f"Failed to save {name}" in (row.get("message") or "")
                            for row in self.app.query("notifications"))
-                time.sleep(0.05)
+                if said:
+                    break
         finally:
             with contextlib.suppress(q.QaFailure):
                 self.app.query("crash-points", {"disarm": True})
