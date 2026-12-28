@@ -10,7 +10,7 @@ from typing import Any, Callable
 import microide_qa as q
 import scripted_dap
 from flows_coverage import palette
-from flows_common import messages, open_file, recent_notifications, step, write
+from flows_common import messages, open_file, recent_notifications, step, wait_toasts_clear, write
 
 CAPABLE = {
     "supportsConfigurationDoneRequest": True, "supportsSetVariable": True, "supportsStepBack": True,
@@ -129,6 +129,7 @@ def flow_dap_values(app: q.App) -> None:
                        f"{name} to read {shown} ({list(_rows(app))})")
         step(app, f"{name} set", 0.2)
     app.expect(any("Cannot set flag: not a boolean" in m for m in messages(app)), "the refusal is told", f"{messages(app)}")
+    wait_toasts_clear(app)
 
     for name, reference, pages in (("same", 30, [0, 200]), ("many", 20, [0, 200, 400])):
         click(name)
@@ -164,19 +165,15 @@ def flow_dap_values(app: q.App) -> None:
 
 
 def _more(app: q.App) -> None:
-    """Scrolls the variables to `show more` and asks for more, once the scrolling
-    has come to rest: a click aimed at a row on the move lands on another."""
-    seen = None
-    for _ in range(80):
+    """Scrolls the variables to `show more` and asks for more."""
+    for _ in range(40):
         row = _row(app, "show more")
-        if row is not None and row["rect"] == seen:
+        if row is not None:
             app.click(*app.center(row))
             return
-        seen = row["rect"] if row is not None else None
-        if row is None:
-            rows = list(_rows(app).values())
-            app.wheel(*app.center(rows[len(rows) // 2]), 10)
-        app.settle(0.15)
+        rows = list(_rows(app).values())
+        app.wheel(*app.center(rows[len(rows) // 2]), 10)
+        app.settle(0.1)
     app.expect(False, "a row that asks for more is in the variables")
 
 

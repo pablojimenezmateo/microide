@@ -216,7 +216,8 @@ def flow_lsp_server_ends(app: q.App) -> None:
     if not _ready(app, "lsp/later.qalsp", "name = 1\n"):
         return
     server.kill()
-    app.wait_until(lambda: footer() == "LSP: Failed", 5.0, "the status bar to say the server has ended")
+    app.wait_until(lambda: footer() == "LSP: Failed" or len(server.received("initialize")) > 1, 5.0,
+                   "the status bar to say the server has ended, unless a request of the app's own has started it again")
     app.click_text(1, 2)
     app.key("End")
     app.type("0")
