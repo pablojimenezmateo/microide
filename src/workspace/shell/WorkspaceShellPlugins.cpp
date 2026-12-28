@@ -252,12 +252,13 @@ bool WorkspaceShell::ReloadPluginsForCurrentProject(PluginReloadRequest request)
   util::StartupTrace::Scope trace_scope("WorkspaceShell::ReloadPluginsForCurrentProject");
   util::PerformanceTrace::Scope perf_scope("WorkspaceShell::ReloadPluginsForCurrentProject");
   ++reload_plugins_invocation_count_;
+  const std::filesystem::path project_root = context_.current_project_state.root;
+  request = owed_plugin_reload_.Join(project_root, request);
   if (startup_options_.plugins_disabled()) {
     request.syntax_definitions = false;
   }
   plugin_runtime_.Host().SetDisabledPlugins(context_.disabled_plugin_ids);
   const std::uint64_t generation = reload_plugins_invocation_count_;
-  const std::filesystem::path project_root = context_.current_project_state.root;
   const auto plugin_error_count = [this]() {
     const std::vector<std::string>* entries = OutputChannelEntries("plugins.error");
     return entries != nullptr ? entries->size() : std::size_t{0};
@@ -272,6 +273,7 @@ bool WorkspaceShell::ReloadPluginsForCurrentProject(PluginReloadRequest request)
             project_root != context_.current_project_state.root) {
           return;
         }
+        owed_plugin_reload_.Settle();
         ConsumeReloadResult(request, clean_reload);
         if (const std::size_t errors_after = plugin_error_count();
             !request.announce && errors_after > errors_before) {

@@ -1182,6 +1182,45 @@ return ide.plugin({ id = "late", setup = function(ctx) end })
   Expect(fresh_toast, "the toast reports this reload's count");
 }
 
+void TestWorkspaceShellAnOvertakenPluginsReloadStillReports() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path plugins_root = config_home / "microide" / "plugins";
+  const std::filesystem::path project_root = temp_dir.path() / "project";
+  WriteFile(project_root / "README.md", "reload fixture\n");
+  std::filesystem::create_directories(plugins_root);
+  ScopedPluginConfigHomeEnv scoped_plugin_config_home(config_home);
+
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, project_root, false, false),
+         "the project opens with no plugins");
+  WritePluginInit(
+      plugins_root, "late",
+      R"(local ide = require("microide")
+return ide.plugin({ id = "late", setup = function(ctx) end })
+)");
+  WorkspaceShellTestAccess::EnsurePluginWorkerStarted(shell);
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "plugins-reload"), "the reload is asked for");
+  Expect(WorkspaceShellTestAccess::ReloadPluginsIfPluginAssetsChanged(shell, true),
+         "the watcher sees the new files before the reload has ended");
+
+  const auto reports = [&]() {
+    const auto rows = WorkspaceShellTestAccess::ActiveNotifications(shell);
+    return std::count_if(rows.begin(), rows.end(), [](const auto& row) {
+      return row.message.find("Loaded 1 plugin") != std::string::npos;
+    });
+  };
+  Await(
+      [&] {
+        WorkspaceShellTestAccess::DrainPluginThreadActions(shell);
+        return reports() == 1;
+      },
+      "the reload that took over to report to the one who asked");
+}
+
 void TestWorkspaceShellAPluginThatFailsToLoadSaysSo() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -8893,6 +8932,8 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellLoadsPluginsAndRunsBufferHooks);
   AddTest(tests, "WorkspaceShell/PluginsReloadReportsTheReloadItRan",
           TestWorkspaceShellPluginsReloadReportsTheReloadItRan);
+  AddTest(tests, "WorkspaceShell/AnOvertakenPluginsReloadStillReports",
+          TestWorkspaceShellAnOvertakenPluginsReloadStillReports);
   AddTest(tests, "WorkspaceShell/APluginThatFailsToLoadSaysSo", TestWorkspaceShellAPluginThatFailsToLoadSaysSo);
   AddTest(tests, "WorkspaceShell/PluginsReloadCommandRefreshesCommands",
           TestWorkspaceShellPluginsReloadCommandRefreshesCommands);

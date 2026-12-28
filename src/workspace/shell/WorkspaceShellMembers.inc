@@ -1168,6 +1168,7 @@
   std::atomic<bool> project_index_truncated_notice_pending_{false};
   WorkspacePluginRuntime plugin_runtime_;
   std::size_t reload_plugins_invocation_count_ = 0;
+  OwedPluginReload owed_plugin_reload_;
   std::size_t reload_clean_open_buffers_from_disk_invocation_count_ = 0;
   std::size_t render_compare_surface_invocation_count_ = 0;
   std::optional<WorkspaceLayout> prepared_frame_layout_;
