@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 #include "util/InvokeIfSet.h"
+#include "workspace/services/PromptSurfaceService.h"
 #include "workspace/state/ToolTab.h"
 
 namespace microide::workspace {
@@ -36,6 +37,16 @@ bool DirtyPromptCoordinator::SaveThenClose(std::size_t index) {
     });
   }
   return true;
+}
+
+void DirtyPromptCoordinator::CloseOnceSaved(std::uint64_t tab_id) {
+  context_.save_continuations.Add(SaveContinuation{
+      .kind = SaveContinuation::Kind::CloseTab,
+      .waiting_tab_ids = {tab_id},
+      .project_root = context_.current_project_state.root,
+      .tab_id = tab_id,
+      .asks_if_unsaved = true,
+  });
 }
 
 void DirtyPromptCoordinator::SettleSave(std::uint64_t tab_id, bool saved) {
@@ -167,6 +178,8 @@ void DirtyPromptCoordinator::RunContinuation(SaveContinuation continuation) {
           where.has_value() &&
           !TabCountsAsUnsaved(context_.current_project_state.editor_groups[where->group].open_tabs[where->tab])) {
         editor_tabs_.CloseGroupTab(where->group, where->tab);
+      } else {
+        AskIfStillUnsaved(continuation);
       }
       return;
     case SaveContinuation::Kind::PathMutation:
@@ -195,6 +208,19 @@ void DirtyPromptCoordinator::RunContinuation(SaveContinuation continuation) {
   }
 }
 
+void DirtyPromptCoordinator::AskIfStillUnsaved(const SaveContinuation& continuation) {
+  if (!continuation.asks_if_unsaved || continuation.project_root != context_.current_project_state.root ||
+      context_.prompts.dirty_visible || context_.prompts.surface_visible) {
+    return;
+  }
+  FocusTargetGroup(continuation.tab_id);
+  if (const std::optional<std::size_t> index = ResolveFocusedTabIndexById(continuation.tab_id);
+      index.has_value() &&
+      TabCountsAsUnsaved(context_.current_project_state.focused_group().open_tabs[*index])) {
+    prompt_surfaces_.ShowDirtyPromptForTab(*index);
+  }
+}
+
 void DirtyPromptCoordinator::CancelContinuation(const SaveContinuation& continuation,
                                                 std::string_view reason) {
   const auto warn = [this](std::string message) {
@@ -205,6 +231,7 @@ void DirtyPromptCoordinator::CancelContinuation(const SaveContinuation& continua
   };
   switch (continuation.kind) {
     case SaveContinuation::Kind::CloseTab:
+      AskIfStillUnsaved(continuation);
       return;
     case SaveContinuation::Kind::PathMutation:
       warn("The rename/delete was not applied: " + std::string(reason));

@@ -10,6 +10,7 @@ Reveal in File Tree left the tree, what Compare with Selected compares.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Callable
 
 import microide_qa as q
@@ -428,6 +429,23 @@ def flow_tab_hidden_list(app: q.App) -> None:
                f"{names[0]} is in view after choosing it")
 
 
+def flow_tab_save_then_close(app: q.App) -> None:
+    """Save and Close pressed in one breath: the close waits for the save that
+    is on its way and asks nothing, ten files in a row."""
+    for index in range(10):
+        relative = f"hasty/f{index}.txt"
+        open_file(app, relative, "original\n")
+        app.key("ctrl+Home")
+        app.type("X")
+        app.key("ctrl+s")
+        app.key("ctrl+w")
+        app.wait_until(lambda relative=relative: Path(relative).name not in titles(app), 5.0,
+                       f"{relative} to close by itself")
+        app.expect(not app.ui().get("prompt"), "nothing is asked about a text that was saved", f"{app.ui().get('prompt')}")
+        app.expect(read(app, relative) == "Xoriginal\n", "and the edit is on disk", repr(read(app, relative)))
+    step(app, "ten hasty closes")
+
+
 FLOWS: dict[str, Callable[[q.App], None]] = {
     "tab-context-menu": flow_tab_context_menu,
     "tab-open-twice": flow_tab_open_twice,
@@ -436,5 +454,6 @@ FLOWS: dict[str, Callable[[q.App], None]] = {
     "tab-view-identity": flow_tab_view_identity,
     "tab-inactive-close": flow_tab_inactive_close,
     "tab-shared-close": flow_tab_shared_close,
+    "tab-save-then-close": flow_tab_save_then_close,
     "tab-hidden-list": flow_tab_hidden_list,
 }

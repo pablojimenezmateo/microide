@@ -2,6 +2,7 @@
 #include "support/SoftwareCanvas.h"
 
 #include "platform/ProcessLauncher.h"
+#include "util/CrashPointControl.h"
 #include "workspace/CompareInput.h"
 #include "workspace/services/SaveFormatterService.h"
 #include "workspace/shell/WorkspaceShell.h"
@@ -312,6 +313,74 @@ void TestSaveThenCloseKeepsTextTypedWhileItWrites() {
   Expect(WorkspaceShellTestAccess::ActiveEditor(shell).dirty() &&
              WorkspaceShellTestAccess::ActiveEditor(shell).lines().LineView(0) == "xyhello world",
          "with the text that is not on disk yet");
+}
+
+void TestClosingRightAfterASaveWaitsForIt() {
+  TemporaryDirectory temp_dir;
+  for (const bool formatted : {false, true}) {
+    WorkspaceShell shell;
+    const std::filesystem::path file = OpenOneFileProject(shell, temp_dir, "hello world\n");
+    if (formatted) {
+      WorkspaceShellTestAccess::RegisterFormatterForTesting(
+          shell, std::string(WorkspaceShellTestAccess::ActiveEditor(shell).language_id()), UppercasingFormatter());
+    }
+    WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("x");
+    Expect(WorkspaceShellTestAccess::BeginSaveTab(shell, 0), "the save starts");
+    WorkspaceShellTestAccess::RequestCloseTab(shell, 0);
+    WorkspaceShellTestAccess::RequestCloseTab(shell, 0);
+    Expect(!WorkspaceShellTestAccess::DirtyPromptVisible(shell), "nothing is asked about a text that is being saved");
+    Expect(WorkspaceShellTestAccess::FocusedGroupOpenTabCount(shell) == 1, "the tab waits for its save");
+
+    WorkspaceShellTestAccess::FlushPendingSaveFormatters(shell);
+    WorkspaceShellTestAccess::DrainSaveFormatterCompletions(shell);
+    WorkspaceShellTestAccess::SettleFileWrites(shell);
+    Expect(ReadFile(file) == (formatted ? "xHELLO world\n" : "xhello world\n"), "the text is on disk: " + ReadFile(file));
+    Expect(WorkspaceShellTestAccess::FocusedGroupOpenTabCount(shell) == 0 &&
+               !WorkspaceShellTestAccess::DirtyPromptVisible(shell),
+           "and then the tab closes, asking nothing");
+  }
+}
+
+void TestACloseThatWaitsAsksWhenTheTextIsNotOnDisk() {
+  TemporaryDirectory temp_dir;
+  {
+    WorkspaceShell shell;
+    (void)OpenOneFileProject(shell, temp_dir, "hello world\n");
+    WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("x");
+    Expect(WorkspaceShellTestAccess::BeginSaveTab(shell, 0), "the save starts");
+    WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("y");
+    WorkspaceShellTestAccess::RequestCloseTab(shell, 0);
+    Expect(WorkspaceShellTestAccess::DirtyPromptVisible(shell), "a text newer than the save is asked about at once");
+  }
+  {
+    WorkspaceShell shell;
+    (void)OpenOneFileProject(shell, temp_dir, "hello world\n");
+    WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("x");
+    Expect(WorkspaceShellTestAccess::BeginSaveTab(shell, 0), "the save starts");
+    WorkspaceShellTestAccess::RequestCloseTab(shell, 0);
+    Expect(!WorkspaceShellTestAccess::DirtyPromptVisible(shell), "the close waits");
+    WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("y");
+    WorkspaceShellTestAccess::SettleFileWrites(shell);
+    Expect(WorkspaceShellTestAccess::DirtyPromptVisible(shell) &&
+               WorkspaceShellTestAccess::FocusedGroupOpenTabCount(shell) == 1,
+           "what was typed while it waited is asked about");
+  }
+  {
+    util::CrashPointControl::Install();
+    WorkspaceShell shell;
+    const std::filesystem::path file = OpenOneFileProject(shell, temp_dir, "hello world\n");
+    WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("x");
+    std::string arm_error;
+    Expect(util::CrashPointControl::Arm("fail=ENOSPC:durable.writing", &arm_error), "armed: " + arm_error);
+    Expect(WorkspaceShellTestAccess::BeginSaveTab(shell, 0), "the save starts");
+    WorkspaceShellTestAccess::RequestCloseTab(shell, 0);
+    Expect(!WorkspaceShellTestAccess::DirtyPromptVisible(shell), "the close waits for a save that will fail");
+    WorkspaceShellTestAccess::SettleFileWrites(shell);
+    util::CrashPointControl::Disarm();
+    Expect(WorkspaceShellTestAccess::DirtyPromptVisible(shell) && ReadFile(file) == "hello world\n" &&
+               WorkspaceShellTestAccess::FocusedGroupOpenTabCount(shell) == 1,
+           "a failed save leaves the tab open and asks");
+  }
 }
 
 void TestSaveThenCloseIsImmediateWithoutAFormatter() {
@@ -666,6 +735,9 @@ void RegisterSaveFormatterPipelineTests(std::vector<TestCase>& tests) {
           TestSaveThenCloseWaitsForTheWriteWithoutBlocking);
   AddTest(tests, "SaveFormatterPipeline/SaveThenCloseKeepsTextTypedWhileItWrites",
           TestSaveThenCloseKeepsTextTypedWhileItWrites);
+  AddTest(tests, "SaveFormatterPipeline/ClosingRightAfterASaveWaitsForIt", TestClosingRightAfterASaveWaitsForIt);
+  AddTest(tests, "SaveFormatterPipeline/ACloseThatWaitsAsksWhenTheTextIsNotOnDisk",
+          TestACloseThatWaitsAsksWhenTheTextIsNotOnDisk);
   AddTest(tests, "SaveFormatterPipeline/SaveThenCloseIsImmediateWithoutAFormatter",
           TestSaveThenCloseIsImmediateWithoutAFormatter);
   AddTest(tests, "SaveFormatterPipeline/ABlockingSaveDoesNotCloseAnotherTabUnderItself",

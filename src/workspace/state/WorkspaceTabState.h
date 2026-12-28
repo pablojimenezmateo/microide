@@ -578,6 +578,24 @@ static_assert(std::is_default_constructible_v<TabEntry::DeferredTabHandle>);
   return false;
 }
 
+[[nodiscard]] inline bool TabSaveHoldsItsText(const TabEntry& tab) {
+  const auto holds = [](const editor::AsyncBufferWork& formatting, const std::optional<StartedSave>& writing,
+                        const editor::TextViewport& view) {
+    return formatting.ArmedAt(view.content_revision()) ||
+           (view.save_in_flight() && writing.has_value() && writing->content_revision == view.content_revision());
+  };
+  if (tab.kind == TabEntry::Kind::Editor && tab.editor_state.has_value()) {
+    return holds(tab.editor_state->pending_format_save, tab.editor_state->save_writing, tab.editor_state->viewport);
+  }
+  if (tab.kind == TabEntry::Kind::Compare && tab.compare.has_value()) {
+    return holds(tab.compare->pending_format_save, tab.compare->save_writing, tab.compare->right_viewport);
+  }
+  if (tab.kind == TabEntry::Kind::Merge && tab.merge.has_value()) {
+    return holds(tab.merge->pending_format_save, tab.merge->save_writing, tab.merge->result_viewport);
+  }
+  return false;
+}
+
 struct TerminalLinkHit {
   std::string target;
   terminal::TerminalLinkSpan span;

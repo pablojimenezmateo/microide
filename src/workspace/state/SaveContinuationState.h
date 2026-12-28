@@ -28,6 +28,7 @@ struct SaveContinuation {
   std::filesystem::path project_root;
 
   std::uint64_t tab_id = 0;
+  bool asks_if_unsaved = false;
   std::optional<PromptSurfaceState> path_mutation;
   std::filesystem::path return_root;
   bool switched_to_project = false;

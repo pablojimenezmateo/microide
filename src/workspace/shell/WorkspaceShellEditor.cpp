@@ -379,6 +379,15 @@ void WorkspaceShell::RequestCloseTabs(std::vector<std::size_t> indices) {
     notes_to_write.push_back(EnsureTabStableId(tab));
     return true;
   });
+  std::vector<std::uint64_t> being_saved;
+  std::erase_if(indices, [&](std::size_t index) {
+    TabEntry& tab = context_.current_project_state.focused_group().open_tabs[index];
+    if (!TabSaveHoldsItsText(tab) || !MakeEditorTabService().CloseWouldDiscardEdits(index)) {
+      return false;
+    }
+    being_saved.push_back(EnsureTabStableId(tab));
+    return true;
+  });
 
   std::vector<std::size_t> dirty_indices;
   dirty_indices.reserve(indices.size());
@@ -399,10 +408,10 @@ void WorkspaceShell::RequestCloseTabs(std::vector<std::size_t> indices) {
       CloseTab(indices[i - 1]);
     }
   }
-  if (notes_to_write.empty()) {
-    return;
-  }
   DirtyPromptCoordinator dirty_prompts = MakeDirtyPromptCoordinator(MakeEditorTabService(), MakePromptSurfaceService());
+  for (const std::uint64_t id : being_saved) {
+    dirty_prompts.CloseOnceSaved(id);
+  }
   for (const std::uint64_t id : notes_to_write) {
     const std::vector<TabEntry>& open = context_.current_project_state.focused_group().open_tabs;
     const auto at = std::find_if(open.begin(), open.end(), [id](const TabEntry& tab) { return tab.stable_id == id; });

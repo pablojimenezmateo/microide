@@ -40,6 +40,7 @@ class DirtyPromptCoordinator {
   void Confirm();
 
   bool SaveThenClose(std::size_t index);
+  void CloseOnceSaved(std::uint64_t tab_id);
 
   void SettleSave(std::uint64_t tab_id, bool saved);
   void RunSettledSaves();
@@ -58,6 +59,7 @@ class DirtyPromptCoordinator {
   std::optional<std::size_t> ResolveFocusedTabIndexById(std::uint64_t id) const;
 
   void RunContinuation(SaveContinuation continuation);
+  void AskIfStillUnsaved(const SaveContinuation& continuation);
   void CancelContinuation(const SaveContinuation& continuation, std::string_view reason);
   std::optional<std::vector<std::uint64_t>> DeferSaveDirtyGroupTabs();
   void ContinueQuit(SaveContinuation step);
