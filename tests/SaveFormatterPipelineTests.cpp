@@ -371,7 +371,7 @@ void TestACloseThatWaitsAsksWhenTheTextIsNotOnDisk() {
     const std::filesystem::path file = OpenOneFileProject(shell, temp_dir, "hello world\n");
     WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("x");
     std::string arm_error;
-    Expect(util::CrashPointControl::Arm("fail=ENOSPC:durable.writing", &arm_error), "armed: " + arm_error);
+    Expect(util::CrashPointControl::Arm("fail=ENOSPC:durable.writing@main.txt (staging)", &arm_error), "armed: " + arm_error);
     Expect(WorkspaceShellTestAccess::BeginSaveTab(shell, 0), "the save starts");
     WorkspaceShellTestAccess::RequestCloseTab(shell, 0);
     Expect(!WorkspaceShellTestAccess::DirtyPromptVisible(shell), "the close waits for a save that will fail");
@@ -435,7 +435,7 @@ void TestClosingAProjectDuringASaveWaitsForIt() {
     BeginFormattedSave(shell, temp_dir);
     WorkspaceShellTestAccess::RequestCloseProject(shell, 0);
     std::string arm_error;
-    Expect(util::CrashPointControl::Arm("fail=ENOSPC:durable.writing", &arm_error), "armed: " + arm_error);
+    Expect(util::CrashPointControl::Arm("fail=ENOSPC:durable.writing@main.txt (staging)", &arm_error), "armed: " + arm_error);
     LandTheFormattedSave(shell);
     util::CrashPointControl::Disarm();
     Expect(WorkspaceShellTestAccess::DirtyPromptVisible(shell) && WorkspaceShellTestAccess::ProjectCount(shell) == 1 &&

@@ -344,7 +344,7 @@ void TestWorkspaceShellAKeyThatStartsAFailingSaveIsStillDelivered() {
   WorkspaceShellTestAccess::OpenSingleEditorTab(shell, source);
   WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("edited ");
   std::string arm_error;
-  Expect(util::CrashPointControl::Arm("fail=ENOSPC:durable.writing", &arm_error), "armed: " + arm_error);
+  Expect(util::CrashPointControl::Arm("fail=ENOSPC:durable.writing@notes.txt (staging)", &arm_error), "armed: " + arm_error);
   const auto key = WorkspaceShellTestAccess::ExecuteControlCommand(shell, "key ctrl+s");
   util::CrashPointControl::Disarm();
   Expect(key.ok, "the key is delivered: what a key starts is not the key's to report (" + key.error + ")");
