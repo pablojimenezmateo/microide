@@ -27,7 +27,6 @@ bool ParseLanguageServerRegistration(lua_State* state,
                                      const std::string& plugin_id,
                                      LanguageServerRegistration* out,
                                      std::string* error_message) {
-  if (out == nullptr) return false;
   auto id_opt = ReadStringField(state, 1, "id");
   std::vector<std::vector<std::string>> candidates;
   if (auto listed = lua_interop::ReadStringArrayListField(state, 1, "commands")) {
@@ -83,7 +82,6 @@ bool ParseLanguageQueryRegistration(lua_State* state,
                                     runtime_types::LanguageQueryKind kind,
                                     LanguageQueryRegistration* out,
                                     std::string* error_message) {
-  if (out == nullptr) return false;
   auto id_opt = ReadStringField(state, 1, "id");
   auto language_id_opt = ReadStringField(state, 1, "language_id");
   if (!id_opt || !language_id_opt) {
@@ -116,7 +114,6 @@ bool ParseDebugAdapterRegistration(lua_State* state,
                                    const std::string& plugin_id,
                                    DebugAdapterRegistration* out,
                                    std::string* error_message) {
-  if (out == nullptr) return false;
   auto id_opt = ReadStringField(state, 1, "id");
   auto command_opt = ReadStringArrayField(state, 1, "command");
   auto type_opt = ReadStringField(state, 1, "type");
@@ -137,7 +134,6 @@ bool ParseLaunchConfigRegistration(lua_State* state,
                                    const std::string& plugin_id,
                                    LaunchConfigRegistration* out,
                                    std::string* error_message) {
-  if (out == nullptr) return false;
   auto id_opt = ReadStringField(state, 1, "id");
   auto type_opt = ReadStringField(state, 1, "type");
   if (!id_opt || id_opt->empty() || !type_opt || type_opt->empty()) return false;

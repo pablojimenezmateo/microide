@@ -49,11 +49,7 @@ bool IsTerminalState(DebugSession::State state) {
 
 DebugSession::DebugSession() : client_(std::make_unique<DapClient>()) {}
 
-DebugSession::DebugSession(std::unique_ptr<DapClient> client) : client_(std::move(client)) {
-  if (client_ == nullptr) {
-    client_ = std::make_unique<DapClient>();
-  }
-}
+DebugSession::DebugSession(std::unique_ptr<DapClient> client) : client_(std::move(client)) {}
 
 DebugSession::~DebugSession() = default;
 
