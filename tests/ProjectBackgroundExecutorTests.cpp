@@ -109,9 +109,11 @@ void TestProjectBackgroundExecutorCancelPreventsQueuedTasksFromRunning() {
   }
 
   std::atomic<int> after_cancel_runs{0};
-  for (int i = 0; i < 3; ++i) {
-    executor.Post([&]() { after_cancel_runs.fetch_add(1); });
+  for (const char* refresh : {"git", "index", "search"}) {
+    executor.PostLatest(refresh, [&]() { after_cancel_runs.fetch_add(1); });
   }
+  std::atomic<int> errands{0};
+  executor.Post([&]() { errands.fetch_add(1); });
 
   executor.Cancel();
   {
@@ -129,7 +131,9 @@ void TestProjectBackgroundExecutorCancelPreventsQueuedTasksFromRunning() {
 
   Expect(gate_finished.load(), "in-flight task should still complete after Cancel");
   Expect(after_cancel_runs.load() == 0,
-         "queued tasks cancelled before they ran should not execute");
+         "queued refreshes cancelled before they ran should not execute");
+  Expect(errands.load() == 1,
+         "a job that is no refresh, such as a desktop notification, outlives the project that was left");
   Expect(drained_marker.load(),
          "executor should continue accepting work after a cancellation cycle");
 }

@@ -211,7 +211,7 @@ std::optional<std::string> PatchApplyService::BuildPatchForRequest(
 void PatchApplyService::DispatchApply(project::PatchApplyRequest request, std::string patch_text) {
   std::filesystem::path project_root =
       callbacks_.front_project_root ? callbacks_.front_project_root() : std::filesystem::path{};
-  background_executor_.PostDurable([this, request = std::move(request), patch_text = std::move(patch_text),
+  background_executor_.Post([this, request = std::move(request), patch_text = std::move(patch_text),
                                     project_root = std::move(project_root)]() mutable {
     PatchApplyResult result = project::ApplyPatchRequest(*request.launcher, request, patch_text);
     const bool patch_applied = result.category == PatchApplyResultCategory::Success;

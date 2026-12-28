@@ -67,7 +67,7 @@ bool GitOperationService::Dispatch(const std::filesystem::path& repository_root,
     callbacks_.request_frame();
   }
 
-  background_executor_.PostDurable([this, generation, repository_root, work = std::move(work),
+  background_executor_.Post([this, generation, repository_root, work = std::move(work),
                              success_message = std::move(success_message),
                              on_success = std::move(on_success)]() mutable {
     project::GitOperationReport report = work();

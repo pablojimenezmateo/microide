@@ -46,7 +46,7 @@
 
   static std::shared_ptr<std::promise<void>> HoldProjectBackgroundExecutor(WorkspaceShell& shell) {
     auto release = std::make_shared<std::promise<void>>();
-    shell.project_background_executor_.PostDurable([released = release->get_future().share()]() { released.wait(); });
+    shell.project_background_executor_.Post([released = release->get_future().share()]() { released.wait(); });
     return release;
   }
 

@@ -305,7 +305,7 @@ void CommitWorkflowService::DispatchCommit(CommitWorkflowState& state,
   state.in_flight_claim_ = CommitOperationClaim(this, captured_generation);
   std::filesystem::path project_root =
       callbacks_.front_project_root ? callbacks_.front_project_root() : std::filesystem::path();
-  background_executor_.PostDurable([this, &state, operation, draft = std::move(draft),
+  background_executor_.Post([this, &state, operation, draft = std::move(draft),
                              captured_generation, project_root = std::move(project_root),
                              repository_root = repository_state.repository_root,
                              launcher = ProjectLauncher()]() mutable {

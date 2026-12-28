@@ -16,13 +16,11 @@ class ProjectBackgroundExecutor {
   ProjectBackgroundExecutor(const ProjectBackgroundExecutor&) = delete;
   ProjectBackgroundExecutor& operator=(const ProjectBackgroundExecutor&) = delete;
 
-  void Post(std::function<void()> task) { queue_.Post(std::move(task)); }
+  void Post(std::function<void()> task) { queue_.PostDurable(std::move(task)); }
 
   void PostLatest(std::string key, std::function<void()> task) {
     queue_.PostLatest(std::move(key), std::move(task));
   }
-
-  void PostDurable(std::function<void()> task) { queue_.PostDurable(std::move(task)); }
 
   void Cancel() { queue_.Cancel(); }
 

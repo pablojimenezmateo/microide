@@ -305,7 +305,7 @@ LifecycleCoordinator& WorkspaceShell::MakeLifecycleCoordinator() {
                 if (!days.has_value() || startup_options_.safe_mode) {
                   return;
                 }
-                project_background_executor_.PostDurable([root = project::notes::NotesRoot(), age = std::chrono::days{*days}] {
+                project_background_executor_.Post([root = project::notes::NotesRoot(), age = std::chrono::days{*days}] {
                   (void)project::notes::DropVersionsOlderThan(root, std::chrono::system_clock::now() - age);
                 });
               },
