@@ -168,5 +168,26 @@ class Notes internal constructor(internal val handle: Long) {
         answer(NativeBridge.notesToggleTask(handle, path, line, shown))
     }
 
+    fun reminders(now: Long): Map<String, NoteReminder> =
+        noteRemindersFrom(answer(NativeBridge.notesReminders(handle, now))).associateBy { it.note }
+
+    fun remind(path: String, typed: String, now: Long) {
+        answer(NativeBridge.notesRemind(handle, path, typed, now))
+    }
+
+    fun removeReminder(path: String, now: Long) {
+        answer(NativeBridge.notesRemoveReminder(handle, path, now))
+    }
+
+    fun snoozeReminder(path: String, now: Long) {
+        answer(NativeBridge.notesSnoozeReminder(handle, path, now))
+    }
+
+    fun seeReminder(path: String, now: Long) {
+        answer(NativeBridge.notesSeeReminder(handle, path, now))
+    }
+
+    fun ringDue(now: Long): ReminderRound = reminderRoundFrom(answer(NativeBridge.notesRingDue(handle, now)))
+
     fun close() = NativeBridge.notesClose(handle)
 }

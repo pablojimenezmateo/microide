@@ -54,6 +54,7 @@ fun NotesEntryScreen(notes: NotesPlace, path: String, isFolder: Boolean) {
                     AskFirst("Delete", "Delete this folder and every note in it?", "Delete") { change { notes.delete(path) } }
                 } else {
                     TextAction("Delete") { change { notes.delete(path) } }
+                    ReminderSection(notes, path)
                 }
             }
         }

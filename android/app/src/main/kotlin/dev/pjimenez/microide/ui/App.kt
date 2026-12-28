@@ -15,6 +15,7 @@ import dev.pjimenez.microide.bridge.Bridge
 import dev.pjimenez.microide.bridge.KeyKind
 import dev.pjimenez.microide.bridge.KeyRing
 import dev.pjimenez.microide.bridge.Notes
+import dev.pjimenez.microide.reminders.attendReminders
 import dev.pjimenez.microide.ui.terminal.HostTerminal
 import dev.pjimenez.microide.ui.terminal.StartedTerminal
 import dev.pjimenez.microide.ui.terminal.RecordingTerminal
@@ -96,6 +97,13 @@ fun Screen.isOfHost(id: String): Boolean =
         else -> false
     }
 
+private fun Screen.shownNote(): String? =
+    when (this) {
+        is Screen.Note -> path
+        is Screen.NoteEditor -> path
+        else -> null
+    }
+
 private fun Screen.terminalName(): String? =
     when (this) {
         is Screen.HostTerminal -> name
@@ -109,7 +117,9 @@ fun App(state: AppState, bridge: Bridge, keys: KeyRing, device: String, unlock: 
     val context = LocalContext.current
     val showRecording = remember(context) { recordingAvailable(context) }
     val linkNotes = { notes: Notes -> bridge.linkNotes(notes, keys.keystoreKey(KeyKind.Background)) }
-    LaunchedEffect(state) { state.notes.start({ bridge.openNotes(device) }, linkNotes) }
+    LaunchedEffect(state) { state.notes.start({ bridge.openNotes(device) }, linkNotes) { attendReminders(context.applicationContext, it) } }
+    val shownNote = screen.shownNote()
+    LaunchedEffect(shownNote) { shownNote?.let { state.notes.seen(it) } }
     BackHandler(enabled = state.canGoBack) { state.back() }
     Column(Modifier.fillMaxSize().background(LocalPalette.current.windowBackground)) {
         Header(screen.title(), back = if (state.canGoBack) ({ state.back() }) else null) {
@@ -152,6 +162,7 @@ fun App(state: AppState, bridge: Bridge, keys: KeyRing, device: String, unlock: 
                 )
             }
             EditorNotices(state.notes.editors, (screen as? Screen.NoteEditor)?.path) { state.open(Screen.NoteEditor(it)) }
+            ReminderNotice()
             when (val current = screen) {
                 Screen.Hosts -> HostsScreen(bridge, state.links, onOpen = { state.open(Screen.HostDetail(it)) }, onAdd = { state.open(Screen.EditHost(null)) })
                 Screen.Keys -> KeysScreen(keys, unlock)

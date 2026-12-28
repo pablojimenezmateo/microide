@@ -49,6 +49,8 @@ class AppState(private val saved: SavedStateHandle = SavedStateHandle()) : ViewM
         if (canGoBack) moveTo(stack.dropLast(1))
     }
 
+    fun openNote(path: String) = Screen.Note(path).let { note -> moveTo(stack.filter { it != note } + note) }
+
     fun share(incoming: Shared) {
         shared = incoming
         sharedProblem = null

@@ -21,6 +21,16 @@ class ThePlaceOutlivesTheAppTest {
     }
 
     @Test
+    fun aRemindedNoteIsOpenedOnceOverWhatIsShown() {
+        before.open(Screen.Notes(""))
+        before.openNote("plan.md")
+        before.openNote("plan.md")
+        assertEquals(Screen.Note("plan.md"), before.screen)
+        before.back()
+        assertEquals(Screen.Notes(""), before.screen)
+    }
+
+    @Test
     fun everyScreenThatCanBeShownAgainComesBackAsItWas() {
         val screens = listOf(
             Screen.Hosts,

@@ -14,6 +14,7 @@ import dev.pjimenez.microide.bridge.SyncConditions
 import dev.pjimenez.microide.bridge.childPath
 import dev.pjimenez.microide.bridge.holds
 import dev.pjimenez.microide.bridge.parentOf
+import dev.pjimenez.microide.bridge.secondsNow
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +39,7 @@ class NotesPlace(private val onGone: (String) -> Unit = {}) {
     @Volatile private var conditions = SyncConditions(inBackground = false, onWifi = false)
     private var backgroundSync: BackgroundSync? = null
     private var link: ((Notes) -> Unit)? = null
+    @Volatile private var attend: (Notes) -> Unit = {}
     private var pulled by mutableLongStateOf(0)
     private var changed by mutableIntStateOf(0)
 
@@ -58,8 +60,9 @@ class NotesPlace(private val onGone: (String) -> Unit = {}) {
             private set
     }
 
-    fun start(open: () -> Notes, link: (Notes) -> Unit) {
+    fun start(open: () -> Notes, link: (Notes) -> Unit, attend: (Notes) -> Unit) {
         this.link = link
+        this.attend = attend
         if (notes != null || starting) {
             return
         }
@@ -69,7 +72,7 @@ class NotesPlace(private val onGone: (String) -> Unit = {}) {
         opening.begin()
         scope.launch {
             val opened = withContext(worker) {
-                load { open().also { openedOnWorker = it }.also { it.syncUnder(conditions) } }
+                load { open().also { openedOnWorker = it }.also { it.syncUnder(conditions) }.also(::attendTo) }
             }
             opening.end(opened)
             when (opened) {
@@ -104,6 +107,7 @@ class NotesPlace(private val onGone: (String) -> Unit = {}) {
         isShown = true
         endBackgroundSync()
         syncUnder(SyncConditions(inBackground = false, onWifi = false))
+        attendReminders()
         if (linkStep(isShown, holdsLink, syncIsOver = false) == LinkStep.Relink) {
             relink()
         }
@@ -121,11 +125,11 @@ class NotesPlace(private val onGone: (String) -> Unit = {}) {
         }
     }
 
-    fun syncInBackground(onWifi: Boolean, open: () -> Notes, link: (Notes) -> Unit, done: () -> Unit) {
+    fun syncInBackground(onWifi: Boolean, open: () -> Notes, link: (Notes) -> Unit, attend: (Notes) -> Unit, done: () -> Unit) {
         backgroundSync = BackgroundSync(done)
         syncUnder(SyncConditions(inBackground = true, onWifi))
         this.link = link
-        if (notes == null) start(open, link) else relink()
+        if (notes == null) start(open, link, attend) else relink()
     }
 
     fun stopBackgroundSync() {
@@ -168,9 +172,33 @@ class NotesPlace(private val onGone: (String) -> Unit = {}) {
     suspend fun change(act: (Notes) -> Unit): String? = scope.async { changed(act) }.await()
 
     private suspend fun changed(act: (Notes) -> Unit): String? {
-        val done = read(act)
+        val done = read {
+            try {
+                act(it)
+            } finally {
+                attendTo(it)
+            }
+        }
         changed++
         return (done as? Loaded.Failed)?.message
+    }
+
+    private fun attendTo(opened: Notes) {
+        load { attend(opened) }
+    }
+
+    fun attendReminders() {
+        val opened = notes ?: return
+        executor.execute { attendTo(opened) }
+    }
+
+    fun seen(path: String) {
+        scope.launch {
+            read {
+                it.seeReminder(path, secondsNow())
+                attendTo(it)
+            }
+        }
     }
 
     private suspend fun takeAway(path: String, act: (Notes) -> Unit): String? = scope.async {
@@ -234,10 +262,22 @@ class NotesPlace(private val onGone: (String) -> Unit = {}) {
     private fun readNews(from: Notes) {
         val news = from.news()
         sync = news.sync
-        pulled = news.revision
+        if (pulled != news.revision) {
+            pulled = news.revision
+            attendReminders()
+        }
         keptTwice = keptTwice + news.keptTwice
-        if (backgroundSync?.isOver(syncProblem, news.sync) == true) {
-            endBackgroundSync()
+        endBackgroundSyncOnceAttended()
+    }
+
+    private fun endBackgroundSyncOnceAttended() {
+        val ending = backgroundSync?.takeIf { it.isOver(syncProblem, sync) } ?: return
+        val attended = pulled
+        scope.launch {
+            withContext(worker) {}
+            if (backgroundSync === ending && pulled == attended && ending.isOver(syncProblem, sync)) {
+                endBackgroundSync()
+            }
         }
     }
 }

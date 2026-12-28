@@ -14,6 +14,8 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModelProvider
 import dev.pjimenez.microide.bridge.Bridge
 import dev.pjimenez.microide.bridge.KeyRing
+import dev.pjimenez.microide.reminders.ACTION_OPEN_NOTE
+import dev.pjimenez.microide.reminders.noteOf
 import dev.pjimenez.microide.sync.PeriodicSync
 import dev.pjimenez.microide.ui.App
 import dev.pjimenez.microide.ui.AppState
@@ -50,6 +52,9 @@ class MainActivity : FragmentActivity() {
         if (savedInstanceState == null || state.awaitsShared) {
             takeShared(intent, state)
         }
+        if (savedInstanceState == null) {
+            openRemindedNote(intent, state)
+        }
         setContent {
             MicroideTheme {
                 App(state, bridge, keys, device, ::unlock)
@@ -61,6 +66,13 @@ class MainActivity : FragmentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         takeShared(intent, state)
+        openRemindedNote(intent, state)
+    }
+
+    private fun openRemindedNote(intent: Intent, state: AppState) {
+        val note = noteOf(intent)?.takeIf { intent.action == ACTION_OPEN_NOTE } ?: return
+        state.openNote(note)
+        state.notes.seen(note)
     }
 
     private fun takeShared(intent: Intent, state: AppState) {

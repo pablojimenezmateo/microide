@@ -15,6 +15,7 @@ import androidx.core.app.ActivityOptionsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.pjimenez.microide.bridge.Bridge
+import dev.pjimenez.microide.bridge.secondsNow
 import dev.pjimenez.microide.ui.AppState
 import dev.pjimenez.microide.ui.NoteEditorScreen
 import dev.pjimenez.microide.ui.Screen
@@ -24,10 +25,12 @@ import dev.pjimenez.microide.ui.picturesFolder
 import dev.pjimenez.microide.ui.theme.MicroideTheme
 import java.io.File
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -78,7 +81,7 @@ class NotesPlaceOnTheDeviceTest {
         }
     }
 
-    private fun openTheNotes() = onMain { state.notes.start({ bridge.openNotes("test phone") }, {}) }
+    private fun openTheNotes() = onMain { state.notes.start({ bridge.openNotes("test phone") }, {}, {}) }
 
     private fun aCameraThatReturnsBeforeTheNotesAreOpen() = object : ActivityResultRegistryOwner {
         override val activityResultRegistry = object : ActivityResultRegistry() {
@@ -110,6 +113,32 @@ class NotesPlaceOnTheDeviceTest {
         assertEquals("the photo is stored once", listOf(PHOTO.toList()), stored.map { it.readBytes().toList() })
         await("and its copy is removed") { picturesFolder(context).listFiles().orEmpty().isEmpty() }
         assertNull(editor.pictureProblem)
+    }
+
+    @Test
+    fun theRemindersAreAttendedOnceTheNotesOpenAndAfterEachChange() {
+        val attended = AtomicInteger()
+        onMain { state.notes.start({ bridge.openNotes("test phone") }, {}, { attended.incrementAndGet() }) }
+        await("at the start") { attended.get() >= 1 }
+        await("the notes are open") { state.notes.revision.second == 1 }
+        runBlocking(Dispatchers.Main) {
+            val before = attended.get()
+            assertEquals("a change that fails half way may have moved a reminder", "refused", state.notes.change { error("refused") })
+            assertTrue("before the change is over", attended.get() > before)
+        }
+    }
+
+    @Test
+    fun anOpenedNotesReminderIsSeen() {
+        val reminder = File(files, "notes/.reminders/n.md")
+        openTheNotes()
+        runBlocking(Dispatchers.Main) {
+            assertNull(state.notes.change { it.remind("n.md", "1h", secondsNow() - 2 * 60 * 60) })
+            assertNull(state.notes.change { it.ringDue(secondsNow()) })
+        }
+        assertTrue("it rang and was not seen", reminder.exists())
+        onMain { state.notes.seen("n.md") }
+        await("the PC can follow") { !reminder.exists() }
     }
 
     @Test

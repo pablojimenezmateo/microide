@@ -7,7 +7,7 @@ import org.junit.Test
 
 class ScreensAskTheBridgeOffTheMainThreadTest {
     private val app = File("src/main/kotlin/dev/pjimenez/microide")
-    private val sources = listOf("ui", "sync", "MainActivity.kt").flatMap { File(app, it).walkTopDown() }.filter { it.extension == "kt" }
+    private val sources = listOf("ui", "sync", "reminders", "MainActivity.kt").flatMap { File(app, it).walkTopDown() }.filter { it.extension == "kt" }
     private val asked = Regex("""(?<![.\w])(bridge|keys)(?:\.|::)(\w+)""")
     private val handedOn = Regex("""(?<=[(,])\s*(bridge|keys)\s*(?=[,)])""")
     private val offTheMainThread = listOf(

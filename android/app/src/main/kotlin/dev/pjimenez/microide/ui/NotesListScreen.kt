@@ -18,6 +18,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import dev.pjimenez.microide.bridge.NoteReminder
 import dev.pjimenez.microide.bridge.Notes
 import dev.pjimenez.microide.bridge.childPath
 import dev.pjimenez.microide.bridge.notePath
@@ -51,19 +52,23 @@ fun changedAt(millis: Long, now: ZonedDateTime): String {
     return DateTimeFormatter.ofPattern(pattern).format(at)
 }
 
-data class NotesRow(val title: String, val path: String, val isFolder: Boolean, val detail: String, val line: String = "")
+data class NotesRow(val title: String, val path: String, val isFolder: Boolean, val detail: String, val line: String = "", val reminder: NoteReminder? = null)
 
 fun Notes.foundRows(query: String, now: ZonedDateTime): List<NotesRow> = find(query).map {
     NotesRow(it.name, notePath(it.folder, it.name), false, "${folderDisplay(it.folder)} · ${changedAt(it.modifiedMillis, now)}", it.line)
 }
 
 fun Notes.rows(folder: String, query: String, now: ZonedDateTime): List<NotesRow> {
+    val reminders = reminders(now.toEpochSecond())
     if (query.isNotEmpty()) {
-        return foundRows(query, now)
+        return foundRows(query, now).map { it.copy(reminder = reminders[it.path]) }
     }
     val listing = list(folder)
     return listing.folders.map { NotesRow(it, childPath(folder, it), true, "Folder") } +
-        listing.notes.map { NotesRow(it.name, notePath(folder, it.name), false, changedAt(it.modifiedMillis, now)) }
+        listing.notes.map { note ->
+            val path = notePath(folder, note.name)
+            NotesRow(note.name, path, false, changedAt(note.modifiedMillis, now), reminder = reminders[path])
+        }
 }
 
 @Composable
@@ -130,6 +135,7 @@ fun NoteRow(row: NotesRow, onClick: () -> Unit) {
             Line(row.line)
         }
         Line(row.detail, Tone.Muted, small = true)
+        row.reminder?.let { ReminderLine(it) }
     }
 }
 
@@ -153,12 +159,20 @@ private fun CreateEntry(create: suspend (String, Boolean) -> String?) {
 }
 
 @Composable
-fun NameEditor(label: String, initial: String, action: String, onDone: () -> Unit, submit: suspend (String) -> String?) {
+fun NameEditor(
+    label: String,
+    initial: String,
+    action: String,
+    onDone: () -> Unit,
+    preview: @Composable (String) -> Unit = {},
+    submit: suspend (String) -> String?,
+) {
     val name = rememberTextFieldState(initial)
     var problem by rememberSaveable { mutableStateOf<String?>(null) }
     var running by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     Field(label, name)
+    preview(name.text.trim().toString())
     problem?.let { Line(it, Tone.Error) }
     Row {
         PrimaryAction(action, enabled = !running) {

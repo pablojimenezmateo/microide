@@ -34,7 +34,7 @@ class NotesLinkLifetimeOnTheDeviceTest {
         onMain {
             place = NotesPlace()
             place.show()
-            place.start(open, link)
+            place.start(open, link, {})
         }
         await("the notes are linked at the start") { links.get() == 1 && place.holdsLink }
     }
@@ -61,16 +61,29 @@ class NotesLinkLifetimeOnTheDeviceTest {
         onMain { place.hide(onWifi = true) }
         await("off the screen the link ends") { !place.holdsLink }
 
-        onMain { place.syncInBackground(onWifi = true, open, link) { ended.incrementAndGet() } }
+        onMain { place.syncInBackground(onWifi = true, open, link, {}) { ended.incrementAndGet() } }
         await("the run links the notes afresh and ends") { links.get() == 2 && ended.get() == 1 }
         await("and the link ends with it") { !place.holdsLink }
+    }
+
+    @Test
+    fun aBackgroundSyncOfAClosedAppAttendsTheRemindersBeforeItEnds() {
+        onMain { place.shutDown() }
+        val attended = AtomicInteger()
+        val attendedAtTheEnd = AtomicInteger(-1)
+        onMain {
+            place = NotesPlace()
+            place.syncInBackground(onWifi = true, open, link, { attended.incrementAndGet() }) { attendedAtTheEnd.set(attended.get()) }
+        }
+        await("the run ends") { attendedAtTheEnd.get() >= 0 }
+        assertTrue("the next reminder is armed by then", attendedAtTheEnd.get() >= 1)
     }
 
     @Test
     fun aBackgroundSyncGivesWayWhenTheAppIsOpenedAndTheLinkStays() {
         onMain {
             place.hide(onWifi = true)
-            place.syncInBackground(onWifi = true, open, link) { ended.incrementAndGet() }
+            place.syncInBackground(onWifi = true, open, link, {}) { ended.incrementAndGet() }
             place.show()
         }
         assertEquals("the run ends at once", 1, ended.get())
