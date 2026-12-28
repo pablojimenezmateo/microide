@@ -166,9 +166,9 @@ void MirrorSyncEngine::LoadStore(MirrorHandover previous) {
         error = std::move(aside_error);
       }
     }
-    store_failed_ = !contents.has_value();
     {
       std::lock_guard lock(mutex_);
+      store_failed_ = !contents.has_value();
       store_.Adopt(contents.has_value() ? std::move(*contents) : MirrorStore::Contents{});
       PublishTallyLocked();
       status_.error = std::move(error);
@@ -665,9 +665,11 @@ void MirrorSyncEngine::FetchVersionCopy(std::string path, util::ContentHash hash
 
 MirrorSyncEngine::Status MirrorSyncEngine::status() const {
   Status status;
+  bool can_sync = false;
   {
     std::lock_guard lock(mutex_);
     status = status_;
+    can_sync = !store_failed_;
     status.host_changes = host_changes_.recorded();
     status.host_changed_files = host_changes_.files();
     status.pushes_held = held_transfers_.Pushes([this](const std::string& path) { return store_.WaitsToPush(path); });
@@ -677,8 +679,8 @@ MirrorSyncEngine::Status MirrorSyncEngine::status() const {
   std::tie(status.trash_failures, status.trash_error) = trash_failures_.CountAndFirst();
   std::tie(status.unkept_versions, status.unkept_version_error) = unkept_versions_.CountAndFirst();
   std::tie(status.unreadable, status.first_unreadable) = unreadable_.CountAndFirst();
-  status.syncing = status.syncing || sync_requested_.load(std::memory_order_acquire);
-  status.applying_host_changes = host_changes_queued_.load(std::memory_order_acquire) > 0;
+  status.syncing = can_sync && (status.syncing || sync_requested_.load(std::memory_order_acquire));
+  status.applying_host_changes = can_sync && host_changes_queued_.load(std::memory_order_acquire) > 0;
   return status;
 }
 
@@ -880,13 +882,13 @@ void MirrorSyncEngine::SetSyncing(bool syncing) {
 }
 
 void MirrorSyncEngine::SyncNow(std::optional<UntrackedFiles> swept) {
-  SetSyncing(true);
-  sync_requested_.store(false, std::memory_order_release);
   if (store_failed_) {
-    SetSyncing(false);
+    sync_requested_.store(false, std::memory_order_release);
     Changed();
     return;
   }
+  SetSyncing(true);
+  sync_requested_.store(false, std::memory_order_release);
   ++full_sync_epoch_;
   const bool rescan_requested = local_rescan_requested_.exchange(false, std::memory_order_acq_rel);
   if (rescan_requested && !swept.has_value()) {

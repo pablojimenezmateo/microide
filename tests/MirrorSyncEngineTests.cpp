@@ -3595,9 +3595,39 @@ void TestMirrorWithAnUnreadableStateSyncsNothingAndKeepsIt() {
          "and the state stays as it was found, for the user to move aside");
 }
 
+void TestMirrorWithAnUnreadableStateIsNeverSyncing() {
+  MirrorSession session;
+  session.client = session.StartServer();
+  session.connection = std::make_shared<remote::RemoteConnection>(session.client);
+  session.workspace = std::make_unique<remote::RemoteWorkspace>(session.connection);
+  remote::MirrorStore store(session.mirror_dir);
+  std::string error;
+  Expect(store.EnsureDirectories(&error), "the mirror's directories are there: " + error);
+  WriteFile(store.state_path(), "not a mirror state");
+
+  remote::MirrorSyncEngine* asked = nullptr;
+  std::optional<remote::MirrorSyncEngine::Status> with_work_queued;
+  remote::MirrorSyncEngine engine(*session.workspace, store, {}, {.changed = [&]() {
+                                    if (with_work_queued.has_value()) {
+                                      return;
+                                    }
+                                    asked->RequestSync();
+                                    asked->ApplyWatchDelta({});
+                                    with_work_queued = asked->status();
+                                  }});
+  asked = &engine;
+  engine.LoadStore();
+  engine.Flush();
+  Expect(with_work_queued.has_value() && with_work_queued->error.find("unreadable") != std::string::npos,
+         "the damage is known when the sync is asked for");
+  Expect(!with_work_queued->Busy(), "and a sync or a host's change that will do nothing is not reported as one");
+}
+
 }
 
 void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "MirrorSyncEngine/AMirrorWithAnUnreadableStateIsNeverSyncing",
+          TestMirrorWithAnUnreadableStateIsNeverSyncing);
   AddTest(tests, "MirrorSyncEngine/InitialSyncAndHostChanges", TestMirrorInitialSyncAndHostChanges);
   AddTest(tests, "MirrorSyncEngine/ABatchIsSentWithoutWaitingForAnAnswer",
           TestMirrorABatchIsSentWithoutWaitingForAnAnswer);
