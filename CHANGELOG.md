@@ -8,6 +8,18 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ## [Unreleased]
 
+### Android
+
+- **A companion app for the phone (Android 13 or later).** You build and sign it
+  yourself: `dev-docs/platform/android-install.md`. It connects over SSH with keys
+  that stay in the phone's keystore, directly or through a jump host.
+  - **Terminals:** open, start and end the terminals of a host, the same ones the
+    desktop shows, and pick them up again after a lost connection.
+  - **Notes:** read, edit, move, delete and restore them offline, add pictures, share
+    text into them, and sync them through the computer your desktops sync with.
+  - **Reminders:** set, change and remove them. They ring with the app closed and
+    offline, with Snooze 15 min and Open Note.
+
 ### Added
 
 - **Undo right after deleting a note or a folder.** The notification of a

@@ -73,7 +73,7 @@ needs `notes-folders-and-sync` phase 2 landed, phase 6 needs its phase 3.
   - [x] 4.9b Its test: a throwaway keystore in a temp dir; the signed APK
     verifies; the password reaches a stand-in apksigner on stdin only, never in
     its argv or environment.
-  - [ ] 4.9c Install notes in `dev-docs/platform/`: making the keystore
+  - [x] 4.9c Install notes in `dev-docs/platform/`: making the keystore
     (keytool, the user's own step), signing, sideloading, checking the digest.
   - [ ] 4.9d The first version to the user: the user signs it with their own
     keystore.
@@ -108,4 +108,4 @@ needs `notes-folders-and-sync` phase 2 landed, phase 6 needs its phase 3.
 - [x] Application id: `dev.pjimenez.microide` (decided by the user)
 - [ ] `product-vision` amended in the same change as phase 2
 - [x] The APK version follows the microide version
-- [ ] The CHANGELOG gets an Android section (with 4.9)
+- [x] The CHANGELOG gets an Android section (with 4.9)

@@ -63,6 +63,8 @@ here but not run.
 
 ## Building the app
 
+To sign it and put it on a phone: [`android-install.md`](android-install.md).
+
 ```bash
 tools/run-checks.sh android-build          # the lane: bridge tests on Linux, then Gradle
 cd android && ANDROID_HOME=~/Android/sdk JAVA_HOME=~/Android/jdk-21 \
