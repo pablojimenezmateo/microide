@@ -34,6 +34,8 @@ constexpr ToolbarItem kChangesItems[] = {
     MenuOnly(ActionId::GitFetch, "Fetch"),
     MenuOnly(ActionId::GitPull, "Pull"),
     MenuOnly(ActionId::GitPush, "Push"),
+    MenuOnly(ActionId::GitCommitAmend, "Amend Last Commit…"),
+    MenuOnly(ActionId::GitCommitWithoutHooks, "Commit without Hooks…"),
 };
 
 constexpr ToolbarItem kNotesItems[] = {

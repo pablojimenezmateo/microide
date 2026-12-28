@@ -11,6 +11,7 @@
 #include <string_view>
 #include <vector>
 
+#include "project/CommitWorkflowTypes.h"
 #include "project/remote/FileVersionHistory.h"
 #include "util/TaskExecutor.h"
 #include "workspace/services/NotesService.h"
@@ -90,6 +91,7 @@ class WorkspaceActionContext {
     std::function<bool()> toggle_live_dock;
     std::function<bool(std::string)> focus_live_dock;
     std::function<bool()> open_git_commit_workflow;
+    std::function<std::string(project::CommitOperationKind)> request_git_commit;
     std::function<std::optional<SDL_FRect>()> current_window_rect;
     std::function<void()> reload_clean_open_buffers_from_disk;
     std::function<void()> request_git_refresh;
@@ -378,6 +380,7 @@ class WorkspaceActionContext {
   void BeginProjectSearchEdit(ProjectSearchEditField field);
   void ApplyProjectSearchViewCommand(ActionId id);
   std::string OpenGitCommitWorkflow();
+  std::string RequestGitCommit(project::CommitOperationKind operation);
   bool FindLspReferences(std::string* error_message);
   void OpenWorkspaceSymbolPicker(std::string query);
   bool OpenNotePicker(std::string query);

@@ -4,6 +4,7 @@
 #include <utility>
 #include <vector>
 
+#include "project/CommitWorkflowTypes.h"
 #include "workspace/actions/ActionTable.h"
 #include "workspace/git/GitSidebarCommandCenter.h"
 #include "workspace/registries/WorkspaceCommandRegistry.h"
@@ -22,6 +23,11 @@ Outcome OpenPick(const ActionCall& call) {
 
 Outcome Commit(const ActionCall& call) {
   return Outcome::HandledUnless(call.context.OpenGitCommitWorkflow());
+}
+
+template <project::CommitOperationKind operation>
+Outcome CommitThatAsksFirst(const ActionCall& call) {
+  return Outcome::HandledUnless(call.context.RequestGitCommit(operation));
 }
 
 Outcome StageAll(const ActionCall& call) {
@@ -76,6 +82,8 @@ constexpr ActionTable<ActionHandler> kHandlers = []() consteval {
   using Context = WorkspaceActionContext;
   ActionTable<ActionHandler> table;
   table.Assign(InProject<Commit>, {Id::GitCommit});
+  table.Assign(InProject<CommitThatAsksFirst<project::CommitOperationKind::Amend>>, {Id::GitCommitAmend});
+  table.Assign(InProject<CommitThatAsksFirst<project::CommitOperationKind::NoVerify>>, {Id::GitCommitWithoutHooks});
   table.Assign(StageAll, {Id::GitStageAll});
   table.Assign(DiscardAll, {Id::GitDiscardAll});
   table.Assign(OpenPick<&Context::OpenWorktreePick>, {Id::GitWorktrees});

@@ -923,11 +923,10 @@
   }
   static bool OpenCommitWorkflow(WorkspaceShell& shell) { return shell.OpenCommitWorkflow(); }
   static bool RequestCommitWorkflowCommit(WorkspaceShell& shell) {
-    return shell.RequestCommitWorkflowCommit();
+    return shell.RequestCommitWorkflowCommit(project::CommitOperationKind::Create);
   }
   static bool RequestCommitWorkflowAmend(WorkspaceShell& shell) {
-    shell.InitializeCommitWorkflowService();
-    return shell.commit_workflow_service_.RequestCommit(CommitWorkflow(shell), project::CommitOperationKind::Amend);
+    return shell.RequestCommitWorkflowCommit(project::CommitOperationKind::Amend);
   }
   static void FailGitRefreshesForTesting(WorkspaceShell& shell, std::string error) {
     shell.git_repository_service_.SetRepositoryStateProviderForTesting(

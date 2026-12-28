@@ -99,6 +99,8 @@ enum class ActionId {
   GitStash,
   GitStashPop,
   GitCommit,
+  GitCommitAmend,
+  GitCommitWithoutHooks,
   GitStageSelectedRanges,
   GitUnstageSelectedRanges,
   GitRevertSelectedRanges,

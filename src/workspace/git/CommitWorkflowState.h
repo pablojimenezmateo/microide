@@ -17,6 +17,8 @@ namespace microide::workspace {
 
 class CommitWorkflowService;
 
+inline constexpr std::string_view kCommitNeedsStagedChanges = "Commit needs staged changes and no conflicts";
+
 class CommitOperationClaim {
  public:
   CommitOperationClaim() = default;

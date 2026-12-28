@@ -70,7 +70,7 @@ Commit, amend, and commit-without-hooks operations SHALL run outside the main th
 - **THEN** MicroIDE SHALL report commit success with a refresh warning state instead of reporting commit failure
 
 ### Requirement: Amend And No-Hook Actions Require Confirmation
-Commit amend and commit-without-hooks actions SHALL require explicit confirmation before execution.
+Commit amend and commit-without-hooks actions SHALL require explicit confirmation before execution. Each SHALL be reachable from the Git view's More Actions menu and as a command.
 
 #### Scenario: Amend requested
 - **WHEN** the user requests commit amend

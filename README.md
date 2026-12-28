@@ -908,6 +908,8 @@ Run commands from the command palette (`Ctrl+Shift+p`). Current commands:
 - `git-stash [message]`
 - `git-stash-pop`
 - `git-commit`
+- `git-commit-amend`
+- `git-commit-without-hooks`
 - `git-stage-selected-ranges`
 - `git-unstage-selected-ranges`
 - `git-revert-selected-ranges`

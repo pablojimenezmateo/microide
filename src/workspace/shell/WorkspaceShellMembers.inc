@@ -682,7 +682,8 @@
   std::string DispatchGitOperationAction(ActionId id, const std::vector<std::string>& args);
   bool OpenCommitWorkflow();
   void CloseCommitWorkflow();
-  bool RequestCommitWorkflowCommit();
+  bool RequestCommitWorkflowCommit(project::CommitOperationKind operation);
+  std::string RequestCommitThatAsksFirst(project::CommitOperationKind operation);
   float GitSidebarCommitWorkflowHeight(const SDL_FRect& sidebar_rect) const;
   void PrepareCommitBodyViewportForFrame(const SDL_FRect& sidebar_rect);
   bool StageGitSidebarEntry(std::size_t entry_index);

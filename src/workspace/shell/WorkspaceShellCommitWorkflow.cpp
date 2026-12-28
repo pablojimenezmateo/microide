@@ -52,8 +52,11 @@ void WorkspaceShell::InitializeCommitWorkflowService() {
                 amend ? PromptSurfaceState::Action::ConfirmCommitAmend
                       : PromptSurfaceState::Action::ConfirmCommitNoVerify,
                 PromptSurfaceState::Kind::Confirm, {}, {});
+            const bool staged =
+                context_.current_project_state.sidebar.git.commit_workflow.staged_summary.file_count > 0;
             context_.prompts.surface.detail =
-                amend ? "Rewrite the previous commit with the staged changes and new message?"
+                amend ? (staged ? "Rewrite the previous commit with the staged changes and new message?"
+                                : "Rewrite the previous commit with the new message? Nothing is staged.")
                       : "Bypass Git hooks for this commit? Only continue if you trust the staged changes.";
           },
       .open_commit_warning_confirmation =
@@ -138,11 +141,24 @@ void WorkspaceShell::PrepareCommitBodyViewportForFrame(const SDL_FRect& sidebar_
   workflow.body.SetScrollLine(scroll);
 }
 
-bool WorkspaceShell::RequestCommitWorkflowCommit() {
+std::string WorkspaceShell::RequestCommitThatAsksFirst(project::CommitOperationKind operation) {
+  const CommitWorkflowState& workflow = context_.current_project_state.sidebar.git.commit_workflow;
+  if (workflow.operation_in_flight) {
+    return "A commit is already running";
+  }
+  if (!workflow.open) {
+    if (operation != project::CommitOperationKind::Amend && !GitCommitButtonEnabled()) {
+      return std::string(kCommitNeedsStagedChanges);
+    }
+    OpenCommitWorkflow();
+  }
+  (void)RequestCommitWorkflowCommit(operation);
+  return {};
+}
+
+bool WorkspaceShell::RequestCommitWorkflowCommit(project::CommitOperationKind operation) {
   InitializeCommitWorkflowService();
-  return commit_workflow_service_.RequestCommit(
-      context_.current_project_state.sidebar.git.commit_workflow,
-      project::CommitOperationKind::Create);
+  return commit_workflow_service_.RequestCommit(context_.current_project_state.sidebar.git.commit_workflow, operation);
 }
 
 void WorkspaceShell::InitializeGitOperationService() {

@@ -126,7 +126,64 @@ def flow_commit_warnings(app: q.App) -> None:
     step(app, "confirmed", 0.3)
 
 
+def flow_commit_amend_and_without_hooks(app: q.App) -> None:
+    """The two commits that ask first, from the git view's menu: an amend with
+    nothing staged rewrites the message alone, a commit without hooks passes the
+    hook that refused. Cancel leaves git as it is and keeps the message."""
+    def pick(label: str) -> None:
+        app.key("ctrl+shift+g")
+        app.wait_for("button:toolbar/more", 3.0)
+        app.click_named("button:toolbar/more")
+        app.wait_for(f"menu-item:More Actions/{label}", 3.0)
+        app.click_named(f"menu-item:More Actions/{label}")
+
+    def asked(title: str) -> str:
+        app.wait_until(lambda: app.ui().get("modal") == "prompt" and title in str(app.ui().get("prompt")), 5.0,
+                       f"the question {title!r}")
+        return str(app.ui().get("prompt"))
+
+    before = git(app, "rev-parse", "HEAD")
+    pick("Amend Last Commit…")
+    if app.wait_for("field:git/subject", 3.0) is None:
+        raise q.QaFailure("an amend with nothing staged did not open the message form")
+    app.click_named("field:git/subject")
+    app.type("qa: a better message")
+    pick("Amend Last Commit…")
+    app.expect("Nothing is staged" in asked("Amend Commit"), "the question says only the message changes")
+    step(app, "asked to amend", 0.2)
+    _prompt_button(app, "Cancel")
+    step(app, "amend cancelled", 0.2)
+    app.expect(git(app, "rev-parse", "HEAD") == before and _subject(app) == "qa: a better message",
+               "Cancel rewrites nothing and keeps the message")
+    pick("Amend Last Commit…")
+    asked("Amend Commit")
+    _prompt_button(app, "Amend")
+    app.wait_until(lambda: git(app, "log", "-1", "--format=%s") == "qa: a better message", 8.0, "the amend")
+    amended = git(app, "rev-parse", "HEAD")
+    app.expect(git(app, "rev-parse", "HEAD^{tree}") == git(app, "rev-parse", f"{before}^{{tree}}")
+               and git(app, "rev-list", "--count", "HEAD") == git(app, "rev-list", "--count", before),
+               "the same files, and no commit more")
+
+    _hook(app, "pre-commit", "echo 'pre-commit: not today'\nexit 1\n")
+    _stage(app, "// past the hook\n")
+    app.send("git-refresh")
+    _commit(app, "qa: past the hook")
+    app.wait_until(lambda: any("Commit hook failed" in said for said in messages(app)), 10.0, "the hook to refuse")
+    for answer, label in (("cancelled", "Cancel"), ("confirmed", "Commit")):
+        app.send("git-commit-without-hooks")
+        app.expect("Bypass Git hooks" in asked("Bypass Git hooks"), "the question says that hooks are bypassed")
+        _prompt_button(app, label)
+        if label == "Cancel":
+            step(app, "no-hooks cancelled", 0.2)
+            app.expect(git(app, "rev-parse", "HEAD") == amended and _subject(app) == "qa: past the hook",
+                       "Cancel commits nothing and keeps the message")
+    app.wait_until(lambda: git(app, "log", "-1", "--format=%s") == "qa: past the hook", 8.0, "the commit past the hook")
+    app.expect(git(app, "rev-parse", "HEAD~1") == amended, "and it is one commit")
+    step(app, "committed without hooks", 0.3)
+
+
 FLOWS: dict[str, Callable[[q.App], None]] = {
     "commit-refused": flow_commit_refused,
     "commit-warnings": flow_commit_warnings,
+    "commit-amend-no-hooks": flow_commit_amend_and_without_hooks,
 }
