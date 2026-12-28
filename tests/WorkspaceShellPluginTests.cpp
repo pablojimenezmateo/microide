@@ -7894,6 +7894,11 @@ void TestWorkspaceShellGhostTextPublishStoresAndSplits() {
          "ghost text should split the suggestion on newlines into tail + below rows");
   Expect(ghost->anchor_line == 0 && ghost->anchor_column == 5,
          "ghost text should anchor at the live caret when no explicit anchor is given");
+  Expect(WorkspaceShellTestAccess::ControlQuery(shell, "buffer")["ghostText"].AsArray().size() == 3,
+         "the buffer query lists the suggestion's lines");
+  WorkspaceShellTestAccess::DismissGhostText(shell);
+  Expect(WorkspaceShellTestAccess::ControlQuery(shell, "buffer")["ghostText"].AsArray().empty(),
+         "and none once it is dismissed");
 }
 
 void TestWorkspaceShellGhostTextDisabledSettingNoOp() {

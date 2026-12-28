@@ -99,6 +99,12 @@ util::JsonValue BuildControlBufferJson(const ControlActiveBuffer& active,
     object["selectedTextTruncated"] = util::JsonValue(true);
   }
 
+  util::JsonArray ghost_lines;
+  for (const std::string& line : active.ghost_lines) {
+    ghost_lines.push_back(util::JsonValue(line));
+  }
+  object["ghostText"] = util::JsonValue(std::move(ghost_lines));
+
   util::JsonArray collapsed;
   util::JsonArray foldable;
   if (const editor::FoldingModel* folds = viewport->folding_model(); folds != nullptr) {

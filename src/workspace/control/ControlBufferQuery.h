@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstddef>
+#include <span>
+#include <string>
 
 #include "util/JsonValue.h"
 
@@ -19,6 +21,7 @@ struct ControlActiveBuffer {
   const editor::TextViewport* viewport = nullptr;
   const char* kind = "editor";
   bool save_pending = false;
+  std::span<const std::string> ghost_lines;
 };
 
 util::JsonValue BuildControlBufferJson(const ControlActiveBuffer& active,

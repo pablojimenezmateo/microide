@@ -379,7 +379,7 @@ charWidth`, `firstLineY + (r - firstRow + 0.5) * lineHeight`.
 compare tab's editable side, a merge result): `{available, kind, path, language,
 dirty, note, writeFailed, savePending, readOnly, softWrap, tabSize, softTabs, revision, undoDepth,
 redoDepth, lineCount, scrollLine,
-visibleCount, text, cursors, selectedText, folded, foldable}`. `dirty` says the buffer
+visibleCount, text, cursors, selectedText, ghostText, folded, foldable}`. `dirty` says the buffer
 differs from its file; `note` that the file is a note, which saves itself and so is
 unsaved work (its tab's `dirty`) only once `writeFailed` says its last write failed. `savePending`
 says a save of the buffer has begun and not landed -- its formatter is still running or its
@@ -388,7 +388,8 @@ line-ending fixes) may still reach the text. `undoDepth` and `redoDepth` count t
 entries on each side (the undo side keeps the newest 128). `text` joins the lines
 with `\n` (omitted with `textTruncated` past 1 MiB). `cursors` is every caret, the
 primary first, each `{line, column, anchorLine, anchorColumn, empty}` (1-based byte
-columns). `folded` lists the collapsed folds and `foldable` the fold ranges resolved
+columns). `ghostText` is the lines of the suggestion a plugin shows at the caret, empty
+without one. `folded` lists the collapsed folds and `foldable` the fold ranges resolved
 in the current window, each `[openerLine, closerLine]`. With no buffer it answers
 `{available:false}`. `tools/qa` checks every edit against this rather than against
 the saved file.

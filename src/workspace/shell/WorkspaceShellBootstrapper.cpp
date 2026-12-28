@@ -1032,13 +1032,16 @@ void WorkspaceShell::Bootstrapper::WireControlChannel() const {
             if (viewport == nullptr || viewport->is_placeholder()) {
               return {};
             }
-            const EditorGroup& group = shell->context_.current_project_state.focused_group();
+            const ProjectWorkspaceState& project = shell->context_.current_project_state;
+            const EditorGroup& group = project.focused_group();
+            const auto* ghost = project.ghost_text_if_present();
             return ControlActiveBuffer{
                 .viewport = viewport,
                 .kind = shell->ActiveMergeTab() != nullptr     ? "merge"
                         : shell->ActiveCompareTab() != nullptr ? "compare"
                                                         : "editor",
                 .save_pending = group.has_active_tab() && TabSavePending(group.active_tab()),
+                .ghost_lines = ghost != nullptr ? std::span(ghost->lines) : std::span<const std::string>{},
             };
           },
           .output_channels = &shell->output_channels_,

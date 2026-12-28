@@ -239,6 +239,11 @@ def flow_plugin_editor_api(app: q.App) -> None:
         step(app, command, 0.2)
         return reply
 
+    def suggests(command: str, lines: list[str]) -> None:
+        # The command answers before what the plugin asked for is applied.
+        run(command)
+        app.wait_until(lambda: app.buffer().get("ghostText") == lines, 5.0, f"{command}: ghost text {lines}")
+
     run("qa.api.edit")
     edited = "EDITc one\n-- line two\nline three\n"
     app.wait_until(lambda: app.text() == edited, 3.0, "apply_edits to land")
@@ -252,15 +257,17 @@ def flow_plugin_editor_api(app: q.App) -> None:
     app.expect(app.text() == EDIT_SOURCE, f"an edit to an unopened path changes nothing ({app.text()!r}, {reply})")
 
     run("qa.api.cursor")
+    app.wait_until(lambda: app.cursors()[:1] == [(3, 2)], 5.0, "set_cursor to land")
     app.expect(app.cursors()[:1] == [(3, 2)], f"set_cursor moves the caret ({app.cursors()})")
     run("qa.api.select")
+    app.wait_until(lambda: app.buffer().get("selectedText") == "abc ", 5.0, "set_selection to land")
     selected = app.buffer().get("selectedText")
     app.expect(selected == "abc ", f"set_selection selects columns 1..5 of line 1 ({selected!r})")
 
     # Ghost text at the caret: Tab accepts it, Escape dismisses it.
     app.click_text(3, 11)
     app.key("End")
-    run("qa.api.ghost")
+    suggests("qa.api.ghost", ["GHOST"])
     app.key("Tab")
     step(app, "Tab accepts the suggestion", 0.2)
     app.expect(app.text().splitlines()[2] == "line threeGHOST",
@@ -269,15 +276,15 @@ def flow_plugin_editor_api(app: q.App) -> None:
     step(app, "undo the accepted suggestion", 0.2)
     app.expect(app.text() == EDIT_SOURCE, f"one undo takes the suggestion back ({app.text()!r})")
     app.key("End")
-    run("qa.api.ghost")
+    suggests("qa.api.ghost", ["GHOST"])
     app.key("Escape")
     step(app, "Escape dismisses the suggestion", 0.2)
     app.key("Tab")
     step(app, "Tab after the dismissal", 0.2)
     app.expect("GHOST" not in app.text(), f"after Escape, Tab does not insert it ({app.text().splitlines()[2:3]})")
     app.key("ctrl+z")
-    run("qa.api.ghost")
-    run("qa.api.ghost.clear")
+    suggests("qa.api.ghost", ["GHOST"])
+    suggests("qa.api.ghost.clear", [])
     app.key("Tab")
     step(app, "Tab after clear_ghost_text", 0.2)
     app.expect("GHOST" not in app.text(), f"clear_ghost_text takes it away ({app.text().splitlines()[2:3]})")
