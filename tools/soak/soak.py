@@ -94,13 +94,13 @@ DRIVERS = SOAK / "driver"
 # What the driver reads from the repository (microide_qa.REPO is two levels up
 # from tools/qa): the driver itself, the fixture script, the soak's own tools
 # (minimize.py), the plugins a profile loads, the bundled assets a seeded theme
-# is made from and the sanitizers' suppression
+# is made from, the stand-in for ssh and the sanitizers' suppression
 # files its SANITIZER_ENV names. Without the last, every TSan job died at
 # startup ("failed to read suppressions file") from the day jobs began to run
 # from a snapshot: 23 runs of 0 steps and no finding, for four days
 # (test_snapshot.py holds the list to what the driver names).
 DRIVER_PATHS = ("tools/qa", "tools/capture-media", "tools/soak", "plugins", "assets",
-                "tests/lsan.supp", "tests/tsan.supp")
+                "tests/lsan.supp", "tests/tsan.supp", "tests/fixtures/remote")
 PAUSE = SOAK / "PAUSE"
 # A check's minimize: its wall-clock budget, counted from its start.
 MINIMIZE_BUDGET_S = 3600

@@ -18,7 +18,7 @@ import microide_qa as q
 from server_client import server_beside
 
 HERE = Path(__file__).resolve().parent
-FAKE_SSH = HERE.parents[1] / "tests" / "fixtures" / "remote" / "fake-ssh"
+FAKE_SSH = q.REPO / "tests" / "fixtures" / "remote" / "fake-ssh"
 SERVER = ".local/share/microide/server/microide-server"
 
 

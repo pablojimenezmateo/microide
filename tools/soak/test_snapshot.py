@@ -39,6 +39,9 @@ class SnapshotTests(unittest.TestCase):
         for source in [*sorted((q.REPO / "tools/qa").glob("*.py")), HERE / "minimize.py"]:
             if source.name.startswith("test_"):
                 continue
+            for line in source.read_text().splitlines():
+                if ".parents[" in line and "sys.path" not in line:
+                    self.assertRegex(line, r"^(REPO|REPOSITORY|QA) = ", f"{source.name} reaches the repository without REPO")
             for chain in re.findall(r"\bREPO((?: / (?:\"[^\"]+\"|'[^']+'))+)", source.read_text()):
                 relative = "/".join(re.findall(r"[\"']([^\"']+)[\"']", chain))
                 if not relative.startswith("build"):
