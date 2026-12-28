@@ -186,7 +186,11 @@ tracks it; what landed and where it differs from the text above:
   Each time the link comes back the engine's queue walks the tree once for files no
   record names (`RescanLocalAndSync`): what another program made here while the host
   was away is pushed with `expect: absent`, so a file the host has too is a conflict.
-  Nothing watches the tree in between.
+  Nothing watches the tree in between. A file the tree's `.gitignore` files ignore is
+  left out of that walk, on an open as on a reconnect (the user decided, 2026-12-28): a
+  build made here stays here. One the user makes or saves in microide is sent all the
+  same, as `local-only`. A rule in the host's `.git/info/exclude` or its global ignore
+  file is not known here.
 - **Parity.** The suite's `mirror` locality runs every scenario on this stack.
 - Open: pushed `git/status`, host-side `search/run`, zstd deltas, files over the
   64 MiB per-object ceiling — TD-2026-10-08-328 (all done 2026-10-09).

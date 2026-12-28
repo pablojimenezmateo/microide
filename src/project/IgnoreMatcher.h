@@ -22,6 +22,8 @@ class IgnoreMatcher {
   static std::shared_ptr<IgnoreMatcher> ForProjectRoot(
       const std::filesystem::path& root, const std::vector<std::string>& exclude_globs);
 
+  static std::shared_ptr<IgnoreMatcher> ForGitIgnoreFiles(const std::filesystem::path& root);
+
   bool SetRoot(const std::filesystem::path& root);
   void LoadIgnoreFile(const std::filesystem::path& path);
   void AddDefaultRules();

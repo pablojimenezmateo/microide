@@ -10,12 +10,19 @@ namespace microide::project {
 
 ProjectTraversalFilter::ProjectTraversalFilter(std::filesystem::path root,
                                                std::vector<std::string> extra_excludes)
-    : root_(std::move(root).lexically_normal()) {
+    : ProjectTraversalFilter(root, IgnoreMatcher::ForProjectRoot(root, extra_excludes)) {}
+
+ProjectTraversalFilter ProjectTraversalFilter::OfGitIgnoreFiles(const std::filesystem::path& root) {
+  return ProjectTraversalFilter(root, IgnoreMatcher::ForGitIgnoreFiles(root));
+}
+
+ProjectTraversalFilter::ProjectTraversalFilter(std::filesystem::path root,
+                                               std::shared_ptr<const IgnoreMatcher> root_matcher)
+    : root_(std::move(root).lexically_normal()), root_matcher_(std::move(root_matcher)) {
   if (!root_.has_filename() && root_.has_parent_path()) {
     root_ = root_.parent_path();
   }
   root_native_ = root_.native();
-  root_matcher_ = IgnoreMatcher::ForProjectRoot(root_, extra_excludes);
 }
 
 bool ProjectTraversalFilter::Includes(const std::filesystem::path& path, platform::PathType type) {

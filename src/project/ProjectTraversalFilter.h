@@ -18,6 +18,7 @@ class ProjectTraversalFilter {
  public:
   explicit ProjectTraversalFilter(std::filesystem::path root,
                                    std::vector<std::string> extra_excludes = {});
+  static ProjectTraversalFilter OfGitIgnoreFiles(const std::filesystem::path& root);
 
   bool Includes(const std::filesystem::path& path, platform::PathType type);
   bool Includes(std::string_view path_native, platform::PathType type);
@@ -30,6 +31,8 @@ class ProjectTraversalFilter {
   }
 
  private:
+  ProjectTraversalFilter(std::filesystem::path root, std::shared_ptr<const IgnoreMatcher> root_matcher);
+
   bool IncludesNormalized(std::string_view normalized_text, platform::PathType type);
 
   struct DirectoryState {

@@ -74,6 +74,13 @@ std::shared_ptr<IgnoreMatcher> IgnoreMatcher::ForProjectRoot(
   return matcher;
 }
 
+std::shared_ptr<IgnoreMatcher> IgnoreMatcher::ForGitIgnoreFiles(const std::filesystem::path& root) {
+  auto matcher = std::make_shared<IgnoreMatcher>();
+  matcher->SetRoot(root);
+  matcher->AddExcludeGlobs({".git"});
+  return matcher;
+}
+
 void IgnoreMatcher::AddDefaultRules() {
   static constexpr std::string_view kDefaultDirRules[] = {
       ".git/", ".svn/", ".hg/", ".bzr/",

@@ -54,6 +54,7 @@ class MirrorSyncEngine {
     std::function<bool(std::string_view path)> trash_pulled_delete;
     std::filesystem::path trash;
     bool follow_host_renames = false;
+    bool keep_git_ignored_files_here = false;
     bool unreadable_state_relinks = false;
     std::function<std::string(std::string_view path, const std::filesystem::path& file)> before_replace;
   };

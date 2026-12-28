@@ -153,6 +153,9 @@ void TestAFileMadeHereWhileTheLinkWasDownIsSentWhenItIsBack() {
 
   WriteFile(project.tree() / "lib/made-here.txt", "by a build tool\n");
   WriteFile(project.tree() / "main.o", "ignored\n");
+  WriteFile(project.tree() / "lib/.gitignore", "/cache/\n");
+  WriteFile(project.tree() / "lib/cache/index.txt", "ignored by a rule made here\n");
+  WriteFile(project.tree() / "bin/tool.txt", "in no rule of git\n");
   WriteFile(project.tree() / "both.txt", "made here\n");
   WriteFile(host_root / "both.txt", "made there\n");
   const std::uint64_t before = passes();
@@ -170,7 +173,12 @@ void TestAFileMadeHereWhileTheLinkWasDownIsSentWhenItIsBack() {
   Expect(ReadFile(host_root / "both.txt") == "made there\n" && ReadFile(project.tree() / "both.txt") == "made here\n",
          "one made on both sides overwrites neither");
   Expect(project.engine().status().conflicts == 1, "and is a conflict");
-  Expect(ReadFile(project.tree() / "main.o") == "ignored\n", "one the host ignores stays here");
+  Expect(std::filesystem::exists(host_root / "bin/tool.txt", ignored), "a folder only microide's own lists leave out is sent");
+  for (const char* ignored_file : {"main.o", "lib/cache/index.txt"}) {
+    Expect(std::filesystem::exists(project.tree() / ignored_file, ignored) &&
+               !std::filesystem::exists(host_root / ignored_file, ignored),
+           std::string(ignored_file) + ", which git ignores, stays here and is not sent");
+  }
 }
 
 void TestASecondWindowOpensTheMirrorOnlyOnceTheFirstCloses() {

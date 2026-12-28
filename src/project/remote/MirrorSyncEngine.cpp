@@ -13,6 +13,7 @@
 #include <tuple>
 #include <utility>
 
+#include "project/ProjectTraversalFilter.h"
 #include "project/remote/HostListing.h"
 #include "project/remote/MirrorTrace.h"
 #include "project/remote/TreeFiles.h"
@@ -964,12 +965,19 @@ void MirrorSyncEngine::SyncNow(std::optional<UntrackedFiles> swept) {
 
 MirrorSyncEngine::UntrackedFiles MirrorSyncEngine::TakeUntrackedLocalFiles() {
   UntrackedFiles untracked;
+  std::optional<ProjectTraversalFilter> sent;
+  if (options_.policy.keep_git_ignored_files_here) {
+    sent.emplace(ProjectTraversalFilter::OfGitIgnoreFiles(store_.tree()));
+  }
   for (std::string& relative : store_.TakeUnrecordedFiles()) {
     if (!IsSafeRelativePath(relative) || store_.entries().contains(relative) ||
         tree_ops_.Covers(relative, false) || SaveWaits(relative)) {
       continue;
     }
     std::filesystem::path absolute = store_.tree() / relative;
+    if (sent.has_value() && !sent->Includes(absolute, platform::PathType::RegularFile)) {
+      continue;
+    }
     std::error_code error;
     if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(absolute, error))) {
       continue;
