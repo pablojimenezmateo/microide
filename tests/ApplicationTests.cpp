@@ -722,6 +722,14 @@ void TestRedrawVerifierReportsDamageThatKeepsChangingNothing() {
     verifier.ObserveScene(scene_with(0xff000000u), under_a_menu(menu_elsewhere));
   }
   Expect(verifier.overdamage_count() == 4, "and a surface over somewhere else excuses nothing");
+
+  verifier.ForgetScene();
+  for (std::size_t n = 0; n < 2 * app::RedrawVerifier::kOverdamageFrames; ++n) {
+    verifier.ObserveScene(scene_with(0xff101010u + static_cast<Uint32>(n % 2)), frame(only_unchanged));
+  }
+  Expect(verifier.overdamage_count() == 4,
+         "a theme that draws its text in the colour of its ground shows no change of a text (soak 8770846b40ac: "
+         "the counter of a running search under a theme of one grey)");
 }
 
 void TestPrepareTimeDamageIsPaintedInItsFrame() {

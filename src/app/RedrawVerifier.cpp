@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #include "util/TraceFlags.h"
@@ -50,6 +52,20 @@ bool PixelsDifferIn(const SDL_Surface* a, const SDL_Surface* b, const SDL_Rect& 
 bool AnyIntersects(std::span<const SDL_FRect> rects, const SDL_FRect& rect) {
   return std::any_of(rects.begin(), rects.end(),
                      [&rect](const SDL_FRect& other) { return SDL_HasRectIntersectionFloat(&other, &rect); });
+}
+
+bool ShowsOneColourOnly(SDL_Surface* scene) {
+  constexpr int kSameColourTolerance = 4;
+  const auto* rows = static_cast<const Uint8*>(scene->pixels);
+  for (int y = 0; y < scene->h; ++y) {
+    const Uint8* row = rows + static_cast<std::ptrdiff_t>(y) * scene->pitch;
+    for (int byte = 0; byte < scene->w * SDL_BYTESPERPIXEL(scene->format); ++byte) {
+      if (std::abs(row[byte] - rows[byte % SDL_BYTESPERPIXEL(scene->format)]) > kSameColourTolerance) {
+        return false;
+      }
+    }
+  }
+  return true;
 }
 
 bool SameRect(const SDL_FRect& a, const SDL_FRect& b) {
@@ -121,7 +137,7 @@ void RedrawVerifier::ObserveScene(render::SurfacePtr scene, const VerifiedFrameI
       if (std::none_of(unchanged.begin(), unchanged.end(),
                        [&rect](const UnchangedDamage& seen) { return SameRect(seen.rect, rect); })) {
         unchanged.push_back(UnchangedDamage{rect, frames});
-        if (frames == kOverdamageFrames) {
+        if (frames == kOverdamageFrames && !ShowsOneColourOnly(scene.get())) {
           ++overdamage_count_;
           last_overdamage_report_ = FormatOverdamageReport(rect, frames, frame);
           SDL_Log("%s", last_overdamage_report_.c_str());
