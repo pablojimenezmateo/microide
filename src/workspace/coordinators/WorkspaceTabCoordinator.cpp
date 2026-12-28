@@ -513,9 +513,13 @@ bool TabCoordinator::OpenVirtualDocumentInNewTab(const std::filesystem::path& vi
   }
 
   editor::TextViewport viewport;
-  viewport.LoadContent(content, virtual_path);
-  operations_.apply_editor_preferences(viewport);
-  operations_.apply_detected_indent_on_open(viewport);
+  if (const editor::TextViewport* live = FindOpenEditorViewOfPath(virtual_path); live != nullptr) {
+    viewport = *live;
+  } else {
+    viewport.LoadContent(content, virtual_path);
+    operations_.apply_editor_preferences(viewport);
+    operations_.apply_detected_indent_on_open(viewport);
+  }
 
   if (state_.focused_group().open_tabs.size() >= kMaxOpenTabsPerGroup) {
     return false;

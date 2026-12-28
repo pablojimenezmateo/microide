@@ -1028,6 +1028,38 @@ void TestWorkspaceShellVirtualDocumentsOpenAndRefresh() {
          "virtual document updates should redraw the editor surface");
 }
 
+void TestAVirtualDocumentInTwoPanesIsOneBuffer() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path project_root = temp_dir.path() / "project";
+  WriteFile(project_root / "README.md", "fixture\n");
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, project_root, false, false), "the project opens");
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  const std::string uri = "virtual://preview/manual";
+  WorkspaceShellTestAccess::RegisterVirtualDocument(
+      shell, microide::workspace::VirtualDocumentSpec{
+                 .uri = uri, .language_id = "", .content = "one\ntwo\n", .editable = false, .plugin_id = "host-test"});
+  const auto one_buffer = [&shell](std::string_view when) {
+    const auto held = WorkspaceShellTestAccess::ControlQuery(shell, "invariants");
+    Expect(held["ok"].AsBool(), std::string(when) + ": " + microide::util::SerializeJson(held["violations"]));
+  };
+
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "open README.md"), "a file opens");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "split-right"), "in two panes");
+  Expect(WorkspaceShellTestAccess::OpenVirtualDocument(shell, uri), "the document opens in one");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "focus-group 1"), "the other pane is focused");
+  Expect(WorkspaceShellTestAccess::OpenVirtualDocument(shell, uri), "and the document opens there too");
+  one_buffer("opened in two panes");
+  WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(1, 2);
+  WorkspaceShellTestAccess::UpdateVirtualDocumentContent(shell, uri, "one\ntwo changed\n");
+  one_buffer("changed by its plugin");
+  Expect(WorkspaceShellTestAccess::OpenVirtualDocument(shell, uri), "opened again it is shown");
+  one_buffer("opened again");
+  const auto& shown = WorkspaceShellTestAccess::ActiveEditor(shell);
+  Expect(shown.SerializeDocumentText() == "one\ntwo changed\n" && shown.cursor_line() == 1 && shown.cursor_column() == 2,
+         "with the new text and the caret where it was");
+}
+
 void TestWorkspaceShellLoadsPluginsAndRunsBufferHooks() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -8796,6 +8828,7 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellSavePipelineOverlappingSavesCoalesceCorrectly);
   AddTest(tests, "WorkspaceShell/PluginContributesVirtualDocument",
           TestWorkspaceShellPluginContributesVirtualDocument);
+  AddTest(tests, "WorkspaceShell/AVirtualDocumentInTwoPanesIsOneBuffer", TestAVirtualDocumentInTwoPanesIsOneBuffer);
   AddTest(tests, "WorkspaceShell/VirtualDocumentsOpenAndRefresh",
           TestWorkspaceShellVirtualDocumentsOpenAndRefresh);
   AddTest(tests, "WorkspaceShell/LoadsPluginsAndRunsBufferHooks",
