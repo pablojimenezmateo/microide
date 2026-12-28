@@ -8485,8 +8485,7 @@ class _CommitWorld:
         self.shown = False
         self.fields, self.asks = wrong == "field alone", False
         self.lines: list[str] = []
-        self.notices = ["An older commit hook failed"]
-        self.looks_until_it_goes = 10**9 if wrong == "older stays" else 3
+        self.notices = [] if wrong == "first" else ["An older commit hook failed"]
         self.message = ""
 
     def alive(self) -> bool:
@@ -8504,10 +8503,8 @@ class _CommitWorld:
     def query(self, what: str, args=None):
         if what == "status":
             return {"projectRoot": "/elsewhere" if self.wrong == "elsewhere" else str(self.project)}
-        self.looks_until_it_goes -= 1
-        if self.looks_until_it_goes == 0:
-            self.notices.remove("An older commit hook failed")
-        return [{"message": text} for text in self.notices]
+        _refuse_unless(args == {"recent": True}, "a notice on the screen may have faded")
+        return [{"seq": seq, "message": text} for seq, text in enumerate(self.notices, 1)]
 
     def send_line(self, line: str, record: bool = True) -> None:
         _refuse_unless(record is False, "an oracle's own lines are not recorded")
@@ -8535,7 +8532,6 @@ class _CommitWorld:
         if self.wrong == "unstages":
             self.git("reset", "-q")
             hook.unlink()
-        _refuse_unless(self.notices == [], "a repeated notice is no new one")
         self.notices.append({"silent": "Saved", "short": "Commit hook failed"}.get(
             self.wrong, "pre-commit: qa refuses this"))
 
@@ -8562,7 +8558,7 @@ class RefusedCommitTest(_SleptTime):
         return found, dict(oracle.outcomes - counted), world
 
     def test_a_refused_commit_is_told_and_leaves_what_was_staged(self) -> None:
-        for wrong in ("", "asks", "short"):
+        for wrong in ("", "asks", "short", "first"):
             found, outcomes, world = self.judge(wrong)
             self.assertEqual((found, outcomes), ([], {"refused": 1}), wrong)
             self.assertFalse((world.project / ".git/hooks/pre-commit").exists(), "the hook is taken away again")
@@ -8583,7 +8579,6 @@ class RefusedCommitTest(_SleptTime):
     def test_what_never_came_about_is_counted_and_not_judged(self) -> None:
         for wrong, outcome in (("no button", "no message field"), ("disabled", "no message field"),
                                ("field alone", "no message field"), ("dies", "app died"),
-                               ("older stays", "an older notice stays"),
                                ("elsewhere", "another project in front"), ("dies refusing", "not made")):
             self.assertEqual(self.judge(wrong)[:2], ([], {outcome: 1}), wrong)
 
@@ -8607,7 +8602,7 @@ class RefusedCommitTest(_SleptTime):
 
 
 COMMIT_OUTCOMES = ("refused", "committed", "not told", "unstaged", "not made", "no message field", "app died",
-                   "an older notice stays", "another project in front", "not a repository to commit in")
+                   "another project in front", "not a repository to commit in")
 
 
 class _NotesMachine:

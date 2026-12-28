@@ -3454,8 +3454,8 @@ class RefusedCommit:
     What the app owes: it says that the hook refused, and there is no commit;
     what was staged is staged still.
 
-    A notice posted again while it is on screen only stays longer, so the
-    commit waits until an older one about a hook is gone."""
+    The notice fades after ten seconds, which one slow look can take, so it is
+    read from the numbered postings: any after the last one before the commit."""
 
     ROW_SECONDS = 15.0
     TOLD_SECONDS = 20.0
@@ -3503,13 +3503,11 @@ class RefusedCommit:
         finally:
             hook.unlink(missing_ok=True)
 
-    def _said(self) -> bool:
-        return any("hook" in text or "pre-commit" in text for text in _notice_texts(self.app))
+    def _postings(self) -> list[dict[str, Any]]:
+        return self.app.query("notifications", {"recent": True})
 
     def _refused(self, head: str) -> list[tuple[str, str]]:
-        if not _await(self.app, self.TOLD_SECONDS, lambda: not self._said()):
-            self.outcomes["an older notice stays"] += 1
-            return []
+        last_before = max((row["seq"] for row in self._postings()), default=0)
         self.app.send_line("sidebar-show git", record=False)
         self.app.send_line("git-refresh", record=False)
         if not all(_await(self.app, self.ROW_SECONDS, functools.partial(self._press, name))
@@ -3521,7 +3519,8 @@ class RefusedCommit:
 
         def told() -> bool:
             self._press("button:prompt/Commit Anyway")
-            return self._said()
+            return any(row["seq"] > last_before and ("hook" in row["message"] or "pre-commit" in row["message"])
+                       for row in self._postings())
         said = _await(self.app, self.TOLD_SECONDS, told)
         if self.git("rev-parse", "HEAD") != head:
             self.outcomes["committed"] += 1
