@@ -163,7 +163,7 @@ void RemoteProject::OnSessionStatus(const RemoteHostSession::Status& status) {
         watch_native_ = native;
       }
       (void)workspace_->SubscribeGitStatus(config_.git_status_changed, &error);
-      engine_->RequestSync();
+      engine_->RescanLocalAndSync();
     }
   }
   if (listener_) {
