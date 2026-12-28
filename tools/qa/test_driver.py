@@ -497,11 +497,23 @@ class RecordingTests(unittest.TestCase):
         app = SimpleNamespace(new_log_lines=lambda: [], injected_write_failures=set(), alive=lambda: False, proc=SimpleNamespace(returncode=134),
                               recording=True, findings=[], recent_log=[],
                               log_tail=lambda size=0: "[FATAL src/record_syscall.cc:1:f()] \n -> Assertion `x' failed to hold. tee\n",
-                              _write_finding=lambda label, found: None)
+                              display_ended=lambda: None, _write_finding=lambda label, found: None)
         (finding,) = q.App.check(app, "monkey step 3")
         self.assertEqual(finding.kind, "recorder")
         app.recording = False
         (finding,) = q.App.check(app, "monkey step 3")
+        self.assertEqual(finding.kind, "crash")
+
+    def test_an_app_that_left_with_its_display_is_not_a_crash(self):
+        app = SimpleNamespace(new_log_lines=lambda: [], injected_write_failures=set(), alive=lambda: False, proc=SimpleNamespace(returncode=0),
+                              recording=False, findings=[], recent_log=[], crash_stack="", log_tail=lambda size=0: "",
+                              xvfb=SimpleNamespace(poll=lambda: -11), _write_finding=lambda label, found: None)
+        app.display_ended = lambda: q.App.display_ended(app)
+        (finding,) = q.App.check(app, "end")
+        self.assertEqual((finding.kind, finding.detail),
+                         ("recorder", "the display server exited (-11: SIGSEGV), and the app with it, after end"))
+        app.xvfb.poll = lambda: None
+        (finding,) = q.App.check(app, "end")
         self.assertEqual(finding.kind, "crash")
 
     def test_the_apps_pid_is_the_recorders_child_running_the_binary(self):

@@ -1650,6 +1650,14 @@ class App:
             self._socket_buffer = b""
             raise QaFailure(f"{what} got no reply: {error}") from error
 
+    def display_ended(self) -> str | None:
+        """How the display server the driver started ended, None while it runs: an app
+        without its display leaves, which is no fault of the app's."""
+        code = self.xvfb.poll() if self.xvfb is not None else None
+        if code is None:
+            return None
+        return f"the display server exited ({code}{': ' + name if (name := signal_name(code)) else ''})"
+
     def dying(self) -> bool:
         """The app has exited, or is on its way out: its main thread is gone
         while the process still stands (the kernel writing its core to the crash
@@ -2934,6 +2942,8 @@ class App:
                 # rr stopped, and took the app with it: the recorder's limit, not
                 # the app's crash. Its own kind, which no ledger books.
                 found.append(Finding("recorder", f"rr stopped recording after {label or 'last action'}: {lost}"))
+            elif (ended := self.display_ended()) is not None:
+                found.append(Finding("recorder", f"{ended}, and the app with it, after {label or 'last action'}"))
             else:
                 # The crashing thread's stack, as the app printed it on its way
                 # down (platform/CrashDiagnostics.h), resolved: what the finding
