@@ -132,6 +132,11 @@ constexpr const char* kNotConnected = "not connected to the host";
 
 }
 
+bool RemoteWorkspace::connected() const {
+  const std::shared_ptr<RemoteServerClient> client = Client();
+  return client != nullptr && client->connected();
+}
+
 std::shared_ptr<RemoteServerClient> RemoteWorkspace::Client() const {
   return connection_ ? connection_->client() : nullptr;
 }

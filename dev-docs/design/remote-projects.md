@@ -183,6 +183,10 @@ tracks it; what landed and where it differs from the text above:
   + engine + `MirrorWriteGate` + `RemoteProcessLauncher` (which maps out-of-project
   host paths to `meta/host-files`, fetched on open). The open funnel recognizes a
   mirror tree by `meta/remote`, so recents and restored sessions reconnect.
+  Each time the link comes back the engine's queue walks the tree once for files no
+  record names (`RescanLocalAndSync`): what another program made here while the host
+  was away is pushed with `expect: absent`, so a file the host has too is a conflict.
+  Nothing watches the tree in between.
 - **Parity.** The suite's `mirror` locality runs every scenario on this stack.
 - Open: pushed `git/status`, host-side `search/run`, zstd deltas, files over the
   64 MiB per-object ceiling — TD-2026-10-08-328 (all done 2026-10-09).

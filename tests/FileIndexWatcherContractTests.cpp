@@ -31,7 +31,7 @@ struct WatcherContractFixture {
   int shape_change_batches = 0;
 
   explicit WatcherContractFixture(bool force_poll) {
-    index.SetRoot(temp.path(), project::FileIndex::RootPopulationMode::Deferred);
+    index.SetRoot(temp.path());
     watcher.SetForcePollForTesting(force_poll);
     watcher.SetPollIntervalForTesting(std::chrono::milliseconds(25));
     watcher.SetCallback([this](platform::IndexUpdateBatch batch) {
@@ -59,24 +59,11 @@ struct WatcherContractFixture {
   }
 
   bool IndexHas(const char* relative) {
-    const fs::path needle(relative);
-    for (const project::ProjectFile& file : index.Snapshot()) {
-      if (file.relative_path == needle) {
-        return true;
-      }
-    }
-    return false;
+    const project::FilePathSnapshot indexed =
+        index.SnapshotPathsWithVersion(project::ProjectFileScanMode::IncludeHidden);
+    return std::ranges::find(*indexed.files, relative) != indexed.files->end();
   }
 
-  std::uintmax_t IndexedSize(const char* relative) {
-    const fs::path needle(relative);
-    for (const project::ProjectFile& file : index.Snapshot()) {
-      if (file.relative_path == needle) {
-        return file.size;
-      }
-    }
-    return 0;
-  }
 
   bool WaitIndexed(const char* relative) {
     return WaitUntil([&] { return IndexHas(relative); }, std::chrono::seconds(5),
@@ -171,12 +158,12 @@ void RunWatcherContract(bool force_poll) {
   WriteFile(root / "d.txt", "delta\n");
   Expect(fixture.WaitIndexed("d.txt"), "watcher contract: a created file becomes indexed");
 
-  const std::string grown = "alpha grew substantially longer\n";
-  WriteFile(root / "a.txt", grown);
-  Expect(WaitUntil([&] { return fixture.IndexedSize("a.txt") == grown.size(); },
+  const std::uint64_t before = fixture.index.version();
+  WriteFile(root / "a.txt", "alpha grew substantially longer\n");
+  Expect(WaitUntil([&] { return fixture.index.version() != before; },
                    std::chrono::seconds(5), std::chrono::milliseconds(5),
                    [&] { fixture.Pump(); }),
-         "watcher contract: a modified file's indexed size converges to disk");
+         "watcher contract: a modified file makes the index a new version");
 
   fs::create_directories(root / "deep" / "x");
   WriteFile(root / "deep" / "x" / "y.txt", "y\n");

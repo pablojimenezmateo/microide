@@ -21,6 +21,7 @@ struct ProjectFileChange {
 enum class RepositoryChangeKind {
   HeadChanged,
   IndexChanged,
+  IgnoreRulesChanged,
 };
 
 struct RepositoryChange {

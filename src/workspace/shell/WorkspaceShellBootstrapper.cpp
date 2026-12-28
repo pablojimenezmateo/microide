@@ -27,6 +27,7 @@
 #include <utility>
 
 #include "workspace/services/TerminalPanelService.h"
+#include "workspace/state/LaunchConfigChoice.h"
 #include "workspace/actions/WorkspaceActionCoordinator.h"
 #include "workspace/coordinators/WorkspaceCommandLineCoordinator.h"
 #include "workspace/coordinators/WorkspaceKeyInputCoordinator.h"
@@ -513,7 +514,7 @@ void WorkspaceShell::Bootstrapper::WireQuickPick() const {
                 if (index >= state.launch_configs.size()) {
                   return;
                 }
-                state.selected_launch_config_index = index;
+                ChooseLaunchConfig(state, index);
                 shell->StartDebugging(state.launch_configs[index], state.root.generic_string());
               },
           .preview_theme =
@@ -990,7 +991,10 @@ void WorkspaceShell::Bootstrapper::WireControlChannel() const {
                   case State::Reconnecting: state = "reconnecting"; break;
                   case State::Offline: state = "offline"; break;
                   case State::Ready:
-                    state = (sync.Busy() || !sync.synced_once()) ? "syncing" : "ready";
+                    state = sync.Busy()            ? "syncing"
+                            : !sync.error.empty()  ? "sync-failed"
+                            : !sync.synced_once()  ? "syncing"
+                                                   : "ready";
                     break;
                 }
                 const auto count = [](std::size_t n) { return static_cast<std::int64_t>(n); };
@@ -999,7 +1003,7 @@ void WorkspaceShell::Bootstrapper::WireControlChannel() const {
                     .host_root = snapshot->host_root,
                     .state = std::move(state),
                     .message = snapshot->message,
-                    .error = snapshot->error,
+                    .error = snapshot->error.empty() && snapshot->state == State::Ready ? sync.error : snapshot->error,
                     .files = count(sync.files),
                     .files_pending = count(std::min(sync.absent + sync.stale, sync.files)),
                     .unsent_pushes = count(sync.dirty),

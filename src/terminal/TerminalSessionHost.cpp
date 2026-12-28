@@ -115,6 +115,27 @@ void InsertHostRule(std::deque<TerminalLine>& lines, TerminalHostMode& host,
   ++cursor_row;
 }
 
+bool IsBlankLine(const TerminalLine& line) {
+  return std::ranges::all_of(line.cells, [](const TerminalCell& cell) {
+    const std::string_view text = cell.DisplayText();
+    return text.empty() || text == " ";
+  });
+}
+
+void EndHostScreen(std::deque<TerminalLine>& lines, TerminalHostMode& host, std::uint64_t trim_total,
+                   std::size_t& cursor_row, std::size_t& cursor_column, TerminalLine line) {
+  for (; host.screen_lines > 0 && !lines.empty() && IsBlankLine(lines.back()); --host.screen_lines) {
+    lines.pop_back();
+  }
+  if (!host.alternate) {
+    host.history.AddGap(trim_total + lines.size(), 0);
+  }
+  cursor_row = lines.size();
+  cursor_column = 0;
+  lines.push_back(std::move(line));
+  host.screen_lines = 0;
+}
+
 void TakeBackHostRows(std::deque<TerminalLine>& lines, TerminalHostHistory& history, std::uint64_t trim_total,
                       std::uint64_t back) {
   std::vector<TerminalLine> rules;
@@ -779,8 +800,8 @@ void TerminalSession::HostEnded(HostEnd end, std::string_view reason,
         EndHostOutage(lines_, host_, scrollback_trim_total_, cursor_row_, now);
         host_.link_down = false;
         program_status_.DropTransient();
-        InsertHostRule(lines_, host_, scrollback_trim_total_, cursor_row_,
-                       MakeStatusLine("[" + std::string(reason) + ": the shell ended; Enter starts a new one]", false));
+        EndHostScreen(lines_, host_, scrollback_trim_total_, cursor_row_, cursor_column_,
+                      MakeStatusLine("[" + std::string(reason) + ": the shell ended; Enter starts a new one]", false));
         break;
     }
     AdvanceSnapshotGenerationLocked();

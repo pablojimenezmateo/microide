@@ -43,7 +43,7 @@ void TestFileFinderRebuildsCacheWhenFileIndexVersionChanges() {
   WriteFile(root / "README.md", "root\n");
 
   FileIndex index;
-  Expect(index.SetRoot(root, FileIndex::RootPopulationMode::Deferred),
+  Expect(index.SetRoot(root),
          "file finder fixture should initialize deferred file index root");
   Expect(index.ApplyBatch(MakeInitialBatch({"src/foo.cpp"})),
          "file finder fixture should apply initial index batch");
@@ -71,7 +71,7 @@ void TestFileFinderPreservesQueryAcrossIndexChanges() {
   WriteFile(root / "README.md", "root\n");
 
   FileIndex index;
-  Expect(index.SetRoot(root, FileIndex::RootPopulationMode::Deferred),
+  Expect(index.SetRoot(root),
          "query-preservation fixture should initialize deferred file index root");
   Expect(index.ApplyBatch(MakeInitialBatch({"src/alpha.cpp"})),
          "query-preservation fixture should apply initial index batch");
@@ -104,7 +104,7 @@ void TestFileFinderIncludesHiddenIndexedPaths() {
   WriteFile(root / "README.md", "root\n");
 
   FileIndex index;
-  Expect(index.SetRoot(root, FileIndex::RootPopulationMode::Deferred),
+  Expect(index.SetRoot(root),
          "hidden-path fixture should initialize deferred file index root");
   Expect(index.ApplyBatch(MakeInitialBatch({".hidden/config.json", "src/main.cpp"})),
          "hidden-path fixture should apply initial index batch including hidden entries");
@@ -133,7 +133,7 @@ void TestFileFinderLineSuffixIsNotMatched() {
   const std::filesystem::path root = temp_dir.path() / "workspace";
   WriteFile(root / "README.md", "root\n");
   FileIndex index;
-  Expect(index.SetRoot(root, FileIndex::RootPopulationMode::Deferred), "the index should take its root");
+  Expect(index.SetRoot(root), "the index should take its root");
   Expect(index.ApplyBatch(MakeInitialBatch({"src/main.cpp", "src/other.cpp"})), "the batch should apply");
   FileFinder finder;
   finder.SetIndex(&index);
@@ -150,7 +150,7 @@ void TestFileFinderWarmRefreshDoesNotRebuildPerKeystroke() {
   WriteFile(root / "README.md", "root\n");
 
   FileIndex index;
-  Expect(index.SetRoot(root, FileIndex::RootPopulationMode::Deferred),
+  Expect(index.SetRoot(root),
          "warm-refresh fixture should initialize deferred file index root");
   Expect(index.ApplyBatch(MakeInitialBatch({"src/alpha.cpp", "src/beta.cpp", "src/gamma.cpp"})),
          "warm-refresh fixture should apply initial index batch");
@@ -182,7 +182,7 @@ void TestFileFinderPrependsRecentsWhenQueryEmpty() {
   WriteFile(root / "README.md", "root\n");
 
   FileIndex index;
-  Expect(index.SetRoot(root, FileIndex::RootPopulationMode::Deferred),
+  Expect(index.SetRoot(root),
          "recents fixture should initialize deferred file index root");
   Expect(index.ApplyBatch(MakeInitialBatch({"src/a.cpp", "src/b.cpp", "src/c.cpp"})),
          "recents fixture should apply initial index batch");
@@ -215,7 +215,7 @@ void TestFileFinderIncrementalTypingMatchesFreshQuery() {
   WriteFile(root / "README.md", "root\n");
 
   FileIndex index;
-  Expect(index.SetRoot(root, FileIndex::RootPopulationMode::Deferred),
+  Expect(index.SetRoot(root),
          "incremental-typing fixture should initialize deferred file index root");
   Expect(index.ApplyBatch(MakeInitialBatch({"src/app/main.cpp", "src/app/render.cpp",
                                             "src/util/string_util.cpp", "src/util/parse.cpp",
@@ -264,7 +264,7 @@ void TestFileFinderCapsBroadResultCount() {
   TemporaryDirectory temp_dir;
   const auto root = temp_dir.path();
   FileIndex index;
-  Expect(index.SetRoot(root, FileIndex::RootPopulationMode::Deferred),
+  Expect(index.SetRoot(root),
          "index root should be set");
   std::vector<std::filesystem::path> paths;
   for (int i = 0; i < 600; ++i) {
@@ -287,7 +287,7 @@ void TestFileFinderNarrowsToEntryBeyondDisplayCap() {
   TemporaryDirectory temp_dir;
   const auto root = temp_dir.path();
   FileIndex index;
-  Expect(index.SetRoot(root, FileIndex::RootPopulationMode::Deferred),
+  Expect(index.SetRoot(root),
          "index root should be set");
   std::vector<std::filesystem::path> paths;
   for (int i = 0; i < 600; ++i) {
@@ -326,7 +326,7 @@ void TestFileFinderEmitsRecentsNewestFirstRegardlessOfIndexOrder() {
   WriteFile(root / "README.md", "root\n");
 
   FileIndex index;
-  Expect(index.SetRoot(root, FileIndex::RootPopulationMode::Deferred),
+  Expect(index.SetRoot(root),
          "recents-order fixture should initialize deferred file index root");
   Expect(index.ApplyBatch(MakeInitialBatch({"src/a.cpp", "src/b.cpp", "src/c.cpp",
                                             "src/d.cpp"})),
@@ -352,7 +352,7 @@ void TestFileFinderFoldedFilenameMatchesSeparateFold() {
   WriteFile(root / "README.md", "root\n");
 
   FileIndex index;
-  Expect(index.SetRoot(root, FileIndex::RootPopulationMode::Deferred),
+  Expect(index.SetRoot(root),
          "fold fixture should initialize deferred file index root");
   Expect(index.ApplyBatch(MakeInitialBatch({"toplevel.cpp", "SRC/\xC4\xB0stanbul.cpp",
                                             "deep/nested/dir/Widget.cpp"})),
@@ -393,7 +393,7 @@ void TestFileFinderCapsRecentsOnEmptyQuery() {
   }
 
   FileIndex index;
-  Expect(index.SetRoot(root, FileIndex::RootPopulationMode::Deferred),
+  Expect(index.SetRoot(root),
          "recents-cap fixture should initialize deferred file index root");
   Expect(index.ApplyBatch(std::move(batch)), "recents-cap fixture should apply initial batch");
 
@@ -411,7 +411,7 @@ class RankingFixture {
   explicit RankingFixture(const std::vector<std::filesystem::path>& paths) {
     root_ = temp_.path() / "workspace";
     WriteFile(root_ / "README.md", "root\n");
-    Expect(index_.SetRoot(root_, FileIndex::RootPopulationMode::Deferred),
+    Expect(index_.SetRoot(root_),
            "ranking fixture should initialize a deferred index root");
     Expect(index_.ApplyBatch(MakeInitialBatchFromPaths(paths)),
            "ranking fixture should apply its initial batch");
@@ -477,7 +477,7 @@ struct FinderOverThreeFiles {
 
   FinderOverThreeFiles() {
     std::filesystem::create_directories(folder.path() / "workspace");
-    Expect(index.SetRoot(folder.path() / "workspace", FileIndex::RootPopulationMode::Deferred), "the root is set");
+    Expect(index.SetRoot(folder.path() / "workspace"), "the root is set");
     Expect(index.ApplyBatch(MakeInitialBatch({"app_b.cpp", "app_c.cpp", "app_d.cpp"})), "three files are indexed");
     finder.SetIndex(&index);
     finder.SetQuery("app");
@@ -603,7 +603,7 @@ void TestFileFinderReportsTruncatedIndex() {
   WriteFile(root / "README.md", "root\n");
 
   FileIndex index;
-  Expect(index.SetRoot(root, FileIndex::RootPopulationMode::Deferred),
+  Expect(index.SetRoot(root),
          "truncation fixture should initialize deferred file index root");
 
   FileFinder finder;
@@ -645,7 +645,7 @@ void TestFileFinderPresenceMaskNeverRejectsAMatch() {
   };
 
   FileIndex index;
-  Expect(index.SetRoot(root, FileIndex::RootPopulationMode::Deferred),
+  Expect(index.SetRoot(root),
          "presence-mask fixture should initialize a deferred index root");
   IndexUpdateBatch batch;
   batch.is_initial = true;
@@ -726,7 +726,7 @@ void TestFileFinderResultsAreSubsequenceMatchesWithExactNameFirst() {
     batch.changes.push_back(MakeCreateChange(path));
   }
   FileIndex index;
-  Expect(index.SetRoot(root, FileIndex::RootPopulationMode::Deferred), "index root");
+  Expect(index.SetRoot(root), "index root");
   Expect(index.ApplyBatch(batch), "initial batch");
   FileFinder finder;
   finder.SetIndex(&index);

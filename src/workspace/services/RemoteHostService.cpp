@@ -163,12 +163,22 @@ std::optional<std::pair<remote::RemoteHostTarget, std::string>> RemoteHostServic
   return std::make_pair(std::move(*target), std::move(normalized));
 }
 
+RemoteHostService::Project* RemoteHostService::ConnectOpenProject(const std::filesystem::path& tree) {
+  const auto existing = projects_.find(tree);
+  if (existing == projects_.end()) {
+    return nullptr;
+  }
+  existing->second.project->session().Connect();
+  PostApplyProject(tree);
+  return &existing->second;
+}
+
 RemoteHostService::Project* RemoteHostService::OpenProject(const remote::RemoteHostTarget& target,
                                                            const std::string& host_root,
                                                            std::string* error) {
   const std::filesystem::path tree = remote::RemoteProject::DefaultTree(target.Display(), host_root);
-  if (const auto existing = projects_.find(tree); existing != projects_.end()) {
-    return &existing->second;
+  if (Project* open = ConnectOpenProject(tree); open != nullptr) {
+    return open;
   }
   if (removing_.contains(tree)) {
     *error = "its mirror is being removed";
@@ -240,11 +250,8 @@ std::optional<project::ProjectLocality> RemoteHostService::LocalityFor(const pro
   if (remote_id == nullptr) {
     return std::nullopt;
   }
-  const std::filesystem::path root = id.IoRoot();
-  if (const auto existing = projects_.find(root); existing != projects_.end()) {
-    existing->second.project->session().Connect();
-    PostApplyProject(root);
-    return RoutedLocality(*existing->second.project);
+  if (const Project* open = ConnectOpenProject(id.IoRoot()); open != nullptr) {
+    return RoutedLocality(*open->project);
   }
   std::string error;
   const std::optional<remote::RemoteHostTarget> target =
@@ -318,6 +325,42 @@ std::string RemoveMirrorFromDisk(const std::filesystem::path& root, bool discard
 
 void RemoteHostService::PostApplyProject(const std::filesystem::path& tree) {
   mailbox_.PostLatest("remote-project:" + tree.string(), [this, tree]() { ApplyProject(tree); });
+}
+
+namespace {
+
+std::string MissingReportsSentence(const remote::RemoteProject::HostReports& reports,
+                                   const remote::RemoteProjectRecord& record) {
+  if (!reports.changes_refused.empty()) {
+    return record.host + " refused to report changes made there in " + record.host_root + ": " +
+           reports.changes_refused + "; they arrive only when the project reconnects";
+  }
+  if (!reports.git_status_refused.empty()) {
+    return record.host + " refused to report git status changes in " + record.host_root + ": " +
+           reports.git_status_refused + "; a commit or checkout made there may show late";
+  }
+  if (reports.watch_native == std::optional(false)) {
+    return record.host + " cannot watch " + record.host_root +
+           " for changes and polls it instead (inotify unavailable, or out of "
+           "watches: fs.inotify.max_user_watches); changes made there arrive late";
+  }
+  return {};
+}
+
+}
+
+void RemoteHostService::WarnAboutMissingReports(Project& entry, const std::string& key) {
+  std::string warning = MissingReportsSentence(entry.project->host_reports(), entry.project->record());
+  if (warning == entry.reports_warning || !operations_.notify) {
+    return;
+  }
+  entry.reports_warning = warning;
+  if (warning.empty()) {
+    util::InvokeIfSet(operations_.dismiss_notification, key);
+    return;
+  }
+  operations_.notify(NotificationService::Request{
+      .tone = NotificationService::Tone::Warning, .key = key, .message = std::move(warning)});
 }
 
 void RemoteHostService::ApplyProject(const std::filesystem::path& tree) {
@@ -398,15 +441,7 @@ void RemoteHostService::ApplyProject(const std::filesystem::path& tree) {
       entry.auth_terminal_opened = false;
       AdviseAboutHostServer(record.host, project.session());
       WatchPorts(entry);
-      if (project.watch_native() == std::optional(false) && !entry.warned_polling && operations_.notify) {
-        entry.warned_polling = true;
-        operations_.notify(NotificationService::Request{
-            .tone = Tone::Warning,
-            .key = key + ".watch",
-            .message = record.host + " cannot watch " + record.host_root +
-                       " for changes and polls it instead (inotify unavailable, or out of "
-                       "watches: fs.inotify.max_user_watches); changes made there arrive late"});
-      }
+      WarnAboutMissingReports(entry, key + ".watch");
       if (!sync.error.empty()) {
         row(Tone::Error, "Sync with " + label + " failed: " + sync.error);
       } else if (sync.held_deletes > 0) {

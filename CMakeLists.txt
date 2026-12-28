@@ -805,6 +805,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/shell/WorkspaceShellEditorSplits.cpp
   src/workspace/WorkspaceTabExternalChangeOps.cpp
   src/workspace/state/EditorNavigationHistory.cpp
+  src/workspace/state/LaunchConfigChoice.cpp
   src/workspace/state/SaveContinuationState.cpp
   src/workspace/shell/WorkspaceShellInteraction.cpp
   src/workspace/SystemClipboard.cpp

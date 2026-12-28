@@ -128,8 +128,7 @@ ProjectFileScanStatus FileIndex::scan_status() const {
   return scan_status_;
 }
 
-bool FileIndex::SetRoot(const std::filesystem::path& root,
-                        RootPopulationMode population_mode) {
+bool FileIndex::SetRoot(const std::filesystem::path& root) {
   util::StartupTrace::Scope trace_scope("FileIndex::SetRoot");
   std::error_code error;
   const auto absolute_root = std::filesystem::absolute(root, error);
@@ -149,9 +148,6 @@ bool FileIndex::SetRoot(const std::filesystem::path& root,
     NoteChangedLocked(ChangedPart::Paths);
     exclude_hidden_cache_ = {};
     include_hidden_cache_ = {};
-  }
-  if (population_mode == RootPopulationMode::ScanNow) {
-    Refresh();
   }
   return true;
 }
@@ -454,11 +450,6 @@ FileIndex::ChangedPart FileIndex::ApplySegmentLocked(std::vector<BatchOp*>& segm
   }
   files_ = std::move(merged);
   return ChangedPart::Paths;
-}
-
-std::vector<ProjectFile> FileIndex::Snapshot() const {
-  std::shared_lock lock(files_mutex_);
-  return files_;
 }
 
 FilePathSnapshot FileIndex::SnapshotPathsWithVersion(ProjectFileScanMode mode) const {

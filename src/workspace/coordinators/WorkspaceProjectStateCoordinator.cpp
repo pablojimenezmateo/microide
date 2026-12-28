@@ -475,9 +475,7 @@ bool WorkspaceShell::SetProjectRoot(const std::filesystem::path& project_root) {
   {
     util::StartupTrace::Scope index_scope("FileIndex::SetRoot");
     StopFileIndexWatcher();
-    if (!context_.current_project_state.file_index.SetRoot(
-            context_.current_project_state.root,
-            project::FileIndex::RootPopulationMode::Deferred)) {
+    if (!context_.current_project_state.file_index.SetRoot(context_.current_project_state.root)) {
       return false;
     }
     if (!StartFileIndexWatcherForCurrentProject()) {

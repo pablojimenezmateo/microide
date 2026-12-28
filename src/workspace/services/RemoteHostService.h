@@ -267,7 +267,7 @@ class RemoteHostService {
     project::remote::RemoteHostSession::Status status;
     bool auth_terminal_opened = false;
     bool announced_sync = false;
-    bool warned_polling = false;
+    std::string reports_warning;
     std::vector<std::string> conflict_rows;
     std::vector<std::string> conflicts;
     std::set<std::string, std::less<>> selected_conflicts;
@@ -327,6 +327,8 @@ class RemoteHostService {
   void PublishHostChanges(const std::filesystem::path& tree, Project& entry,
                           const project::remote::MirrorSyncEngine::Status& sync);
 
+  void WarnAboutMissingReports(Project& entry, const std::string& key);
+  Project* ConnectOpenProject(const std::filesystem::path& tree);
   Project* OpenProject(const project::remote::RemoteHostTarget& target, const std::string& host_root,
                        std::string* error);
   void ApplyProject(const std::filesystem::path& tree);

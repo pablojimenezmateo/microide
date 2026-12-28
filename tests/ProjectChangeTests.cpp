@@ -307,6 +307,23 @@ void TestGitRepositoryMetadataTrackerDetectsHeadChanges() {
          "HEAD updates should be classified as head changes");
 }
 
+void TestGitRepositoryMetadataTrackerFollowsTheRepositorysOwnIgnoreRules() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  WriteFile(root / ".git/HEAD", "ref: refs/heads/main\n");
+  WriteFile(root / ".git/index", "index\n");
+  WriteFile(root / ".git/info/exclude", "");
+
+  project::GitRepositoryMetadataTracker tracker;
+  tracker.SetProjectRoot(root);
+  Expect(tracker.SampleChanges().empty(), "the first sample only establishes the baseline");
+  WriteFileLater(root / ".git/info/exclude", "*.log\n");
+  Expect(tracker.SampleChanges().size() == 1, "an edit to info/exclude alone is a change");
+  Expect(tracker.SampleChanges().empty(), "told once");
+  const std::vector<std::filesystem::path> watched = tracker.WatchedDirectories();
+  Expect(std::find(watched.begin(), watched.end(), root / ".git/info") != watched.end(), "and its folder is watched");
+}
+
 void TestGitRepositoryMetadataTrackerIgnoresIdenticalHeadRewrite() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "repo";
@@ -550,6 +567,8 @@ void RegisterProjectChangeTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ProjectChange/CoalescerRateLimitsAppliesWhileChangesKeepArriving",
           TestProjectChangeCoalescerRateLimitsAppliesWhileChangesKeepArriving);
   AddTest(tests, "ProjectChange/GitMetadataHeadChange", TestGitRepositoryMetadataTrackerDetectsHeadChanges);
+  AddTest(tests, "ProjectChange/GitMetadataFollowsTheRepositorysOwnIgnoreRules",
+          TestGitRepositoryMetadataTrackerFollowsTheRepositorysOwnIgnoreRules);
   AddTest(tests, "ProjectChange/GitMetadataIgnoresIdenticalHeadRewrite",
           TestGitRepositoryMetadataTrackerIgnoresIdenticalHeadRewrite);
   AddTest(tests, "ProjectChange/GitMetadataWorktreeGitFile",

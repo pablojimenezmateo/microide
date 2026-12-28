@@ -9,6 +9,19 @@
 
 namespace microide::workspace {
 
+namespace {
+
+PersistedLaunchConfig PersistedForm(const LaunchConfig& config) {
+  return PersistedLaunchConfig{
+      .name = config.name,
+      .type = config.type,
+      .request = config.request,
+      .arguments_json = config.arguments.IsNull() ? std::string{} : util::SerializeJson(config.arguments),
+  };
+}
+
+}
+
 std::filesystem::path PersistenceCoordinator::DebugStatePath() const {
   return CurrentProjectState().root.empty() ? std::filesystem::path{}
                                             : operations_.project_state_directory() / "debug";
@@ -41,14 +54,13 @@ void PersistenceCoordinator::SaveDebugState() {
     }
     persisted.files.push_back(std::move(persisted_file));
   }
+  persisted.selected_launch_config_index = state.selected_launch_config_index;
   for (const LaunchConfig& config : state.launch_configs) {
-    persisted.launch_configs.push_back(PersistedLaunchConfig{
-        .name = config.name,
-        .type = config.type,
-        .request = config.request,
-        .arguments_json =
-            config.arguments.IsNull() ? std::string{} : util::SerializeJson(config.arguments),
-    });
+    persisted.launch_configs.push_back(PersistedForm(config));
+  }
+  if (state.launch_config_not_offered.has_value()) {
+    persisted.selected_launch_config_index = persisted.launch_configs.size();
+    persisted.launch_configs.push_back(PersistedForm(*state.launch_config_not_offered));
   }
   for (const editor::FunctionBreakpoint& fn : state.function_breakpoint_store.All()) {
     persisted.function_breakpoints.push_back(PersistedFunctionBreakpoint{
@@ -58,7 +70,6 @@ void PersistenceCoordinator::SaveDebugState() {
         .hit_condition = fn.hit_condition,
     });
   }
-  persisted.selected_launch_config_index = state.selected_launch_config_index;
   persisted.watch_expressions = state.debug_watch.Expressions();
   for (const auto& [adapter, choice] : state.debug_breakpoints_panel.FilterChoicesByAdapter()) {
     if (!choice.IsUnset()) {
@@ -121,6 +132,7 @@ void PersistenceCoordinator::RestoreDebugState() {
   state.function_breakpoint_store.ReplaceAll(std::move(function_breakpoints));
 
   state.launch_configs.clear();
+  state.launch_config_not_offered.reset();
   for (const PersistedLaunchConfig& persisted_config : persisted.launch_configs) {
     LaunchConfig config;
     config.name = persisted_config.name;

@@ -4,6 +4,7 @@
         microide::project::ProjectId::ForLocal(shell.context_.current_project_state.root);
     shell.context_.current_project_state.directory_tree.SetRoot(shell.context_.current_project_state.root);
     shell.context_.current_project_state.file_index.SetRoot(shell.context_.current_project_state.root);
+    shell.context_.current_project_state.file_index.Refresh();
     shell.context_.current_project_state.file_finder.SetIndex(&shell.context_.current_project_state.file_index);
     shell.context_.current_project_state.sidebar.visible = true;
     shell.context_.current_project_state.sidebar.view_id = "tree";
@@ -1002,11 +1003,10 @@
   }
   static bool ProjectFileIndexContains(const WorkspaceShell& shell,
                                        const std::filesystem::path& relative_path) {
-    const std::vector<project::ProjectFile> files =
-        shell.context_.current_project_state.file_index.Snapshot();
-    return std::any_of(files.begin(), files.end(), [&](const project::ProjectFile& file) {
-      return file.relative_path == relative_path;
-    });
+    const project::FilePathSnapshot indexed = shell.context_.current_project_state.file_index.SnapshotPathsWithVersion(
+        project::ProjectFileScanMode::IncludeHidden);
+    return std::ranges::find(*indexed.files, relative_path.lexically_normal().generic_string()) !=
+           indexed.files->end();
   }
   static bool PluginHostEnabled(const WorkspaceShell& shell) {
     return shell.plugin_runtime_.Host().enabled();

@@ -1506,31 +1506,30 @@ void TestPersistedStateDebugStateRequiresSchema() {
          "empty body (no schema tag) should fail to decode");
 }
 
-void TestPersistedStateDebugStateEnforcesDecodeCaps() {
+void TestPersistedStateDebugStateOfAnySizeIsReadBack() {
   PersistedDebugState state;
-  state.selected_launch_config_index = 0;
+  state.watch_expressions.assign(5000, "w");
+  state.watch_expressions.push_back(std::string(9u * 1024 * 1024, 'x'));
+  state.function_breakpoints.assign(5000, PersistedFunctionBreakpoint{.name = "f"});
+  state.launch_configs.assign(5000, PersistedLaunchConfig{.name = "c", .type = "t"});
+  state.files.assign(5000, PersistedFileBreakpoints{.path = "/a", .breakpoints = {PersistedBreakpoint{.line = 1}}});
+  PersistedExceptionFilterChoice choice{.adapter = "a"};
+  choice.enabled.assign(5000, "f");
   for (int i = 0; i < 5000; ++i) {
-    state.watch_expressions.push_back("w");
+    choice.conditions[std::to_string(i)] = "c";
   }
+  state.exception_filter_choices.assign(300, PersistedExceptionFilterChoice{.adapter = "b"});
+  state.exception_filter_choices.push_back(choice);
   std::vector<std::byte> encoded;
-  Expect(EncodeDebugStateRecord(state, &encoded),
-         "an over-cap debug record should still encode (writer is uncapped)");
+  Expect(EncodeDebugStateRecord(state, &encoded), "the state is written");
   PersistedDebugState decoded;
-  Expect(!DecodeDebugStateRecord(encoded, &decoded),
-         "a record exceeding the per-section watch cap should fail to decode");
-
-  PersistedDebugState at_cap;
-  at_cap.selected_launch_config_index = 0;
-  for (int i = 0; i < 4096; ++i) {
-    at_cap.watch_expressions.push_back("w");
-  }
-  std::vector<std::byte> at_cap_encoded;
-  Expect(EncodeDebugStateRecord(at_cap, &at_cap_encoded), "at-cap debug record should encode");
-  PersistedDebugState at_cap_decoded;
-  Expect(DecodeDebugStateRecord(at_cap_encoded, &at_cap_decoded),
-         "a record at the per-section cap should still decode cleanly");
-  Expect(at_cap_decoded.watch_expressions.size() == 4096,
-         "at-cap watch expressions should all decode");
+  Expect(DecodeDebugStateRecord(encoded, &decoded), "what was written is read back");
+  Expect(decoded.watch_expressions == state.watch_expressions && decoded.files.size() == state.files.size() &&
+             decoded.launch_configs.size() == state.launch_configs.size() &&
+             decoded.function_breakpoints.size() == state.function_breakpoints.size() &&
+             decoded.exception_filter_choices.size() == state.exception_filter_choices.size() &&
+             decoded.exception_filter_choices.back().conditions.size() == 5000,
+         "with nothing left out");
 }
 
 }
@@ -1788,8 +1787,8 @@ void RegisterPersistedStateRecordTests(std::vector<TestCase>& tests) {
           TestPersistedStateDebugStateSpecialCharacters);
   AddTest(tests, "PersistedStateRecord/DebugStateRequiresSchema",
           TestPersistedStateDebugStateRequiresSchema);
-  AddTest(tests, "PersistedStateRecord/DebugStateEnforcesDecodeCaps",
-          TestPersistedStateDebugStateEnforcesDecodeCaps);
+  AddTest(tests, "PersistedStateRecord/DebugStateOfAnySizeIsReadBack",
+          TestPersistedStateDebugStateOfAnySizeIsReadBack);
   AddTest(tests, "PersistedStateRecord/CompareTabReviewFieldsRoundTrip",
           TestPersistedStateCompareTabReviewFieldsRoundTrip);
   AddTest(tests, "PersistedStateRecord/ARecordWrittenInPlaceIsTheRecordAppended",

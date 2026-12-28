@@ -96,6 +96,9 @@ std::vector<RepositoryChange> GitRepositoryMetadataTracker::SampleChanges() {
   if (current->index != baseline_->index) {
     changes.push_back(RepositoryChange{.kind = RepositoryChangeKind::IndexChanged});
   }
+  if (current->exclude != baseline_->exclude) {
+    changes.push_back(RepositoryChange{.kind = RepositoryChangeKind::IgnoreRulesChanged});
+  }
   baseline_ = current;
   return changes;
 }
@@ -118,8 +121,10 @@ std::vector<std::filesystem::path> GitRepositoryMetadataTracker::WatchedDirector
   add(git_dir->lexically_normal());
   const std::filesystem::path common_dir = internal::ResolveCommonDir(*git_dir);
   add(common_dir);
-  if (std::error_code error; std::filesystem::is_directory(common_dir / "worktrees", error) && !error) {
-    add(common_dir / "worktrees");
+  for (const char* name : {"worktrees", "info"}) {
+    if (std::error_code error; std::filesystem::is_directory(common_dir / name, error) && !error) {
+      add(common_dir / name);
+    }
   }
   if (const std::optional<std::string> ref =
           SymbolicRefFromHeadLine(internal::ReadFirstLineOfGitFile(*git_dir / "HEAD"));
@@ -165,6 +170,9 @@ GitRepositoryMetadataTracker::ReadCurrentFingerprint() const {
   }
   if (const auto worktrees_tick = util::FileModificationTick(common_dir / "worktrees"); worktrees_tick.has_value()) {
     fingerprint.worktrees = *worktrees_tick;
+  }
+  if (const auto exclude_tick = util::FileModificationTick(common_dir / "info" / "exclude"); exclude_tick.has_value()) {
+    fingerprint.exclude = *exclude_tick;
   }
   return fingerprint;
 }

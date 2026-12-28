@@ -90,7 +90,7 @@ bool WaitForFileIndexPath(WorkspaceShell& shell,
                           std::chrono::milliseconds timeout) {
   return WaitUntil(
       [&shell, &relative_path, expected_present]() {
-        return WorkspaceShellTestAccess::FileIndexContainsPath(shell, relative_path) ==
+        return WorkspaceShellTestAccess::ProjectFileIndexContains(shell, relative_path) ==
                expected_present;
       },
       timeout, std::chrono::milliseconds(10));
@@ -246,17 +246,17 @@ void TestWorkspaceShellForcedFileIndexRefreshRunsOffThreadAndPicksUpNewFiles() {
 
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
-  Expect(WorkspaceShellTestAccess::FileIndexContainsPath(shell, "a.txt"),
+  Expect(WorkspaceShellTestAccess::ProjectFileIndexContains(shell, "a.txt"),
          "initial scan should list the existing file");
-  Expect(!WorkspaceShellTestAccess::FileIndexContainsPath(shell, "b.txt"),
+  Expect(!WorkspaceShellTestAccess::ProjectFileIndexContains(shell, "b.txt"),
          "index should not list a file that does not exist yet");
 
   WriteFile(root / "b.txt", "b\n");
   WorkspaceShellTestAccess::ForceFileIndexRefreshAndDrain(shell);
 
-  Expect(WorkspaceShellTestAccess::FileIndexContainsPath(shell, "b.txt"),
+  Expect(WorkspaceShellTestAccess::ProjectFileIndexContains(shell, "b.txt"),
          "off-thread forced rescan should pick up the newly-created file");
-  Expect(WorkspaceShellTestAccess::FileIndexContainsPath(shell, "a.txt"),
+  Expect(WorkspaceShellTestAccess::ProjectFileIndexContains(shell, "a.txt"),
          "off-thread forced rescan should retain still-present files");
 }
 
@@ -8847,7 +8847,7 @@ void TestWorkspaceShellWatcherIgnoresGitignoredIncrementalCreate() {
   Expect(WaitForFileIndexPath(shell, std::filesystem::path("visible.cpp"), true,
                               std::chrono::milliseconds(1000)),
          "a non-ignored file created via an incremental event should be indexed");
-  Expect(!WorkspaceShellTestAccess::FileIndexContainsPath(shell, std::filesystem::path("debug.log")),
+  Expect(!WorkspaceShellTestAccess::ProjectFileIndexContains(shell, std::filesystem::path("debug.log")),
          "a gitignored file created via an incremental event must not enter the index");
 }
 

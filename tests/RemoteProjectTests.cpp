@@ -54,7 +54,7 @@ void TestRemoteProjectOpensAMirrorOverSsh() {
       [&] {
         return "it connects and syncs: " + project.engine().status().error + " / " + project.session().status().error;
       });
-  Expect(project.watch_native() == std::optional(true),
+  Expect(project.host_reports().watch_native == std::optional(true),
          "the host reports how it watches the tree (natively, here)");
   Expect(ReadFile(project.tree() / "main.c") == "int main(void) { return 0; }\n" &&
              ReadFile(project.tree() / "lib/util.h") == "#pragma once\n",
@@ -130,6 +130,47 @@ void TestRemoteProjectReopensWithTheTableItSaved() {
              offline.engine().StateOf("main.c") == ContentState::Current &&
              offline.engine().StateOf("nope.c") == ContentState::Unknown,
          "and answers for each file");
+}
+
+void TestAFileMadeHereWhileTheLinkWasDownIsSentWhenItIsBack() {
+  FakeSshHost host;
+  const std::filesystem::path host_root = host.home / "src" / "app";
+  WriteFile(host_root / "main.c", "int main(void) { return 0; }\n");
+  WriteFile(host_root / ".gitignore", "*.o\n");
+  RequireGitCommandSuccess(host_root, {"init", "-q"}, "the host's folder is a repository");
+  remote::RemoteProject project(ProjectOn(host, host_root), {});
+  std::string error;
+  Expect(project.Open(&error), "the project opens: " + error);
+  const auto passes = [&] { return project.engine().status().passes_completed; };
+  Await([&] {
+               project.engine().Flush();
+               return passes() > 0;
+             },
+        "it syncs");
+  using State = remote::RemoteHostSession::State;
+  project.session().Disconnect();
+  Await([&] { return project.session().status().state == State::Disconnected; }, "the link is down");
+
+  WriteFile(project.tree() / "lib/made-here.txt", "by a build tool\n");
+  WriteFile(project.tree() / "main.o", "ignored\n");
+  WriteFile(project.tree() / "both.txt", "made here\n");
+  WriteFile(host_root / "both.txt", "made there\n");
+  const std::uint64_t before = passes();
+  project.session().Connect();
+  Await([&] {
+               project.engine().Flush();
+               return passes() > before && !project.engine().status().Busy();
+             },
+        "it syncs again");
+
+  std::error_code ignored;
+  Expect(std::filesystem::exists(host_root / "lib/made-here.txt", ignored) &&
+             ReadFile(host_root / "lib/made-here.txt") == "by a build tool\n",
+         "a file made here meanwhile is on the host");
+  Expect(ReadFile(host_root / "both.txt") == "made there\n" && ReadFile(project.tree() / "both.txt") == "made here\n",
+         "one made on both sides overwrites neither");
+  Expect(project.engine().status().conflicts == 1, "and is a conflict");
+  Expect(ReadFile(project.tree() / "main.o") == "ignored\n", "one the host ignores stays here");
 }
 
 void TestASecondWindowOpensTheMirrorOnlyOnceTheFirstCloses() {
@@ -360,6 +401,8 @@ void TestRemoteProjectBenchFirstSync() {
 void RegisterRemoteProjectTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteProject/OpensAMirrorOverSsh", TestRemoteProjectOpensAMirrorOverSsh);
   AddTest(tests, "RemoteProject/ReopensWithTheTableItSaved", TestRemoteProjectReopensWithTheTableItSaved);
+  AddTest(tests, "RemoteProject/AFileMadeHereWhileTheLinkWasDownIsSentWhenItIsBack",
+          TestAFileMadeHereWhileTheLinkWasDownIsSentWhenItIsBack);
   AddTest(tests, "RemoteProject/ASecondWindowOpensTheMirrorOnlyOnceTheFirstCloses",
           TestASecondWindowOpensTheMirrorOnlyOnceTheFirstCloses);
   AddTest(tests, "RemoteProject/ReleasingTheMirrorDoesNotWaitForAHungConnect",

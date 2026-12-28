@@ -62,12 +62,18 @@ class RemoteProject {
   MirrorSyncEngine& engine() { return *engine_; }
   RemoteWorkspace& workspace() { return *workspace_; }
   const std::shared_ptr<RemoteProcessLauncher>& launcher() const { return launcher_; }
-  std::optional<bool> watch_native() const {
-    std::lock_guard lock(watch_mutex_);
-    return watch_native_;
+  struct HostReports {
+    std::optional<bool> watch_native;
+    std::string changes_refused;
+    std::string git_status_refused;
+  };
+  HostReports host_reports() const {
+    std::lock_guard lock(reports_mutex_);
+    return reports_;
   }
 
  private:
+  void AskForReports();
   void OnSessionStatus(const RemoteHostSession::Status& status);
 
   Config config_;
@@ -81,8 +87,8 @@ class RemoteProject {
   std::unique_ptr<MirrorSyncEngine> engine_;
   std::unique_ptr<MirrorWriteGate> gate_;
   std::shared_ptr<RemoteProcessLauncher> launcher_;
-  mutable std::mutex watch_mutex_;
-  std::optional<bool> watch_native_;
+  mutable std::mutex reports_mutex_;
+  HostReports reports_;
 };
 
 }

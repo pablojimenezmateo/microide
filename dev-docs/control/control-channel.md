@@ -542,14 +542,16 @@ unsentUntilHostReads, conflicts, blocked, heldDeletes, reviewRead}` (`unsentUnti
 `unsentPushes` that are edits to a file the host lists as unreadable -- they wait, untried, until a
 listing says the host can read it, so a project with only these owes nothing it can send; `message`: the session's own line for its state, such as
 `offline: retrying in 4 s`, which it reports as each wait between tries begins; `error`: why the last connection attempt failed,
-present only while it is set, e.g. a Reconnect whose ssh or server start failed; `blocked`: saves the host refused for the path itself --
+e.g. a Reconnect whose ssh or server start failed, or on a live link why the last sync did, in the words of its row;
+present only while it is set; `blocked`: saves the host refused for the path itself --
 not a regular file there, permission -- which no reconnect sends; each has a row
 with Retry and Replace on Host, `remote-blocked <path|root> <retry|replace>`;
 `reviewRead`: the branch review the host keeps has been read and merged since the
 link last came up -- until then a review change may still go out with that merge);
 `state` is the connection's (`disconnected`, `connecting`,
 `needs-auth`, `starting`, `installing`, `reconnecting`, `offline`) or, on a live
-link, `syncing` until the first sync lands and `ready` after. `projects` marks a
+link, `syncing` until the first sync lands and `ready` after, or `sync-failed` when the last sync
+ended in an `error` (a mirror record that cannot be read, a listing the host refused). `projects` marks a
 remote entry with `host` and `hostRoot`. Every `projects` entry carries
 `terminalPanes`, the terminal panes that project holds open: a project in the
 background keeps its shells running, and `terminals` lists the active one's only. A driver waits on `state == "ready"`

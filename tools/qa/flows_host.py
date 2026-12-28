@@ -269,6 +269,36 @@ def flow_host_away_changes(app: q.App) -> None:
     step(app, "changes made while the host was away")
 
 
+def flow_host_away_new_files(app: q.App) -> None:
+    """Files that another program of this computer makes in the mirror while the host is
+    away are on the host once it is back, with the project never closed; one the host
+    made meanwhile under the same name is a conflict, and both versions stay."""
+    with StandInHost(app) as host:
+        host.open()
+        _works(app, host)
+        mirror = Path(app.query("status")["projectRoot"])
+        for round_ in range(2):
+            app.send("remote-disconnect", host.name)
+            host.until("disconnected")
+            made = f"build/out-{round_}/report.txt"
+            (mirror / made).parent.mkdir(parents=True)
+            (mirror / made).write_text(f"built {round_}\n")
+            (mirror / f"both-{round_}.txt").write_text("made here\n")
+            (host.root / f"both-{round_}.txt").write_text("made there\n")
+            app.expect(bool(app.send("remote-reconnect", host.name).get("ok")), "Reconnect is taken")
+            host.until("ready")
+            app.wait_until((host.root / made).exists, 20.0, "the file made here to reach the host")
+            app.wait_until(lambda: host.remote().get("conflicts") == round_ + 1, 10.0, "the file made on both sides to be a conflict")
+            app.expect((host.root / made).read_text() == f"built {round_}\n", "with what is in it")
+            app.expect((host.root / f"both-{round_}.txt").read_text() == "made there\n"
+                       and (mirror / f"both-{round_}.txt").read_text() == "made here\n", "neither side's file is overwritten")
+        reply = app.send("remote-resolve", str(mirror / "both-0.txt"), "local")
+        app.expect(bool(reply.get("ok")), "the first is settled for this side", f"{reply}")
+        app.wait_until(lambda: (host.root / "both-0.txt").read_text() == "made here\n", 10.0, "the version kept here to reach the host")
+        app.expect((host.root / "both-1.txt").read_text() == "made there\n", "and the other waits")
+    step(app, "files made here while the host was away")
+
+
 def flow_host_terminal(app: q.App) -> None:
     """A shell on the host: `$EDITOR` there opens the file here and returns once its tab
     is closed, a file dropped on the terminal is put on the host and its path typed,
@@ -307,6 +337,9 @@ def flow_host_terminal(app: q.App) -> None:
         app.type("kill -9 $PPID\n")
         app.wait_until(lambda: said("[the host's server restarted: the shell ended; Enter starts a new one]"), 30.0,
                        "the terminal to say that the server, and the shell with it, is gone")
+        lines = app.query("terminal-output").get("text", "").rstrip("\n").split("\n")
+        app.expect(lines[-1].endswith("Enter starts a new one]") and any("kill -9" in line for line in lines[:-1]),
+                   "below everything the shell printed", f"{lines[-5:]}")
         app.key("Return")
         app.wait_until(lambda: terminal_tabs(app)[0]["panes"][0]["running"], 15.0, "Enter to start a new shell")
         app.type("echo again-$((40+2))\n")
@@ -334,6 +367,8 @@ def flow_host_damaged_mirror(app: q.App) -> None:
             host.open()
             app.wait_until(lambda: any(f"{meta / 'state'} is unreadable" in said for said in messages(app)), 15.0,
                            "the unreadable record to be named")
+            app.wait_until(lambda: host.remote().get("state") == "sync-failed", 10.0, "the status to say that the sync failed")
+            app.expect("is unreadable" in host.remote().get("error", ""), "and why", f"{host.remote()}")
             app.expect((mirror / "main.txt").read_text() == "changed on the host\n", "the files here are as they were")
             app.expect((host.root / "main.txt").read_text() == "changed on the host\n", "and those on the host")
         app.send("project-close")
@@ -354,6 +389,7 @@ FLOWS: dict[str, Callable[[q.App], None]] = {
     "host-ssh-hangs": flow_host_ssh_hangs,
     "host-wrong-hello": flow_host_wrong_hello,
     "host-away-changes": flow_host_away_changes,
+    "host-away-new-files": flow_host_away_new_files,
     "host-terminal": flow_host_terminal,
     "host-damaged-mirror": flow_host_damaged_mirror,
     "host-wrong-files": flow_host_wrong_files,
