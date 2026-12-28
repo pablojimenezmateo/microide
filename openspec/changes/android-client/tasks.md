@@ -38,7 +38,7 @@ needs `notes-folders-and-sync` phase 2 landed, phase 6 needs its phase 3.
 - [x] 3.3 Hosts: add, edit, remove; address, port, user, optional jump host; host-key pinning and the changed-key refusal
   - [x] 3.3a In the bridge: the hosts record, its rules and the pin checks, tested on Linux
   - [x] 3.3b The screens, driven on the emulator by `android-qa`: add, trust, changed key, forget, re-trust
-- [ ] 3.4 Keys: make both keys, Keystore wrapping, the unlock window, the `authorized_keys` block, a check that connects with each key and reports its scope
+- [x] 3.4 Keys: make both keys, Keystore wrapping, the unlock window, the `authorized_keys` block, a check that connects with each key and reports its scope
   - [x] 3.4a In the bridge: both keys, Keystore wrapping, the unlock window, the `authorized_keys` block, a check that connects with each key and completes `server/hello` (its opener calls `ConnectFds` directly: replaced by 3.2)
   - [x] 3.4b The keys screen and the unlock prompt, driven on the emulator by `android-qa`: make keys, a shorter window behind its own unlock, a window change behind the prompt, a check after the window
   - [x] 3.4c The check reports the key's scope: it asks for a plain attach with either key, reads from the hello what the host lets it do, and a key whose line gives it another scope is not ready
@@ -51,10 +51,10 @@ needs `notes-folders-and-sync` phase 2 landed, phase 6 needs its phase 3.
 
 - [ ] 4.1 The terminal list grouped by root, with command, directory, state and who holds it
   - Done: attach with a size claim, leave by detaching; the list grouped by root, newest first, each row its directory under the root, its command and whether it ended. Open: who holds it (the device names of 2.4b)
-- [ ] 4.2 The terminal view: snapshot and damage through the bridge, the desktop's font, scrollback paging
-- [ ] 4.3 Input: soft keyboard, the key row with sticky modifiers, hardware keyboard, paste, selection, link taps, font size
+- [x] 4.2 The terminal view: snapshot and damage through the bridge, the desktop's font, scrollback paging
+- [x] 4.3 Input: soft keyboard, the key row with sticky modifiers, hardware keyboard, paste, selection, link taps, font size
 - [x] 4.3a A bell on the visible terminal is one short haptic, no sound; one per bell burst (from ConnectBot's bell routing)
-- [ ] 4.4 Open with a size claim; rotate and resize; background and foreground the app
+- [x] 4.4 Open with a size claim; rotate and resize; background and foreground the app
 - [x] 4.5 New terminal (root or home, login shell or saved command) and close with a question. `term/folders` (the server's workspace roots, sorted; `server/status` stays off the phone: its process rows carry command lines), saved commands per host in the hosts record, the folder-then-command page, Close asking once. `term/open` carries a required `root` (the picked folder, empty for Home), so the terminal is listed under it on the phone and the desktop and a desktop that opens the project adopts it. `term/close` now always ends a shell and `term/detach` carries a required `end_if_last` the server decides under its table lock, so a desktop tab close keeps its meaning and the phone's Close ends the shell for every client. `CheckThePhoneCallsOnlyItsListedMethods` keeps the phone's terminal code to the list
 - [x] 4.5a The server admits only `kMobileProfileMethods` after a mobile hello (one fixed refusal; notifications dropped and counted), and the list gains `term/ack` and `term/scrollback`, which the phone already sent. Not a security boundary: the phone logs in as the user
 - [x] 4.6 Drop, network change and reattach without losing output. the phone's channel is tracked on its link's connection, so a reconnect reattaches with a resume point (the desktop's path); typing during a drop follows the desktop's 2 s grace
