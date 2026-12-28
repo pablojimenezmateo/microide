@@ -48,7 +48,7 @@ def flow_terminal_programs(app: q.App) -> None:
     and the restore gives the rows back."""
     write(app, "notes/long.txt", "".join(f"long line {i}\n" for i in range(1, 301)))
     _focus_terminal(app)
-    _shell(app, "cd notes && clear", "$", "cd into notes")
+    _shell(app, "cd notes && PS1='$ ' && clear", "$", "cd into notes")
 
     _shell(app, r"printf '\033[31mqa-red\033[0m \033[1;4mqa-bold\033[0m \033[38;5;208mqa-256\033[0m"
                 r" \033[38;2;10;200;30mqa-rgb\033[0m\n'",
