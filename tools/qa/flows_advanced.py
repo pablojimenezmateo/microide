@@ -5,10 +5,12 @@ conditions and watch expressions.
 
 from __future__ import annotations
 
+import re
+import time
 from typing import Callable
 
 import microide_qa as q
-from flows_common import dismiss, open_file, step, write
+from flows_common import dismiss, install_plugins, open_file, step, write
 from flows_lsp_debug import _lsp_ready, _require
 
 
@@ -343,11 +345,84 @@ def flow_snippets_deep(app: q.App) -> None:
     step(app, "save", 0.2)
 
 
+# Snippet bodies by the prefix that expands each, and the line it makes. The
+# document is src/grammar.cpp, the prefix on a line of its own.
+GRAMMAR: tuple[tuple[str, str, str], ...] = (
+    ("esc", r"a\$1 b\} c\\ \d $", r"a$1 b} c\ \d $"),
+    ("bare", "$TM_FILENAME|$NO_SUCH_NAME|$1x", "grammar.cpp|NO_SUCH_NAME|x"),
+    ("open", "${ ${1 ${TM_FILENAME", "${ ${1 ${TM_FILENAME"),
+    ("regex", "${1/a{2}\\}/b/g}-${TM_FILENAME/(.*)/$1/}-$2", "-grammar.cpp-"),
+    ("oldpick", r"${1:|a\,b,c\|d|}", "a,b"),
+    ("set", "${TM_FILENAME:${2:not ${OTHER:this}}}!", "grammar.cpp!"),
+    ("unset", "${TM_SELECTED_TEXT:none}!", "none!"),
+    ("twice", "${WHO}-${WHO:x}", "WHO-x"),
+    ("late", "$1 and ${1:later}", "later and later"),
+    ("latepick", "$1 and ${1|p,q|}", "p and p"),
+    ("place", "${TM_LINE_INDEX},${TM_LINE_NUMBER},${CURSOR_INDEX},${CURSOR_NUMBER}", "0,1,0,1"),
+    ("names", "${TM_FILENAME_BASE} ${RELATIVE_FILEPATH} ${WORKSPACE_NAME}", "grammar src/grammar.cpp taskflow"),
+    ("words", "${TM_CURRENT_WORD}: ${TM_CURRENT_LINE}", "words: words"),
+    ("notes", "${LINE_COMMENT} ${BLOCK_COMMENT_START}${BLOCK_COMMENT_END}", "// /**/"),
+    ("toobig", "$99999999", "$99999999"),
+    ("deep", "${1:" * 80 + "x" + "}" * 80, "${1:" * 80 + "x" + "}" * 80),
+)
+
+RANDOM_NAMES = {
+    "RANDOM": r"\d{6}", "RANDOM_HEX": r"[0-9a-f]{6}", "CURRENT_SECONDS_UNIX": r"\d{10}",
+    "UUID": r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+    "CURRENT_TIMEZONE_OFFSET": r"[+-]\d\d:\d\d", "CURRENT_HOUR": r"\d\d", "CURRENT_MINUTE": r"\d\d", "CURRENT_SECOND": r"\d\d",
+}
+
+DATE_NAMES = {
+    "CURRENT_YEAR": "%Y", "CURRENT_YEAR_SHORT": "%y", "CURRENT_MONTH": "%m", "CURRENT_MONTH_NAME": "%B",
+    "CURRENT_MONTH_NAME_SHORT": "%b", "CURRENT_DATE": "%d", "CURRENT_DAY_NAME": "%A", "CURRENT_DAY_NAME_SHORT": "%a",
+}
+
+
+def flow_snippets_grammar(app: q.App) -> None:
+    """Every form of a snippet body: escapes, names with and without braces, what
+    only looks like a placeholder, transforms (skipped), defaults given late or
+    not needed, a body past the limits (inserted as it is written); the names of
+    the file, of the project, of today and of chance. One undo takes each back."""
+    assert app.project is not None
+    bodies = [(prefix, body) for prefix, body, _ in GRAMMAR]
+    bodies.append(("paths", "${TM_DIRECTORY}|${TM_FILEPATH}|${WORKSPACE_FOLDER}"))
+    bodies.append(("chance", " ".join(f"${{{name}}}" for name in RANDOM_NAMES)))
+    bodies.append(("today", ",".join(f"${{{name}}}" for name in DATE_NAMES)))
+    adds = "\n".join(f'ctx.snippets.add({{ id = "g-{prefix}", language_id = "c++", prefix = "{prefix}", '
+                     f'label = "{prefix}", body = [==[{body}]==] }})' for prefix, body in bodies)
+    install_plugins(app, {"qa-grammar": 'return require("microide").plugin({ id = "qa-grammar", '
+                                        f"setup = function(ctx)\n{adds}\nend }})\n"})
+    open_file(app, "src/grammar.cpp", "\n\n")
+    app.send("set-setting", "editor.quickSuggestions", "false")
+
+    def expanded(prefix: str) -> str:
+        _expand(app, 1, prefix)
+        line = _line(app, 1)
+        app.key("Escape")
+        app.key("ctrl+z")
+        app.expect(_line(app, 1) in (prefix, ""), f"one undo takes {prefix} back", repr(_line(app, 1)))
+        app.key("ctrl+a")
+        app.key("Delete")
+        return line
+    for prefix, _, wanted in GRAMMAR:
+        line = expanded(prefix)
+        app.expect(line == wanted, f"{prefix} expands to {wanted[:60]!r}", repr(line))
+    line = expanded("paths")
+    app.expect(line == f"{app.project}/src|{app.project}/src/grammar.cpp|{app.project}", "the whole paths", line)
+    line = expanded("chance")
+    app.expect(re.fullmatch(" ".join(RANDOM_NAMES.values()), line) is not None, "each random name has its shape", line)
+    days = [time.strftime(",".join(DATE_NAMES.values()))]
+    line = expanded("today")
+    days.append(time.strftime(",".join(DATE_NAMES.values())))
+    app.expect(line in days, f"the date is today's ({days})", line)
+
+
 FLOWS: dict[str, Callable[[q.App], None]] = {
     "lsp-signature-help": flow_signature_help,
     "lsp-code-actions": flow_code_actions,
     "snippets": flow_snippets,
     "snippets-deep": flow_snippets_deep,
+    "snippets-grammar": flow_snippets_grammar,
     "sticky-scroll": flow_sticky_scroll,
     "themes": flow_themes,
     "tab-overflow": flow_tab_overflow,

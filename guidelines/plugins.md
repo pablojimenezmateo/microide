@@ -73,9 +73,10 @@ row at the end of a menu-bar menu. `menu` names one of the menus on the bar, in 
 case: File, Edit, View, Go, Git, Terminal, Debug or Help. Any other name is a
 registration error (the call raises, naming it) -- there is no Tools menu.
 
-`ctx.keybindings.add { id, action, key, context? }` binds a chord. A chord a
-built-in (or an earlier plugin) already holds in an overlapping context is
-skipped, so Help and Settings never advertise a binding that cannot fire: pick a
+`ctx.keybindings.add { id, action, key, context? }` binds a chord. `context` is
+global (the default), editor, sidebar or terminal; any other is a registration
+error. A chord a built-in (or an earlier plugin) already holds in an overlapping
+context, or one that names no key, is skipped with a line in the Plugin Log, so Help and Settings never advertise a binding that cannot fire: pick a
 free chord (the `keybindings` control query lists the taken ones).
 
 ## Editor decorations (`ctx.decorations`)

@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Callable
 
 import microide_qa as q
-from flows_common import expect_text, open_file, read, step
+from flows_common import expect_text, open_file, read, step, write
 
 
 def flow_replace_matrix(app: q.App) -> None:
@@ -70,4 +70,40 @@ def flow_replace_matrix(app: q.App) -> None:
             app.expect(not app.buffer().get("dirty"), f"{name}: replacing no matches leaves a clean buffer")
 
 
-FLOWS: dict[str, Callable[[q.App], None]] = {"edit-replace-matrix": flow_replace_matrix}
+def flow_search_regex_replace(app: q.App) -> None:
+    """Replace All of a regular expression over the project: groups land in every
+    file, a CRLF file keeps its line ends, a file open and unsaved is replaced in
+    its buffer; an expression that is no expression says so and finds nothing."""
+    write(app, "rx/unix.txt", "qa_12 and qa_3\nnothing\nqa_45\n")
+    write(app, "rx/dos.txt", "qa_6\r\nnothing\r\nqa_7")
+    open_file(app, "rx/open.txt", "qa_8\n")
+    app.key("ctrl+End")
+    app.type("typed qa_9")
+    app.key("ctrl+shift+f")
+    step(app, "search view", 0.3)
+    app.key("ctrl+a")
+    app.type("qa_([0-9]+")
+    app.key("alt+r")
+    app.settle(0.4)
+    app.expect(not [e for e in app.elements("row", "row:search/") if ".txt" in e["name"]], "half an expression finds nothing")
+    step(app, "an expression that does not compile", 0.2)
+    app.type(")")
+    app.wait_until(lambda: len([e for e in app.elements("row", "row:search/")]) >= 7, 8.0, "every match to be listed")
+    app.click_named("field:search/replace")
+    app.type("<$1>")
+    app.click_named("button:search/replace-all")
+    if not app.wait_until(lambda: bool(app.elements("button", "button:prompt/Replace All")), 3.0, "Replace All to ask"):
+        return
+    app.click_named("button:prompt/Replace All")
+    app.wait_until(lambda: read(app, "rx/unix.txt") == "<12> and <3>\nnothing\n<45>\n", 8.0, "the file to be replaced")
+    folder = (app.project or app.work) / "rx"
+    app.wait_until(lambda: (folder / "dos.txt").read_bytes() == b"<6>\r\nnothing\r\n<7>", 5.0, "the CRLF file, its line ends kept")
+    app.wait_until(lambda: app.text() == "<8>\ntyped <9>", 5.0, "the unsaved buffer")
+    app.expect(read(app, "rx/open.txt") == "qa_8\n", "whose file is not written", read(app, "rx/open.txt"))
+    step(app, "replaced", 0.3)
+
+
+FLOWS: dict[str, Callable[[q.App], None]] = {
+    "search-regex-replace": flow_search_regex_replace,
+    "edit-replace-matrix": flow_replace_matrix,
+}

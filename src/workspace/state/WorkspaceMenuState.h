@@ -34,12 +34,8 @@ struct MenuSurfaceState {
   bool menu_bar_open = false;
   MenuId active_menu_id = MenuId::None;
   int active_menu_item_index = -1;
-  MenuId active_submenu_id = MenuId::None;
-  int active_submenu_item_index = -1;
   std::optional<SDL_FRect> active_menu_anchor_rect;
-  std::optional<SDL_FRect> active_submenu_anchor_rect;
   int hovered_popup_row_index = -1;
-  int hovered_submenu_row_index = -1;
   bool overflow_popup_open = false;
   bool chevron_hovered = false;
   int overflow_popup_active_index = -1;
@@ -57,7 +53,7 @@ inline void CaptureMenuContext(MenuSurfaceState& menu_state, MenuContext context
 }
 
 inline bool MenuIsOpen(const MenuSurfaceState& menu_state, MenuId id) {
-  return menu_state.menu_bar_open && (id == menu_state.active_menu_id || id == menu_state.active_submenu_id);
+  return menu_state.menu_bar_open && id == menu_state.active_menu_id;
 }
 
 inline void OpenMenuOverflowPopup(MenuSurfaceState& menu_state) {

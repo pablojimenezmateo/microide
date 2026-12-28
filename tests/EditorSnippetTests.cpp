@@ -736,6 +736,28 @@ void TestSnippetEditorVariables() {
   Expect(viewport.lines()[0] == "int x; // todo", "variables resolve through the editor");
 }
 
+void TestSnippetProjectVariables() {
+  TextViewport viewport;
+  viewport.LoadContent("", "/tmp/proj/src/main.cpp");
+  const auto resolved = [&](std::string_view name, const std::filesystem::path& root) {
+    return microide::editor::ResolveEditorSnippetVariable(viewport, SelectionRange{}, name, root);
+  };
+  Expect(resolved("RELATIVE_FILEPATH", "/tmp/proj") == "src/main.cpp", "the path from the project's folder");
+  Expect(resolved("RELATIVE_FILEPATH", "/tmp/other") == "/tmp/proj/src/main.cpp", "a file outside keeps its whole path");
+  Expect(resolved("RELATIVE_FILEPATH", "") == "/tmp/proj/src/main.cpp", "and so does a file without a project");
+  Expect(resolved("WORKSPACE_NAME", "/tmp/proj") == "proj", "the project's name");
+  Expect(resolved("WORKSPACE_FOLDER", "/tmp/proj") == "/tmp/proj", "the project's folder");
+  const std::string offset = resolved("CURRENT_TIMEZONE_OFFSET", "").value_or("");
+  Expect(offset.size() == 6 && offset[3] == ':', "an offset is written +hh:mm");
+
+  SnippetSessionState session;
+  viewport.BeginUndoGroup();
+  Expect(ExpandSnippetAtSelection(viewport, session, SelectionRange{}, "$WORKSPACE_NAME/$RELATIVE_FILEPATH",
+                                  microide::editor::InsertedIndentation::UnderTheLine, "/tmp/proj"),
+         "a body with the project's names expands");
+  Expect(viewport.lines()[0] == "proj/src/main.cpp", "through the editor too");
+}
+
 void TestSnippetNestedPlaceholderSession() {
   {
     TextViewport viewport;
@@ -1075,6 +1097,7 @@ void RegisterEditorSnippetTests(std::vector<TestCase>& tests) {
   AddTest(tests, "EditorSnippet/ParseNestedPlaceholders", TestSnippetParseNestedPlaceholders);
   AddTest(tests, "EditorSnippet/ParseVariables", TestSnippetParseVariables);
   AddTest(tests, "EditorSnippet/EditorVariables", TestSnippetEditorVariables);
+  AddTest(tests, "EditorSnippet/ProjectVariables", TestSnippetProjectVariables);
   AddTest(tests, "EditorSnippet/NestedPlaceholderSession", TestSnippetNestedPlaceholderSession);
   AddTest(tests, "EditorSnippet/ManyMirrorBatchedShift", TestSnippetManyMirrorBatchedShift);
   AddTest(tests, "EditorSnippet/ParseHonorsEscapedDelimiters",

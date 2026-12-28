@@ -197,6 +197,28 @@ std::string_view ControlUiPanelContentName(PanelContentKind content) {
   return "none";
 }
 
+namespace {
+
+util::JsonObject MenusJson(const MenuSurfaceState& menus, const ControlUiQuery::Operations& operations) {
+  const auto menu_label = [&](MenuId id) {
+    return id == MenuId::None || !operations.menu_label ? std::string{} : operations.menu_label(id);
+  };
+  util::JsonObject menu;
+  menu["open"] = util::JsonValue(menus.menu_bar_open);
+  menu["menu"] = OptionalStringJson(menus.menu_bar_open ? menu_label(menus.active_menu_id) : "");
+  menu["activeItem"] = util::JsonValue(static_cast<std::int64_t>(menus.active_menu_item_index));
+  menu["contextMenu"] = util::JsonValue(menus.tree_context_menu.open);
+  menu["overflow"] = util::JsonValue(menus.overflow_popup_open);
+  menu["rowsRun"] = util::JsonValue(static_cast<std::int64_t>(menus.rows_run));
+  menu["lastRun"] = OptionalStringJson(
+      menus.rows_run == 0 || !operations.menu_row_locator
+          ? std::string{}
+          : operations.menu_row_locator(menus.last_run_menu_id, menus.last_run_item_index));
+  return menu;
+}
+
+}
+
 util::JsonValue ControlUiQuery::Build(const WorkspaceContext& context, const Operations& operations) {
   util::JsonObject object;
   const std::optional<WorkspaceLayout> layout =
@@ -226,6 +248,10 @@ util::JsonValue ControlUiQuery::Build(const WorkspaceContext& context, const Ope
   sidebar["visible"] = util::JsonValue(HasArea(layout->sidebar));
   sidebar["view"] = util::JsonValue(state.sidebar.view_id);
   sidebar["temporary"] = util::JsonValue(state.sidebar.temporary);
+  if (const std::string& sentence = state.sidebar.plugin.placeholder;
+      state.sidebar.plugin.items_view_id == state.sidebar.view_id && !sentence.empty()) {
+    sidebar["emptyText"] = util::JsonValue(sentence);
+  }
   const std::optional<SDL_FRect> floating_panel = FloatingSidebarPanelRect(*layout);
   sidebar["floating"] = util::JsonValue(floating_panel.has_value());
   if (floating_panel.has_value()) {
@@ -245,23 +271,7 @@ util::JsonValue ControlUiQuery::Build(const WorkspaceContext& context, const Ope
                         : util::JsonValue(nullptr);
   object["overlay"] = util::JsonValue(std::move(overlay));
 
-  const MenuSurfaceState& menus = context.menu_state;
-  const auto menu_label = [&](MenuId id) {
-    return id == MenuId::None || !operations.menu_label ? std::string{} : operations.menu_label(id);
-  };
-  util::JsonObject menu;
-  menu["open"] = util::JsonValue(menus.menu_bar_open);
-  menu["menu"] = OptionalStringJson(menus.menu_bar_open ? menu_label(menus.active_menu_id) : "");
-  menu["activeItem"] = util::JsonValue(static_cast<std::int64_t>(menus.active_menu_item_index));
-  menu["submenu"] = OptionalStringJson(menus.menu_bar_open ? menu_label(menus.active_submenu_id) : "");
-  menu["contextMenu"] = util::JsonValue(menus.tree_context_menu.open);
-  menu["overflow"] = util::JsonValue(menus.overflow_popup_open);
-  menu["rowsRun"] = util::JsonValue(static_cast<std::int64_t>(menus.rows_run));
-  menu["lastRun"] = OptionalStringJson(
-      menus.rows_run == 0 || !operations.menu_row_locator
-          ? std::string{}
-          : operations.menu_row_locator(menus.last_run_menu_id, menus.last_run_item_index));
-  object["menu"] = util::JsonValue(std::move(menu));
+  object["menu"] = util::JsonValue(MenusJson(context.menu_state, operations));
 
   util::JsonObject panel;
   panel["visible"] = util::JsonValue(HasArea(layout->bottom_panel));

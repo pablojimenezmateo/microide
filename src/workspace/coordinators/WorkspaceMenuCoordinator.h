@@ -22,7 +22,6 @@ class MenuCoordinator {
     std::function<MenuContext()> menu_context;
     std::function<MenuBarOverflowIds()> overflow_menu_bar_items;
     std::function<std::optional<SDL_FRect>()> menu_overflow_chevron_rect;
-    std::function<std::optional<SDL_FRect>(MenuId, std::size_t)> menu_popup_item_rect;
     std::function<bool(MenuId, std::size_t)> execute_custom_menu_item;
     std::function<bool(ActionId, const std::vector<std::string>&, ActionSource)> execute_action;
     std::function<bool(std::string_view, const std::vector<std::string>&, ActionSource)>
@@ -41,8 +40,6 @@ class MenuCoordinator {
   std::size_t MenuOverflowItemCount() const;
   bool OpenMenuOverflowItem(std::size_t index);
   void CloseMenuOverflowPopup();
-  void OpenSubmenu(MenuId id, const SDL_FRect& anchor_rect);
-  void CloseSubmenu();
   void CloseMenuBar();
   bool ExecuteMenuItem(MenuId menu_id, std::size_t item_index);
   bool SwitchMenuBarMenu(int delta);

@@ -243,9 +243,6 @@ std::optional<HoverTooltip> WorkspaceShell::HoveredTooltip(const WorkspaceLayout
     if (menus.tree_context_menu.open) {
       found = disabled_reason(menus.tree_context_menu.items, frame_state_.context_menu_rect);
     }
-    if (!found && menus.active_submenu_id != MenuId::None) {
-      found = disabled_reason(MenuItems(menus.active_submenu_id), frame_state_.menu_submenu_rect);
-    }
     if (!found && menus.menu_bar_open && menus.active_menu_id != MenuId::None) {
       found = disabled_reason(MenuItems(menus.active_menu_id), frame_state_.menu_popup_rect);
     }

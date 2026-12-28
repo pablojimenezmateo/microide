@@ -946,6 +946,8 @@ void WorkspaceShell::Bootstrapper::WireDebug() const {
               [shell]() {
                 shell->MakeDebugPaneService().OpenOnStop();
               },
+          .notify_error =
+              [shell](const std::string& message) { shell->Notify(NotificationService::Tone::Error, message); },
       });
 }
 
@@ -1301,7 +1303,6 @@ void WorkspaceShell::Bootstrapper::WirePluginRuntime() const {
   WorkspaceShell* const shell = &shell_;
   const auto report_plugin_error = [shell](const std::string& text) {
     shell->output_channels_.AppendLine("plugins.error", "Plugin Errors", text);
-    shell->plugin_runtime_.AppendError(text);
   };
   const auto show_diagnostics_change = [shell](bool changed) {
     if (changed) {
@@ -1458,7 +1459,6 @@ void WorkspaceShell::Bootstrapper::WirePluginRuntime() const {
       .log_sink =
           [shell](const std::string& text) {
             shell->output_channels_.AppendLine("plugins.log", "Plugin Log", text);
-            shell->plugin_runtime_.AppendLog(text);
           },
       .get_setting =
           [shell](std::string_view id) {

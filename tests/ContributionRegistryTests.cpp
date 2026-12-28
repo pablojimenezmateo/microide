@@ -19,6 +19,7 @@
 #include "workspace/registries/WorkspaceSettingsRegistry.h"
 #include "workspace/registries/WorkspaceSidebarRegistry.h"
 #include "workspace/registries/WorkspaceStatusRegistry.h"
+#include "support/PluginQueries.h"
 
 #include <algorithm>
 #include <array>
@@ -699,6 +700,7 @@ return ide.plugin({
     ctx.keybindings.add({ id = "shadow-save", action = "save", key = "Ctrl+S", context = "editor" })
     -- A free chord: no built-in owns Ctrl+Alt+Y, so this one survives.
     ctx.keybindings.add({ id = "free", action = "save", key = "Ctrl+Alt+Y", context = "editor" })
+    ctx.keybindings.add({ id = "no-key", action = "save", key = "Ctrl+Nokey" })
   end,
 })
 )");
@@ -718,10 +720,13 @@ return ide.plugin({
     return rb.id == "collide.kb.shadow-save";
   });
   Expect(!shadow_present, "the colliding plugin binding must be dropped, not advertised");
-  const auto shadowed = microide::workspace::ShadowedContributedKeybindings(host.ContributedKeybindings());
-  Expect(shadowed.size() == 1 && shadowed.front().id == "collide.kb.shadow-save" && shadowed.front().chord == "Ctrl+S" &&
-             shadowed.front().held_by == "save",
+  const auto refused = microide::workspace::RefusedContributedKeybindings(host.ContributedKeybindings());
+  Expect(refused.size() == 2 && refused.front().id == "collide.kb.shadow-save" && refused.front().chord == "Ctrl+S" &&
+             refused.front().why == "save already uses it",
          "the shadowed plugin binding is reported with the built-in that holds Ctrl+S");
+  Expect(refused.back().id == "collide.kb.no-key" && refused.back().chord == "Ctrl+Nokey" &&
+             refused.back().why == "it names no key",
+         "and a binding whose chord names no key is reported as written");
 
   const auto* free_chord = FindKeybinding(
       bindings, SDLK_Y, static_cast<SDL_Keymod>(SDL_KMOD_CTRL | SDL_KMOD_ALT),
@@ -1309,7 +1314,7 @@ return ide.plugin({
 
   std::vector<PluginHost::SidebarItem> items;
   std::string error;
-  Expect(host.SnapshotSidebar("tree", &items, &error), "tree sidebar should snapshot");
+  Expect(SnapshotSidebar(host, "tree", &items, &error), "tree sidebar should snapshot");
   Expect(items.size() == 2, "expanded tree should expose root + child");
   Expect(items[0].id == "root" && items[0].collapsible && !items[0].collapsed &&
              items[0].depth == 0,
@@ -1318,12 +1323,12 @@ return ide.plugin({
 
   Expect(host.ToggleSidebarItem("tree", items[0], &error),
          "toggling a collapsible row should invoke on_toggle");
-  Expect(host.SnapshotSidebar("tree", &items, &error), "tree sidebar should re-snapshot");
+  Expect(SnapshotSidebar(host, "tree", &items, &error), "tree sidebar should re-snapshot");
   Expect(items.size() == 1 && items[0].collapsed,
          "collapsing the root should hide its child and mark it collapsed");
 
   std::vector<PluginHost::SidebarItem> flat_items;
-  Expect(host.SnapshotSidebar("flat", &flat_items, &error) && flat_items.size() == 1,
+  Expect(SnapshotSidebar(host, "flat", &flat_items, &error) && flat_items.size() == 1,
          "flat sidebar should snapshot its single row");
   Expect(!host.ToggleSidebarItem("flat", flat_items[0], &error) && error.empty(),
          "toggling a sidebar without on_toggle should be a silent no-op");
@@ -1415,13 +1420,13 @@ return ide.plugin({
   Expect(references.size() == 2, "references provider should include the declaration");
 
   PluginHost::SignatureHelpResult signature;
-  Expect(host.QuerySignatureHelp("lua", file, 12, 5, &signature, &error),
+  Expect(QuerySignatureHelp(host, "lua", file, 12, 5, &signature, &error),
          "signature help provider should resolve");
   Expect(signature.signatures.size() == 1 && signature.signatures.front().label == "greet(name)" &&
              signature.signatures.front().parameters.size() == 1,
          "signature help should carry label and parameters");
 
-  const auto symbols = host.QueryDocumentSymbols("lua", file, &error);
+  const auto symbols = QueryDocumentSymbols(host, "lua", file, &error);
   Expect(symbols.size() == 2 && symbols.front().name == "Widget" &&
              symbols.front().children.size() == 1 &&
              symbols.front().children.front().name == "draw",
@@ -1460,7 +1465,7 @@ return ide.plugin({
 
   PluginHost::SignatureHelpResult help;
   std::string error;
-  Expect(host.QuerySignatureHelp("lua", temp.path() / "project" / "main.lua", 1, 1, &help, &error),
+  Expect(QuerySignatureHelp(host, "lua", temp.path() / "project" / "main.lua", 1, 1, &help, &error),
          "the second provider answers");
   Expect(help.signatures.size() == 2 && help.active_signature == 0,
          "with its own active signature, not the one of a provider that had none to show");
@@ -1500,7 +1505,7 @@ return ide.plugin({
   const std::filesystem::path file = temp.path() / "project" / "src" / "main.lua";
 
   std::string error;
-  const auto symbols = host.QueryDocumentSymbols("lua", file, &error);
+  const auto symbols = QueryDocumentSymbols(host, "lua", file, &error);
   Expect(symbols.size() == 2, "harvest must stop at the array length, not the metatable");
   Expect(symbols.front().name == "Alpha" && symbols.back().name == "Beta",
          "harvest should return exactly the real array entries");

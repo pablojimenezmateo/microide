@@ -158,7 +158,7 @@ void DebugSession::SendConfigurationDone() {
                               const bool in_handshake = state_ == State::Configuring ||
                                                         state_ == State::Initializing;
                               if (!response.success) {
-                                if (in_handshake) {
+                                if (in_handshake || (response.answered && state_ == State::Running)) {
                                   TransitionToTerminal(State::Failed,
                                                        response.message.empty()
                                                            ? "configurationDone was rejected"
@@ -418,9 +418,15 @@ void DebugSession::SetVariable(int variables_reference, const std::string& name,
         if (!callback) {
           return;
         }
-        callback(response.success,
-                 response.success ? dap_protocol::ParseSetVariableResult(response.body)
-                                  : dap_protocol::DapSetVariableResult{});
+        if (response.success) {
+          callback(true, dap_protocol::ParseSetVariableResult(response.body));
+          return;
+        }
+        dap_protocol::DapSetVariableResult refused;
+        if (response.answered) {
+          refused.refusal = response.message;
+        }
+        callback(false, std::move(refused));
       });
 }
 

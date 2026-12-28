@@ -369,9 +369,6 @@ std::string_view WorkspaceShell::MenuItemLabel(const MenuItemSpec& item) const {
 }
 
 std::string_view WorkspaceShell::MenuItemAccelerator(const MenuItemSpec& item) const {
-  if (item.submenu != MenuId::None) {
-    return ">";
-  }
   if (!item.accelerator.empty()) {
     return item.accelerator;
   }
@@ -495,23 +492,6 @@ bool WorkspaceShell::IsMenuItemChecked(const MenuItemSpec& item) const {
     return SettingFlagEnabled(GetSettingValue(setting_key));
   }
   return false;
-}
-
-std::optional<SDL_FRect> WorkspaceShell::ActiveSubmenuRect(const SDL_FRect& menu_bar) const {
-  if (context_.menu_state.active_submenu_id == MenuId::None ||
-      !context_.menu_state.active_submenu_anchor_rect.has_value()) {
-    return std::nullopt;
-  }
-  const MenuSpec* submenu = FindMenuSpec(context_.menu_state.active_submenu_id);
-  if (submenu == nullptr) {
-    return std::nullopt;
-  }
-  const auto submenu_items = MenuItems(context_.menu_state.active_submenu_id);
-  const SDL_FRect bounds = CurrentWindowRect().value_or(
-      MakeRect(0.0f, 0.0f, menu_bar.w, std::max(menu_bar.y + menu_bar.h + 320.0f, menu_bar.h)));
-  SDL_FRect anchor = *context_.menu_state.active_submenu_anchor_rect;
-  anchor.x += anchor.w - 1.0f;
-  return ComputePopupMenuRect(anchor, submenu_items, bounds);
 }
 
 std::filesystem::path WorkspaceShell::SelectedTreePath() const {

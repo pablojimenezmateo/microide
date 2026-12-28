@@ -17,6 +17,7 @@
 #include "support/TestPaths.h"
 #include "workspace/WorkspacePluginAssetMonitor.h"
 #include "workspace/WorkspacePluginRuntime.h"
+#include "support/PluginQueries.h"
 
 #include <chrono>
 #include <algorithm>
@@ -526,7 +527,7 @@ return ide.plugin({
          "a failed-setup plugin must not remain loaded");
 
   std::string runtime_error;
-  const auto completions = host.QueryCompletions("todo", source, 1, 0, "", &runtime_error);
+  const auto completions = QueryCompletions(host, "todo", source, 1, 0, "", &runtime_error);
   Expect(completions.empty(),
          "a failed-setup plugin's provider must be removed, not left dangling");
 }
@@ -601,7 +602,7 @@ return ide.plugin({
   Expect(host.Reload(project_root), "setup-time registration should succeed");
 
   std::string runtime_error;
-  const auto completions = host.QueryCompletions("todo", source, 1, 0, "", &runtime_error);
+  const auto completions = QueryCompletions(host, "todo", source, 1, 0, "", &runtime_error);
   Expect(completions.empty(),
          "a query whose provider tries to register mid-iteration must not return results");
   Expect(runtime_error.find("registration verbs are only supported during plugin setup") !=
@@ -1218,7 +1219,7 @@ return ide.plugin({
          "ctx.process.run should allow clearing inherited environment variables");
 
   std::vector<PluginHost::SidebarItem> items;
-  Expect(host.SnapshotSidebar("problems", &items, &command_error),
+  Expect(SnapshotSidebar(host, "problems", &items, &command_error),
          "plugin host should snapshot registered sidebars");
   Expect(items.size() == 1 && items[0].label == "README",
          "plugin sidebar snapshots should return item rows");
@@ -1422,17 +1423,14 @@ return ide.plugin({
 
   Expect(host.Reload(project_root), "phase3 hover plugin should reload successfully");
   PluginHost::HoverResult hover;
-  std::string hover_error;
-  Expect(host.QueryHover(project_root / "README.md", 1, 3, &hover, &hover_error),
+  Expect(QueryHover(host, project_root / "README.md", 1, 3, &hover),
          "hover query should find a matching plugin-provided result");
-  Expect(hover_error.empty(), "successful hover queries should not set an error");
   Expect(hover.title == "Hover README" && hover.content == "README.md:1:3",
          "hover queries should preserve the returned title and content");
 
   hover = PluginHost::HoverResult{};
-  Expect(!host.QueryHover(project_root / "README.md", 2, 1, &hover, &hover_error),
+  Expect(!QueryHover(host, project_root / "README.md", 2, 1, &hover),
          "hover query should report no result when providers return nil");
-  Expect(hover_error.empty(), "missing hover results should not set an error");
   Expect(hover.title.empty() && hover.content.empty(),
          "missing hover results should leave the output empty");
 }
@@ -1473,8 +1471,7 @@ return ide.plugin({
   Expect(host.Reload(project_root), "hover-cap plugin should reload successfully");
 
   PluginHost::HoverResult hover;
-  std::string hover_error;
-  Expect(host.QueryHover(project_root / "README.md", 1, 1, &hover, &hover_error),
+  Expect(QueryHover(host, project_root / "README.md", 1, 1, &hover),
          "hover query should return the oversized result");
   Expect(hover.title.size() == kMaxHoverBytes,
          "oversized hover title should be capped at the hover byte ceiling");
@@ -1634,7 +1631,7 @@ return ide.plugin({
   Expect(runtime_error.empty(), "successful save participant execution should not set an error");
   Expect(text == "ALPHA\nBETA\n", "save participants should be able to replace buffer text");
 
-  const auto completions = host.QueryCompletions("todo", source, 1, 3, ".", &runtime_error);
+  const auto completions = QueryCompletions(host, "todo", source, 1, 3, ".", &runtime_error);
   Expect(runtime_error.empty(), "successful completion queries should not set an error");
   Expect(completions.size() == 1, "completion query should return one runtime result");
   Expect(completions.front().label == "TODO" &&
@@ -1642,7 +1639,7 @@ return ide.plugin({
              completions.front().detail == "README.todo",
          "completion providers should preserve label, insert text, and relative file context");
 
-  const auto actions = host.QueryCodeActions("todo", source, 1, 2, 1, 5, &runtime_error);
+  const auto actions = QueryCodeActions(host, "todo", source, 1, 2, 1, 5, &runtime_error);
   Expect(runtime_error.empty(), "successful code action queries should not set an error");
   Expect(actions.size() == 1, "code action query should return one runtime result");
   Expect(actions.front().title == "Log quick fix" &&
@@ -1722,13 +1719,13 @@ return ide.plugin({
   Expect(host.Reload(project_root), "adversarial provider plugin should reload successfully");
 
   std::string runtime_error;
-  const auto completions = host.QueryCompletions("todo", source, 1, 0, "", &runtime_error);
+  const auto completions = QueryCompletions(host, "todo", source, 1, 0, "", &runtime_error);
   Expect(completions.size() == 1,
          "completion harvest must read only the raw array spine, ignoring the __index/__len trap");
   Expect(completions.front().label == "REAL",
          "completion harvest must return the real entry, not a metatable phantom");
 
-  const auto actions = host.QueryCodeActions("todo", source, 1, 0, 1, 0, &runtime_error);
+  const auto actions = QueryCodeActions(host, "todo", source, 1, 0, 1, 0, &runtime_error);
   Expect(actions.size() == 1,
          "code action harvest must read only the raw array spine, ignoring the metatable trap");
   Expect(actions.front().title == "REAL",
@@ -1772,7 +1769,7 @@ return ide.plugin({
   Expect(host.Reload(project_root), "many-args provider plugin should reload successfully");
 
   std::string runtime_error;
-  const auto actions = host.QueryCodeActions("todo", source, 1, 0, 1, 0, &runtime_error);
+  const auto actions = QueryCodeActions(host, "todo", source, 1, 0, 1, 0, &runtime_error);
   Expect(actions.size() == 1, "one code action should be harvested");
   Expect(actions.front().arguments.size() == 256,
          "code action arguments harvest must clamp to kMaxCodeActionArguments (256)");
@@ -1815,7 +1812,7 @@ return ide.plugin({
   Expect(host.Reload(project_root), "many-symbols provider plugin should reload successfully");
 
   std::string runtime_error;
-  const auto symbols = host.QueryDocumentSymbols("todo", source, &runtime_error);
+  const auto symbols = QueryDocumentSymbols(host, "todo", source, &runtime_error);
   Expect(symbols.size() == 8192,
          "document-symbol harvest must clamp to kMaxSymbolNodes (8192), not the raw array length");
 }
@@ -3504,6 +3501,40 @@ return ide.plugin({
   host.Shutdown();
 }
 
+void TestWorkspacePluginRuntimeSaysWhatIsWrongWithASyntaxFile() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path plugin = config_home / "microide" / "plugins" / "syntax";
+  const std::filesystem::path project_root = temp_dir.path() / "project";
+  WriteFile(project_root / "README.md", "syntax error fixture\n");
+  WriteFile(plugin / "init.lua", "return { id = \"syntax\" }\n");
+  WriteFile(plugin / "syntax" / "unreadable.lua", "return { filetype = \"a\", files = \"a\", rules = {} }\n");
+  WriteFile(plugin / "syntax" / "uncompilable.lua",
+            "return { filetype = \"b\", files = \"b\", rules = { { group = \"g\", pattern = \"(\" } } }\n");
+  ScopedPluginConfigHomeEnv config_env(config_home);
+
+  workspace::WorkspacePluginRuntime runtime;
+  std::vector<std::string> errors;
+  microide::plugin::PluginHost::Callbacks callbacks = MakePluginHostCallbacks();
+  callbacks.error_sink = [&](const std::string& error) { errors.push_back(error); };
+  runtime.SetCallbacks(std::move(callbacks));
+  bool clean = true;
+  runtime.ReloadAsync(project_root, microide::plugin::PluginHost::ProjectLocality{}, true,
+                      [&](bool ok) { clean = ok; });
+  Expect(!clean, "a syntax file with an error is no clean load");
+  Expect(errors.size() == 2, "the error sink has a line for each file");
+  const auto told = [&](std::string_view what) {
+    return std::any_of(errors.begin(), errors.end(),
+                       [&](const std::string& line) { return line.find(what) != std::string::npos; });
+  };
+  Expect(told("rules must not be empty"), "saying what is wrong with the file that cannot be read");
+  Expect(told("uncompilable.lua"), "and which file has the pattern that does not compile");
+  editor::runtime_syntax::ReloadDefinitions({}, nullptr);
+}
+
 void TestWorkspacePluginRuntimeLoadsSyntaxOffTheMainThread() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -4648,7 +4679,7 @@ return ide.plugin({
   Expect(host.Reload(project_root), "two-completion plugin should reload");
 
   std::string runtime_error;
-  const auto completions = host.QueryCompletions("todo", source, 1, 0, "", &runtime_error);
+  const auto completions = QueryCompletions(host, "todo", source, 1, 0, "", &runtime_error);
   Expect(completions.size() == 1,
          "a failing completion provider must not discard a healthy provider's candidates");
   Expect(!completions.empty() && completions.front().label == "HEALTHY",
@@ -4693,7 +4724,7 @@ return ide.plugin({
   Expect(host.Reload(project_root), "many-completion plugin should reload");
 
   std::string runtime_error;
-  const auto completions = host.QueryCompletions("todo", source, 1, 0, "", &runtime_error);
+  const auto completions = QueryCompletions(host, "todo", source, 1, 0, "", &runtime_error);
   Expect(completions.size() == 20000,
          "the per-query aggregate ceiling bounds the total across providers (15000+5000)");
 }
@@ -4735,7 +4766,7 @@ return ide.plugin({
   Expect(host.Reload(project_root), "nul-label plugin should reload");
 
   std::string runtime_error;
-  const auto completions = host.QueryCompletions("todo", source, 1, 0, "", &runtime_error);
+  const auto completions = QueryCompletions(host, "todo", source, 1, 0, "", &runtime_error);
   Expect(completions.size() == 1,
          "a candidate whose label carries an embedded NUL must be dropped, not truncated");
   Expect(!completions.empty() && completions.front().label == "clean",
@@ -4776,8 +4807,7 @@ return ide.plugin({
   Expect(host.Reload(project_root), "two-hover plugin should reload");
 
   PluginHost::HoverResult hover;
-  std::string hover_error;
-  Expect(host.QueryHover(project_root / "README.md", 1, 1, &hover, &hover_error),
+  Expect(QueryHover(host, project_root / "README.md", 1, 1, &hover),
          "a broken first hover provider must not mask a healthy later provider");
   Expect(hover.title == "OK" && hover.content == "from healthy",
          "the healthy provider's hover must be returned after the earlier failure");
@@ -4899,6 +4929,8 @@ void RegisterPluginHostTests(std::vector<TestCase>& tests) {
           TestPluginHostRoutesEventsThroughWorkerThread);
   AddTest(tests, "PluginHost/WorkspacePluginRuntimeLoadsSyntaxOffTheMainThread",
           TestWorkspacePluginRuntimeLoadsSyntaxOffTheMainThread);
+  AddTest(tests, "PluginHost/ASyntaxFileWithAnErrorSaysWhatIsWrong",
+          TestWorkspacePluginRuntimeSaysWhatIsWrongWithASyntaxFile);
   AddTest(tests, "PluginHost/DeferredWorkspaceEditCarriesStalenessGuard",
           TestPluginHostDeferredWorkspaceEditCarriesStalenessGuard);
   AddTest(tests, "PluginHost/DocumentSymbolConsumersDoNotSupersedeEachOther",

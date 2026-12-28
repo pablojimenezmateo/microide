@@ -961,6 +961,43 @@ return ide.plugin({
          "a document no plugin registered should be named in the refusal");
 }
 
+void TestWorkspaceShellShowsWhatIsWrongWithAPluginsChordsAndSyntaxFiles() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path plugin = config_home / "microide" / "plugins" / "mistaken";
+  const std::filesystem::path project_root = temp_dir.path() / "project";
+  WriteFile(project_root / "README.md", "mistaken plugin fixture\n");
+  WriteFile(plugin / "init.lua", R"(local ide = require("microide")
+return ide.plugin({
+  id = "mistaken",
+  setup = function(ctx)
+    ctx.commands.add("mistaken.run", function() end)
+    ctx.keybindings.add({ id = "nokey", action = "mistaken.run", key = "Ctrl+Nokey" })
+  end
+})
+)");
+  WriteFile(plugin / "syntax" / "wrong.lua", "return { filetype = \"a\", files = \"a\", rules = {} }\n");
+  ScopedPluginConfigHomeEnv scoped_plugin_config_home(config_home);
+
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, project_root, false, false),
+         "mistaken plugin fixture should open the project");
+  const auto lines_saying = [&](std::string_view channel, std::string_view what) {
+    const std::vector<std::string>* lines = WorkspaceShellTestAccess::OutputChannelEntries(shell, channel);
+    return lines == nullptr ? 0 : std::count_if(lines->begin(), lines->end(), [&](const std::string& line) {
+      return line.find(what) != std::string::npos;
+    });
+  };
+  Expect(lines_saying("plugins.log", "mistaken.nokey (Ctrl+Nokey) not registered") == 1,
+         "the Plugin Log the user opens names the chord that is refused");
+  Expect(lines_saying("plugins.error", "rules must not be empty") == 1,
+         "the Plugin Errors the user opens say what is wrong with the syntax file");
+  microide::editor::runtime_syntax::ReloadDefinitions({}, nullptr);
+}
+
 void TestWorkspaceShellVirtualDocumentsOpenAndRefresh() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path project_root = temp_dir.path() / "project";
@@ -1175,6 +1212,45 @@ return ide.plugin({ id = "late", setup = function(ctx) end })
   }
   Expect(!stale_toast, "no toast reports the previous reload's count");
   Expect(fresh_toast, "the toast reports this reload's count");
+}
+
+void TestWorkspaceShellAnOvertakenPluginsReloadStillReports() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path plugins_root = config_home / "microide" / "plugins";
+  const std::filesystem::path project_root = temp_dir.path() / "project";
+  WriteFile(project_root / "README.md", "reload fixture\n");
+  std::filesystem::create_directories(plugins_root);
+  ScopedPluginConfigHomeEnv scoped_plugin_config_home(config_home);
+
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, project_root, false, false),
+         "the project opens with no plugins");
+  WritePluginInit(
+      plugins_root, "late",
+      R"(local ide = require("microide")
+return ide.plugin({ id = "late", setup = function(ctx) end })
+)");
+  WorkspaceShellTestAccess::EnsurePluginWorkerStarted(shell);
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "plugins-reload"), "the reload is asked for");
+  Expect(WorkspaceShellTestAccess::ReloadPluginsIfPluginAssetsChanged(shell, true),
+         "the watcher sees the new files before the reload has ended");
+
+  const auto reports = [&]() {
+    const auto rows = WorkspaceShellTestAccess::ActiveNotifications(shell);
+    return std::count_if(rows.begin(), rows.end(), [](const auto& row) {
+      return row.message.find("Loaded 1 plugin") != std::string::npos;
+    });
+  };
+  Await(
+      [&] {
+        WorkspaceShellTestAccess::DrainPluginThreadActions(shell);
+        return reports() == 1;
+      },
+      "the reload that took over to report to the one who asked");
 }
 
 void TestWorkspaceShellAPluginThatFailsToLoadSaysSo() {
@@ -1785,6 +1861,55 @@ return ide.plugin({
 
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "sidebar-show other"), "another plugin view shows");
   Expect(WorkspaceShellTestAccess::PluginSidebarSelectedIndex(shell) == 0, "from its own first row");
+}
+
+void TestWorkspaceShellPluginSidebarSaysWhyARowDidNothing() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path project_root = temp_dir.path() / "project";
+  WriteFile(project_root / "README.md", "root\n");
+  WritePluginInit(config_home / "microide" / "plugins", "broken", R"(local ide = require("microide")
+return ide.plugin({
+  id = "broken",
+  setup = function(ctx)
+    ctx.sidebar.add({
+      id = "broken",
+      label = "Broken",
+      snapshot = function() return { { label = "Folder", collapsible = true, collapsed = true } } end,
+      on_toggle = function() error("cannot fold") end,
+      on_confirm = function() error("cannot open") end,
+    })
+    ctx.sidebar.add({
+      id = "plain",
+      label = "Plain",
+      snapshot = function() return { { label = "Group" } } end,
+    })
+  end
+})
+)");
+  ScopedPluginConfigHomeEnv scoped_plugin_config_home(config_home);
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, project_root, false, false), "the project opens");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "sidebar-show broken"), "the view shows");
+
+  const auto told = [&shell](std::string_view why) {
+    const auto& notices = WorkspaceShellTestAccess::ActiveNotifications(shell);
+    return std::ranges::any_of(notices, [why](const auto& notice) {
+      return notice.message.find(why) != std::string::npos;
+    });
+  };
+  Expect(!WorkspaceShellTestAccess::TogglePluginSidebarItem(shell), "a toggle that raises does not toggle");
+  Expect(told("cannot fold"), "and says why, above the rows that stay");
+  Expect(!WorkspaceShellTestAccess::OpenSelectedPluginSidebarItem(shell), "a confirm that raises opens nothing");
+  Expect(told("cannot open"), "and says why");
+  Expect(WorkspaceShellTestAccess::PluginSidebarItems(shell).size() == 1, "the rows are untouched");
+
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "sidebar-show plain"), "a view whose rows only group");
+  Expect(!WorkspaceShellTestAccess::OpenSelectedPluginSidebarItem(shell), "has nothing to open");
+  Expect(!told("no confirm action"), "and nothing to complain about");
 }
 
 void TestWorkspaceShellSignatureHelpPopupFromPluginProvider() {
@@ -5451,6 +5576,9 @@ return ide.plugin({
   WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
   Expect(!WorkspaceShellTestAccess::PromptSurfaceVisible(shell),
          "a non-renameable position must dismiss the rename prompt");
+  Expect(std::ranges::any_of(WorkspaceShellTestAccess::ActiveNotifications(shell),
+                             [](const auto& toast) { return toast.message == "You cannot rename this element"; }),
+         "and say why it went");
 }
 
 void TestWorkspaceShellServerApplyEditEditsOpenAndClosedFiles() {
@@ -8840,10 +8968,14 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/AVirtualDocumentInTwoPanesIsOneBuffer", TestAVirtualDocumentInTwoPanesIsOneBuffer);
   AddTest(tests, "WorkspaceShell/VirtualDocumentsOpenAndRefresh",
           TestWorkspaceShellVirtualDocumentsOpenAndRefresh);
+  AddTest(tests, "WorkspaceShell/PluginMistakesInChordsAndSyntaxFilesAreShown",
+          TestWorkspaceShellShowsWhatIsWrongWithAPluginsChordsAndSyntaxFiles);
   AddTest(tests, "WorkspaceShell/LoadsPluginsAndRunsBufferHooks",
           TestWorkspaceShellLoadsPluginsAndRunsBufferHooks);
   AddTest(tests, "WorkspaceShell/PluginsReloadReportsTheReloadItRan",
           TestWorkspaceShellPluginsReloadReportsTheReloadItRan);
+  AddTest(tests, "WorkspaceShell/AnOvertakenPluginsReloadStillReports",
+          TestWorkspaceShellAnOvertakenPluginsReloadStillReports);
   AddTest(tests, "WorkspaceShell/APluginThatFailsToLoadSaysSo", TestWorkspaceShellAPluginThatFailsToLoadSaysSo);
   AddTest(tests, "WorkspaceShell/PluginsReloadCommandRefreshesCommands",
           TestWorkspaceShellPluginsReloadCommandRefreshesCommands);
@@ -8859,6 +8991,8 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellPluginWatcherReloadsRuntimeSyntaxHighlighting);
   AddTest(tests, "WorkspaceShell/PluginSidebarKeepsItsRowWhenItIsRefreshed",
           TestWorkspaceShellPluginSidebarKeepsItsRowWhenItIsRefreshed);
+  AddTest(tests, "WorkspaceShell/PluginSidebarSaysWhyARowDidNothing",
+          TestWorkspaceShellPluginSidebarSaysWhyARowDidNothing);
   AddTest(tests, "WorkspaceShell/PluginSidebarOpensItems",
           TestWorkspaceShellPluginSidebarOpensItems);
   AddTest(tests, "WorkspaceShell/SignatureHelpPopupFromPluginProvider",

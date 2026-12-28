@@ -10,6 +10,7 @@
 #include <tuple>
 #include <utility>
 
+#include "util/PathMatch.h"
 #include "util/StringUtil.h"
 
 namespace microide::editor {
@@ -460,6 +461,12 @@ std::string FormatLocalTime(const char* format) {
   return std::string(buffer, written);
 }
 
+std::string TimezoneOffsetWithColon() {
+  std::string offset = FormatLocalTime("%z");
+  offset.insert(offset.size() - 2, ":");
+  return offset;
+}
+
 std::uint64_t SnippetRandomBits() {
   static thread_local std::mt19937_64 engine{std::random_device{}()};
   return engine();
@@ -484,7 +491,8 @@ std::string RandomHexDigits(std::size_t count) {
 
 std::optional<std::string> ResolveEditorSnippetVariable(const TextViewport& viewport,
                                                         const SelectionRange& trigger,
-                                                        std::string_view name) {
+                                                        std::string_view name,
+                                                        const std::filesystem::path& project_root) {
   const std::filesystem::path& path = viewport.path();
   const std::size_t line = std::min(trigger.start.line, viewport.lines().size() - 1);
   if (name == "TM_SELECTED_TEXT") {
@@ -502,7 +510,7 @@ std::optional<std::string> ResolveEditorSnippetVariable(const TextViewport& view
   if (name == "TM_LINE_NUMBER") {
     return std::to_string(trigger.start.line + 1);
   }
-  if (name == "TM_FILENAME" || name == "RELATIVE_FILEPATH") {
+  if (name == "TM_FILENAME") {
     return path.filename().string();
   }
   if (name == "TM_FILENAME_BASE") {
@@ -514,7 +522,16 @@ std::optional<std::string> ResolveEditorSnippetVariable(const TextViewport& view
   if (name == "TM_FILEPATH") {
     return path.string();
   }
-  if (name == "CLIPBOARD" || name == "WORKSPACE_NAME" || name == "WORKSPACE_FOLDER") {
+  if (name == "RELATIVE_FILEPATH") {
+    return util::RelativePathWithin(path, project_root).value_or(path.string());
+  }
+  if (name == "WORKSPACE_NAME") {
+    return project_root.filename().string();
+  }
+  if (name == "WORKSPACE_FOLDER") {
+    return project_root.string();
+  }
+  if (name == "CLIPBOARD") {
     return std::string{};
   }
   if (name == "CURSOR_INDEX") {
@@ -534,7 +551,7 @@ std::optional<std::string> ResolveEditorSnippetVariable(const TextViewport& view
   if (name == "CURRENT_HOUR") return FormatLocalTime("%H");
   if (name == "CURRENT_MINUTE") return FormatLocalTime("%M");
   if (name == "CURRENT_SECOND") return FormatLocalTime("%S");
-  if (name == "CURRENT_TIMEZONE_OFFSET") return FormatLocalTime("%z");
+  if (name == "CURRENT_TIMEZONE_OFFSET") return TimezoneOffsetWithColon();
   if (name == "CURRENT_SECONDS_UNIX") {
     return std::to_string(static_cast<long long>(std::time(nullptr)));
   }
@@ -961,14 +978,15 @@ bool ExpandSnippetAtSelection(TextViewport& viewport,
                               SnippetSessionState& session,
                               const SelectionRange& trigger_range,
                               std::string_view snippet_body,
-                              InsertedIndentation indentation) {
+                              InsertedIndentation indentation,
+                              const std::filesystem::path& project_root) {
   session.Reset(&viewport);
 
   const SelectionRange trigger = TextViewport::NormalizeRange(trigger_range);
   const std::string body = IndentInsertedText(viewport, trigger.start, snippet_body, indentation);
   const SnippetParseResult parsed =
       ParseSnippetBody(body, [&](std::string_view name) {
-        return ResolveEditorSnippetVariable(viewport, trigger, name);
+        return ResolveEditorSnippetVariable(viewport, trigger, name, project_root);
       });
 
   session.saved_secondary_carets = viewport.secondary_carets();

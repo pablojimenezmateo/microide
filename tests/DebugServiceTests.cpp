@@ -1307,6 +1307,66 @@ void TestDebugSessionVariablesTreeAndSetVariable() {
   manager.ShutdownAll();
 }
 
+void TestAConfigurationRefusedAfterTheLaunchEndsTheSession() {
+  TemporaryDirectory temp_dir;
+  const auto server_path = temp_dir.path() / "adapter.py";
+  WriteFile(server_path, std::string(MockAdapterSource()));
+  DapManager manager;
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(),
+                          MockAdapterCommand(server_path, "refuse_config_done"));
+  std::optional<DebugSession::State> ended;
+  std::string why;
+  DebugSession::Callbacks callbacks;
+  callbacks.on_terminated = [&](DebugSession::State state, const std::string& reason) {
+    ended = state;
+    why = reason;
+  };
+  LaunchConfig config;
+  config.type = "mock";
+  config.request = "launch";
+  Expect(manager.StartSession(config, std::move(callbacks)), "the session starts");
+  Expect(PollUntil(manager, [&]() { return ended.has_value(); }),
+         "a session whose adapter refuses its configuration ends, also when the launch was answered first");
+  Expect(ended == DebugSession::State::Failed && why == "not configured", "with the adapter's reason");
+  manager.ShutdownAll();
+}
+
+void TestARefusedValueSaysWhy() {
+  TemporaryDirectory temp_dir;
+  const auto server_path = temp_dir.path() / "adapter.py";
+  WriteFile(server_path, std::string(MockAdapterSource()));
+  microide::workspace::WorkspaceContext context;
+  context.current_project_state.root = temp_dir.path();
+  microide::workspace::DebugService service;
+  std::vector<std::string> errors;
+  service.Configure(context, microide::workspace::DebugService::Operations{
+                                 .notify_error = [&](const std::string& message) { errors.push_back(message); }});
+  DapManager& manager = service.CurrentDapManager();
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "variables"));
+  LaunchConfig config;
+  config.type = "mock";
+  config.request = "launch";
+  Expect(service.StartDebugging(config), "the session starts");
+  DebugVariablesModel& variables = context.current_project_state.debug_variables;
+  const auto x_row = [&]() {
+    return static_cast<std::size_t>(
+        std::ranges::find(variables.Rows(), "x", &microide::workspace::DebugVariableRowView::display_name) -
+        variables.Rows().begin());
+  };
+  Expect(PollUntil(manager, [&]() { return x_row() < variables.Rows().size(); }), "the stop shows x");
+  const auto set_x = [&](const char* value) {
+    service.BeginVariableEdit(x_row());
+    variables.EditBuffer().SetText(value);
+    service.CommitVariableEdit();
+    Expect(PollUntil(manager, [&]() { return manager.PendingRequestCount() == 0; }), "the adapter answers");
+    return variables.Rows()[x_row()].display_value;
+  };
+  Expect(set_x("5") == "5" && errors.empty(), "a value the adapter takes is shown, and nothing is said");
+  Expect(set_x("refused") == "5", "a value it refuses leaves the old one");
+  Expect(errors == std::vector<std::string>{"Cannot set x: not an int"}, "and the adapter's reason is told");
+  service.StopAllDebugging();
+}
+
 void TestDebugSessionSetVariableGatedOnCapability() {
   TemporaryDirectory temp_dir;
   const auto server_path = temp_dir.path() / "adapter.py";
@@ -4063,6 +4123,9 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "DebugService/HoverModelBehavior", TestDebugHoverModelBehavior);
   AddTest(tests, "DebugService/SessionSetVariableGatedOnCapability",
           TestDebugSessionSetVariableGatedOnCapability);
+  AddTest(tests, "DebugService/AConfigurationRefusedAfterTheLaunchEndsTheSession",
+          TestAConfigurationRefusedAfterTheLaunchEndsTheSession);
+  AddTest(tests, "DebugService/ARefusedValueSaysWhy", TestARefusedValueSaysWhy);
   AddTest(tests, "DebugService/VariablesModelTreeBehavior", TestDebugVariablesModelTreeBehavior);
   AddTest(tests, "DebugService/VariablesSelectionStaysOnItsValueWhenChildrenArrive",
           TestDebugVariablesSelectionStaysOnItsValueWhenChildrenArrive);

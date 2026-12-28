@@ -17,17 +17,6 @@
 #include "workspace/coordinators/WorkspaceMenuCoordinator.h"
 
 namespace microide::workspace {
-namespace {
-
-bool OptionalRectsEqual(const std::optional<SDL_FRect>& lhs,
-                        const std::optional<SDL_FRect>& rhs) {
-  if (!lhs.has_value() || !rhs.has_value()) {
-    return lhs.has_value() == rhs.has_value();
-  }
-  return RectsEqual(*lhs, *rhs);
-}
-
-}
 
 ChromeMouseCoordinator::ChromeMouseCoordinator(ProjectWorkspaceState& state,
                                                MenuSurfaceState& menu_state,
@@ -229,23 +218,6 @@ bool ChromeMouseCoordinator::HandleMenuButtonDown(const SDL_Event& event,
       return true;
     }
 
-    if (const auto submenu_rect = operations_.active_submenu_rect(layout.menu_bar);
-        submenu_rect.has_value() && Contains(*submenu_rect, event.button.x, event.button.y)) {
-      const auto items = operations_.menu_items(menu_state_.active_submenu_id);
-      if (const auto row =
-              operations_.hit_test_popup_row(items, *submenu_rect, event.button.x, event.button.y);
-          row.has_value()) {
-        const bool enabled = !row->separator && row->index < items.size() &&
-                             operations_.is_menu_item_enabled(items[row->index]);
-        menu_state_.active_submenu_item_index = enabled ? static_cast<int>(row->index) : -1;
-        if (enabled) {
-          services_.menus.ExecuteMenuItem(menu_state_.active_submenu_id, row->index);
-        }
-      }
-      operations_.request_frame();
-      return true;
-    }
-
     if (const auto popup_rect =
             operations_.compute_popup_menu_rect(layout.menu_bar, menu_state_.active_menu_id);
         popup_rect.has_value() && Contains(*popup_rect, event.button.x, event.button.y)) {
@@ -309,7 +281,6 @@ ChromeMouseCoordinator::PopupRowHover ChromeMouseCoordinator::HoveredPopupRow(
   const auto hit = operations_.hit_test_popup_row(items, popup_rect, x, y);
   if (hit.has_value()) {
     hover.index = static_cast<int>(hit->index);
-    hover.rect = hit->rect;
     hover.enabled = !hit->separator && hit->index < items.size() &&
                     operations_.is_menu_item_enabled(items[hit->index]);
   }
@@ -343,58 +314,18 @@ bool ChromeMouseCoordinator::HandleMenuMotion(const SDL_Event& event,
     return true;
   }
 
-  if (const auto submenu_rect = operations_.active_submenu_rect(layout.menu_bar);
-      submenu_rect.has_value() && Contains(*submenu_rect, event.motion.x, event.motion.y)) {
-    const int previous_hovered_index = menu_state_.hovered_submenu_row_index;
-    const int previous_active_index = menu_state_.active_submenu_item_index;
-    const auto items = operations_.menu_items(menu_state_.active_submenu_id);
-    const auto [hovered_index, hovered_enabled, hovered_rect] =
-        HoveredPopupRow(items, *submenu_rect, event.motion.x, event.motion.y);
-    menu_state_.active_submenu_item_index = hovered_enabled ? hovered_index : -1;
-    menu_state_.hovered_submenu_row_index = hovered_index;
-    RequestFrameIfPopupRowsChanged({previous_hovered_index, previous_active_index},
-                                   {hovered_index, menu_state_.active_submenu_item_index});
-    return true;
-  }
-
   if (const auto popup_rect =
           operations_.compute_popup_menu_rect(layout.menu_bar, menu_state_.active_menu_id);
       popup_rect.has_value() && Contains(*popup_rect, event.motion.x, event.motion.y)) {
     const int previous_hovered_index = menu_state_.hovered_popup_row_index;
     const int previous_active_index = menu_state_.active_menu_item_index;
-    const MenuId previous_submenu_id = menu_state_.active_submenu_id;
-    const std::optional<SDL_FRect> previous_submenu_anchor = menu_state_.active_submenu_anchor_rect;
     const auto items = operations_.menu_items(menu_state_.active_menu_id);
-    const auto [hovered_index, hovered_enabled, hovered_rect] =
+    const auto [hovered_index, hovered_enabled] =
         HoveredPopupRow(items, *popup_rect, event.motion.x, event.motion.y);
-    const MenuSpec* menu = operations_.find_menu_spec(menu_state_.active_menu_id);
-    if (hovered_enabled && menu != nullptr) {
-      const MenuItemSpec& spec = items[hovered_index];
-      if (spec.submenu != MenuId::None) {
-        menu_state_.active_submenu_id = spec.submenu;
-        menu_state_.active_submenu_item_index = -1;
-        menu_state_.hovered_submenu_row_index = -1;
-        menu_state_.active_submenu_anchor_rect = hovered_rect;
-      } else {
-        menu_state_.active_submenu_id = MenuId::None;
-        menu_state_.active_submenu_item_index = -1;
-        menu_state_.hovered_submenu_row_index = -1;
-        menu_state_.active_submenu_anchor_rect.reset();
-      }
-    } else {
-      menu_state_.active_submenu_id = MenuId::None;
-      menu_state_.active_submenu_item_index = -1;
-      menu_state_.hovered_submenu_row_index = -1;
-      menu_state_.active_submenu_anchor_rect.reset();
-    }
     menu_state_.active_menu_item_index = hovered_enabled ? hovered_index : -1;
     menu_state_.hovered_popup_row_index = hovered_index;
     RequestFrameIfPopupRowsChanged({previous_hovered_index, previous_active_index},
                                    {hovered_index, menu_state_.active_menu_item_index});
-    if (previous_submenu_id != menu_state_.active_submenu_id ||
-        !OptionalRectsEqual(previous_submenu_anchor, menu_state_.active_submenu_anchor_rect)) {
-      operations_.request_frame();
-    }
     return true;
   }
 
@@ -584,13 +515,11 @@ ChromeMouseCoordinator& WorkspaceShell::MakeChromeMouseCoordinator() {
                 util::Log("microide quit: the title bar's close button");
                 RequestQuit();
               },
-          .active_submenu_rect = [this](const SDL_FRect& rect) { return ActiveSubmenuRect(rect); },
           .hit_test_popup_row = [](std::span<const MenuItemSpec> items, const SDL_FRect& popup_rect, float x,
                                    float y) { return HitTestPopupRow(items, popup_rect, x, y); },
           .is_menu_item_enabled = [this](const MenuItemSpec& item) { return IsMenuItemEnabled(item); },
           .compute_popup_menu_rect = [this](const SDL_FRect& menu_bar,
                                             MenuId id) { return ComputePopupMenuRect(menu_bar, id); },
-          .find_menu_spec = [](MenuId id) { return WorkspaceShell::FindMenuSpec(id); },
           .menu_items = [this](MenuId id) { return MenuItems(id); },
           .move_buffer_search_selection = [this](int delta) { MoveBufferSearchSelection(delta); },
           .replace_current_buffer_search_match = [this]() { ReplaceCurrentBufferSearchMatch(); },

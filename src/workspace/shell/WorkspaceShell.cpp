@@ -149,7 +149,6 @@ std::span<const MenuItemSpec> WorkspaceShell::MenuItems(MenuId id) const {
           .arg_count = settings ? std::size_t{0} : std::size_t{1},
           .separator = false,
           .checkable = !settings,
-          .submenu = MenuId::None,
           .command_name = {},
       });
     }
@@ -212,7 +211,6 @@ std::span<const MenuItemSpec> WorkspaceShell::MenuItems(MenuId id) const {
             .arg_count = 0,
             .separator = false,
             .checkable = false,
-            .submenu = MenuId::None,
             .command_name = {},
         },
         MenuItemSpec{
@@ -223,7 +221,6 @@ std::span<const MenuItemSpec> WorkspaceShell::MenuItems(MenuId id) const {
             .arg_count = 0,
             .separator = false,
             .checkable = false,
-            .submenu = MenuId::None,
             .command_name = {},
         },
         MenuItemSpec{
@@ -234,7 +231,6 @@ std::span<const MenuItemSpec> WorkspaceShell::MenuItems(MenuId id) const {
             .arg_count = 0,
             .separator = false,
             .checkable = false,
-            .submenu = MenuId::None,
             .command_name = {},
         },
     });
@@ -324,7 +320,6 @@ std::span<const MenuItemSpec> WorkspaceShell::MenuItems(MenuId id) const {
           .arg_count = 0,
           .separator = true,
           .checkable = false,
-          .submenu = MenuId::None,
           .command_name = {},
       });
     }
@@ -344,7 +339,6 @@ std::span<const MenuItemSpec> WorkspaceShell::MenuItems(MenuId id) const {
         .arg_count = 0,
         .separator = false,
         .checkable = false,
-        .submenu = MenuId::None,
         .command_name = entry.command_name,
     });
   }

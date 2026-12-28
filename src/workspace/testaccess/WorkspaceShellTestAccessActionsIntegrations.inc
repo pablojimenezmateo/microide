@@ -189,10 +189,6 @@
     const auto layout = shell.CurrentWorkspaceLayout();
     return layout.has_value() ? shell.ComputePopupMenuRect(layout->menu_bar, id) : std::nullopt;
   }
-  static void OpenSubmenuForTest(WorkspaceShell& shell, WorkspaceShell::MenuId id,
-                                 const SDL_FRect& anchor_rect) {
-    shell.MakeMenuCoordinator().OpenSubmenu(id, anchor_rect);
-  }
   static int ActiveMenuItemIndex(const WorkspaceShell& shell) { return shell.context_.menu_state.active_menu_item_index; }
   static void SetActiveMenuItemIndexForTest(WorkspaceShell& shell, int index) {
     shell.context_.menu_state.active_menu_item_index = index;

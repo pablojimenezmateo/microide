@@ -98,8 +98,8 @@ const GitSidebarEntry* SidebarCoordinator::GitEntry(const std::size_t entry_inde
   return &state_.sidebar.git.entries[entry_index];
 }
 
-void SidebarCoordinator::ReportGitMessage(const NotificationService::Tone tone,
-                                         std::string message) const {
+void SidebarCoordinator::ReportMessage(const NotificationService::Tone tone,
+                                      std::string message) const {
   if (message.empty()) {
     return;
   }
@@ -117,10 +117,10 @@ void SidebarCoordinator::ReportDisabledGitAction(const GitSidebarActionId action
   if (entry == nullptr) {
     return;
   }
-  ReportGitMessage(NotificationService::Tone::Warning,
-                   GitSidebarDisabledActionMessage(action, *entry,
-                                                   state_.sidebar.git.repo_available,
-                                                   state_.sidebar.git.supports_mutations));
+  ReportMessage(NotificationService::Tone::Warning,
+                GitSidebarDisabledActionMessage(action, *entry,
+                                                state_.sidebar.git.repo_available,
+                                                state_.sidebar.git.supports_mutations));
 }
 
 std::string_view SidebarCoordinator::GitEntryLabel(const GitSidebarEntry& entry) {
@@ -131,8 +131,8 @@ std::string_view SidebarCoordinator::GitEntryLabel(const GitSidebarEntry& entry)
 
 void SidebarCoordinator::ReportGitOperationFailure(const std::string_view verb, const GitSidebarEntry& entry,
                                                    const std::string_view reason) const {
-  ReportGitMessage(NotificationService::Tone::Error, "Failed to " + std::string(verb) + " " +
-                                                         std::string(GitEntryLabel(entry)) + ": " + std::string(reason));
+  ReportMessage(NotificationService::Tone::Error, "Failed to " + std::string(verb) + " " +
+                                                      std::string(GitEntryLabel(entry)) + ": " + std::string(reason));
 }
 
 void SidebarCoordinator::MoveSimpleListSelection(
@@ -294,8 +294,8 @@ bool SidebarCoordinator::DispatchGitSidebarAction(const GitSidebarActionId actio
         state_.surface.focus = FocusTarget::Editor;
         return true;
       }
-      ReportGitMessage(NotificationService::Tone::Error,
-                       "Could not open the merge view for " + std::string(GitEntryLabel(*entry)));
+      ReportMessage(NotificationService::Tone::Error,
+                    "Could not open the merge view for " + std::string(GitEntryLabel(*entry)));
       return false;
     case GitSidebarActionId::Diff:
       if (!availability.diff) {
@@ -321,16 +321,16 @@ bool SidebarCoordinator::DispatchGitSidebarAction(const GitSidebarActionId actio
           state_.surface.focus = FocusTarget::Editor;
           return true;
         }
-        ReportGitMessage(NotificationService::Tone::Error,
-                         "Could not open the diff for " + std::string(GitEntryLabel(*entry)));
+        ReportMessage(NotificationService::Tone::Error,
+                      "Could not open the diff for " + std::string(GitEntryLabel(*entry)));
         return false;
       }
       if (operations_.open_working_tree_comparison(entry->path, "HEAD", "HEAD")) {
         state_.surface.focus = FocusTarget::Editor;
         return true;
       }
-      ReportGitMessage(NotificationService::Tone::Error,
-                       "Could not open the diff for " + std::string(GitEntryLabel(*entry)));
+      ReportMessage(NotificationService::Tone::Error,
+                    "Could not open the diff for " + std::string(GitEntryLabel(*entry)));
       return false;
     case GitSidebarActionId::DefaultView:
       if (!availability.default_view) {
@@ -417,9 +417,8 @@ bool SidebarCoordinator::OpenPluginItem(KeyboardAfterOpen keyboard) {
   std::string error_message;
   const bool confirmed =
       plugin_runtime_.Host().ConfirmSidebarItem(state_.sidebar.view_id, item, &error_message);
-  if (!confirmed && !error_message.empty()) {
-    state_.sidebar.plugin.error = std::move(error_message);
-    RecomputePluginSidebarPlaceholder();
+  if (!confirmed) {
+    ReportMessage(NotificationService::Tone::Warning, std::move(error_message));
   }
   if (confirmed && state_.sidebar.temporary) {
     RestorePrevious();
@@ -448,10 +447,7 @@ bool SidebarCoordinator::TogglePluginItem() {
   const bool toggled =
       plugin_runtime_.Host().ToggleSidebarItem(state_.sidebar.view_id, item, &error_message);
   if (!toggled) {
-    if (!error_message.empty()) {
-      state_.sidebar.plugin.error = std::move(error_message);
-      RecomputePluginSidebarPlaceholder();
-    }
+    ReportMessage(NotificationService::Tone::Warning, std::move(error_message));
     return false;
   }
   RefreshPlugin();
@@ -486,7 +482,7 @@ bool SidebarCoordinator::StageAllGitEntries() {
   affected_paths.erase(std::unique(affected_paths.begin(), affected_paths.end()),
                        affected_paths.end());
   if (const project::GitChange staged = project::GitStageAll(project_root_, state_.launcher()); !staged.ok) {
-    ReportGitMessage(NotificationService::Tone::Error, "Failed to stage all changes: " + staged.reason);
+    ReportMessage(NotificationService::Tone::Error, "Failed to stage all changes: " + staged.reason);
     return false;
   }
   for (const auto& path : affected_paths) {
@@ -542,10 +538,10 @@ bool SidebarCoordinator::DiscardAllGitEntries() {
     if (!operations_.has_dirty_editor_tabs_for_path(path, &blocking_label)) {
       continue;
     }
-    ReportGitMessage(NotificationService::Tone::Warning,
-                     blocking_label.empty()
-                         ? std::string("Save or close dirty tabs before discarding")
-                         : "Save or close dirty tabs before discarding " + blocking_label);
+    ReportMessage(NotificationService::Tone::Warning,
+                  blocking_label.empty()
+                      ? std::string("Save or close dirty tabs before discarding")
+                      : "Save or close dirty tabs before discarding " + blocking_label);
     return false;
   }
 
@@ -560,7 +556,7 @@ bool SidebarCoordinator::DiscardAllGitEntries() {
 
   if (const project::GitChange discarded = project::GitDiscardAll(project_root_, state_.launcher(), false);
       !discarded.ok) {
-    ReportGitMessage(NotificationService::Tone::Error, "Failed to discard all changes: " + discarded.reason);
+    ReportMessage(NotificationService::Tone::Error, "Failed to discard all changes: " + discarded.reason);
     return false;
   }
 
@@ -569,10 +565,10 @@ bool SidebarCoordinator::DiscardAllGitEntries() {
   }
 
   if (trash_failures > 0) {
-    ReportGitMessage(NotificationService::Tone::Error,
-                     "Discarded tracked changes; " + std::to_string(trash_failures) +
-                         (trash_failures == 1 ? " untracked file could not be moved to the trash"
-                                              : " untracked files could not be moved to the trash"));
+    ReportMessage(NotificationService::Tone::Error,
+                  "Discarded tracked changes; " + std::to_string(trash_failures) +
+                      (trash_failures == 1 ? " untracked file could not be moved to the trash"
+                                           : " untracked files could not be moved to the trash"));
   }
 
   for (const auto& path : affected_paths) {
@@ -649,10 +645,10 @@ bool SidebarCoordinator::DiscardGitEntry(const std::size_t entry_index,
 
   std::string blocking_label;
   if (operations_.has_dirty_editor_tabs_for_path(entry->path, &blocking_label)) {
-    ReportGitMessage(NotificationService::Tone::Warning,
-                     blocking_label.empty()
-                         ? std::string("Save or close dirty tabs before discarding")
-                         : "Save or close dirty tabs before discarding " + blocking_label);
+    ReportMessage(NotificationService::Tone::Warning,
+                  blocking_label.empty()
+                      ? std::string("Save or close dirty tabs before discarding")
+                      : "Save or close dirty tabs before discarding " + blocking_label);
     return false;
   }
   const bool staged_new_file = entry->status == project::GitFileStatus::Added &&

@@ -475,7 +475,8 @@ bool CompletionAssist::ApplySelectedCompletion() {
   if (snippet_tab != nullptr) {
     viewport->BeginUndoGroup();
     inserted = editor::ExpandSnippetAtSelection(*viewport, snippet_tab->snippet_session,
-                                                replacement_range, item.insert_text, indentation);
+                                                replacement_range, item.insert_text, indentation,
+                                                host_.context().current_project_state.root);
     if (!inserted && viewport->UndoGroupActive()) {
       viewport->EndUndoGroup();
     }

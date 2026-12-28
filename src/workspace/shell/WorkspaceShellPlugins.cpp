@@ -252,12 +252,13 @@ bool WorkspaceShell::ReloadPluginsForCurrentProject(PluginReloadRequest request)
   util::StartupTrace::Scope trace_scope("WorkspaceShell::ReloadPluginsForCurrentProject");
   util::PerformanceTrace::Scope perf_scope("WorkspaceShell::ReloadPluginsForCurrentProject");
   ++reload_plugins_invocation_count_;
+  const std::filesystem::path project_root = context_.current_project_state.root;
+  request = owed_plugin_reload_.Join(project_root, request);
   if (startup_options_.plugins_disabled()) {
     request.syntax_definitions = false;
   }
   plugin_runtime_.Host().SetDisabledPlugins(context_.disabled_plugin_ids);
   const std::uint64_t generation = reload_plugins_invocation_count_;
-  const std::filesystem::path project_root = context_.current_project_state.root;
   const auto plugin_error_count = [this]() {
     const std::vector<std::string>* entries = OutputChannelEntries("plugins.error");
     return entries != nullptr ? entries->size() : std::size_t{0};
@@ -272,6 +273,7 @@ bool WorkspaceShell::ReloadPluginsForCurrentProject(PluginReloadRequest request)
             project_root != context_.current_project_state.root) {
           return;
         }
+        owed_plugin_reload_.Settle();
         ConsumeReloadResult(request, clean_reload);
         if (const std::size_t errors_after = plugin_error_count();
             !request.announce && errors_after > errors_before) {
@@ -305,11 +307,11 @@ void WorkspaceShell::ConsumeReloadResult(PluginReloadRequest request, bool clean
     RefreshPluginEditorEventInterest();
   }
   if (const auto& contributed = plugin_runtime_.Host().ContributedKeybindings(); !contributed.empty()) {
-    for (const ShadowedKeybinding& shadowed : ShadowedContributedKeybindings(
+    for (const RefusedKeybinding& refused : RefusedContributedKeybindings(
              contributed, context_.disabled_keybinding_ids,
              ParseSkipShellList(GetSettingValue("terminal.commands_to_skip_shell")))) {
-      plugin_runtime_.AppendLog("keybinding " + shadowed.id + " (" + shadowed.chord + ") not registered: " +
-                                shadowed.held_by + " already uses " + shadowed.chord);
+      output_channels_.AppendLine("plugins.log", "Plugin Log",
+                                  "keybinding " + refused.id + " (" + refused.chord + ") not registered: " + refused.why);
     }
   }
   {
@@ -415,9 +417,8 @@ bool WorkspaceShell::ReloadPluginsIfPluginAssetsChanged(bool force_check) {
   }
 
   ReloadPluginsForCurrentProject();
-  const std::string summary = "Detected plugin asset changes: " + PluginRuntimeReloadSummary();
-  output_channels_.AppendLine("plugins.log", "Plugin Log", summary);
-  plugin_runtime_.AppendLog(summary);
+  output_channels_.AppendLine("plugins.log", "Plugin Log",
+                              "Detected plugin asset changes: " + PluginRuntimeReloadSummary());
   return true;
 }
 

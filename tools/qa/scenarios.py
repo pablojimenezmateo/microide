@@ -124,15 +124,6 @@ def _click_rows(app: q.App, where: str, reopen: Callable[[], None], owner_prefix
         app.settle(0.12)
         app.check(f"{where}: click {name}")
         menu = app.ui()["menu"]
-        if menu["open"] and menu.get("submenu"):
-            # A submenu row opens its submenu; its own rows get the same sweep.
-            submenu = menu["submenu"]
-            app.key("Escape")
-            app.settle(0.1)
-            _click_rows(app, f"{where} > {label}",
-                        lambda: (reopen(), app.hover_named(name), app.settle(0.15)),
-                        f"menu-item:{submenu}/")
-            continue
         locator = name.split(":", 1)[1]
         app.expect(menu["rowsRun"] == before + 1 and menu["lastRun"] == locator,
                    f"{where}: clicking {name} runs it (ran {menu['lastRun']!r}, "
@@ -405,7 +396,7 @@ FLOW_MODULES: tuple[str, ...] = (
     "flows_matrix", "flows_languages", "flows_integration", "flows_plugin_api", "flows_commands",
     "flows_settings", "flows_inputs", "flows_surfaces", "flows_panes", "flows_tree", "flows_effects", "flows_lifecycle", "flows_diff", "flows_debugger", "flows_layout",
     "flows_views", "flows_scrollbars", "flows_files", "flows_tabs", "flows_editor_views", "flows_review", "flows_actions", "flows_interactions", "flows_journeys", "flows_edit_transactions", "flows_replace_matrix", "flows_format_transactions",
-    "flows_selection", "flows_find_state", "flows_caret_state", "flows_cursor", "flows_agents", "flows_notes", "flows_notes_history", "flows_plugin_language", "flows_watch", "flows_markdown_view", "flows_cli", "flows_server", "flows_server_tree", "flows_host", "flows_notes_sync", "flows_state_records", "flows_commit", "flows_terminal",
+    "flows_selection", "flows_find_state", "flows_caret_state", "flows_cursor", "flows_agents", "flows_notes", "flows_notes_history", "flows_plugin_language", "flows_watch", "flows_markdown_view", "flows_cli", "flows_server", "flows_server_tree", "flows_host", "flows_notes_sync", "flows_state_records", "flows_commit", "flows_terminal", "flows_plugin_mistakes", "flows_lsp_answers", "flows_control", "flows_scripted_debug",
 )
 
 _on_disk = {path.stem for path in Path(__file__).resolve().parent.glob("flows_*.py")} - {"flows_common"}

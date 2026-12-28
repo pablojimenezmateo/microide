@@ -316,15 +316,6 @@ std::optional<WorkspaceShell::CursorKind> WorkspaceShell::CursorKindOverModalsAn
   }
 
   if (context_.menu_state.menu_bar_open) {
-    if (const auto popup_rect = ActiveSubmenuRect(layout.menu_bar); popup_rect.has_value()) {
-      const auto items = MenuItems(context_.menu_state.active_submenu_id);
-      if (const auto hit = HitTestPopupRow(items, *popup_rect, x, y); hit.has_value()) {
-        return row_cursor(items, *hit);
-      }
-      if (Contains(*popup_rect, x, y)) {
-        return CursorKind::Default;
-      }
-    }
     if (const auto popup_rect =
             ComputePopupMenuRect(layout.menu_bar, context_.menu_state.active_menu_id);
         popup_rect.has_value()) {

@@ -400,12 +400,10 @@ void WorkspaceShell::ControlUiMenus(const WorkspaceLayout& layout, ControlUiElem
       AddControlUiElement(out, kMenuItem, owner + "/" + label, row.rect, label);
       out.back().enabled = row.enabled;
       out.back().active = row.hovered;
-      if (items[row.index].submenu == MenuId::None) {
-        for (const ActionSpec& spec : WorkspaceCommandSpecs()) {
-          if (spec.id == items[row.index].action) {
-            out.back().command = std::string(spec.command_name.empty() ? spec.label : spec.command_name);
-            break;
-          }
+      for (const ActionSpec& spec : WorkspaceCommandSpecs()) {
+        if (spec.id == items[row.index].action) {
+          out.back().command = std::string(spec.command_name.empty() ? spec.label : spec.command_name);
+          break;
         }
       }
     }
@@ -413,12 +411,6 @@ void WorkspaceShell::ControlUiMenus(const WorkspaceLayout& layout, ControlUiElem
   if (menus.menu_bar_open) {
     if (const auto popup = ComputePopupMenuRect(layout.menu_bar, menus.active_menu_id); popup.has_value()) {
       add_rows(MenuItems(menus.active_menu_id), menus.active_menu_item_index, *popup, menu_name(menus.active_menu_id));
-    }
-    if (menus.active_submenu_id != MenuId::None) {
-      if (const auto submenu = ActiveSubmenuRect(layout.menu_bar); submenu.has_value()) {
-        add_rows(MenuItems(menus.active_submenu_id), menus.active_submenu_item_index, *submenu,
-                 menu_name(menus.active_submenu_id));
-      }
     }
   }
   if (menus.tree_context_menu.open) {

@@ -18,20 +18,4 @@ std::optional<PopupRowGeometry> HitTestPopupRow(std::span<const MenuItemSpec> it
   return hit;
 }
 
-std::optional<SDL_FRect> PopupRowRectByIndex(std::span<const MenuItemSpec> items, const SDL_FRect& popup_rect,
-                                             std::size_t index) {
-  if (index >= items.size()) {
-    return std::nullopt;
-  }
-  std::optional<SDL_FRect> found;
-  ForEachPopupRow(items, popup_rect, [&](std::size_t i, const SDL_FRect& rect) {
-    if (i == index) {
-      found = rect;
-      return false;
-    }
-    return true;
-  });
-  return found;
-}
-
 }

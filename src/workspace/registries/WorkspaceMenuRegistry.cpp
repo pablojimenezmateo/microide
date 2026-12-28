@@ -14,14 +14,13 @@ MenuItemSpec MenuItem(ActionId action,
                       std::string_view accelerator = {},
                       std::array<std::string_view, 2> args = {},
                       std::size_t arg_count = 0,
-                      bool checkable = false,
-                      MenuId submenu = MenuId::None) {
-  return MenuItemSpec{action, label, accelerator, args, arg_count, false, checkable, submenu, {}};
+                      bool checkable = false) {
+  return MenuItemSpec{action, label, accelerator, args, arg_count, false, checkable, {}};
 }
 
 MenuItemSpec MenuSeparator() {
   return MenuItemSpec{
-      ActionId::Colorscheme, {}, {}, {}, 0, true, false, MenuId::None, {}};
+      ActionId::Colorscheme, {}, {}, {}, 0, true, false, {}};
 }
 
 }

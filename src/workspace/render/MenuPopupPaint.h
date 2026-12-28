@@ -17,8 +17,6 @@ constexpr DerivedSurface MenuPopupSurface(MenuPopupSlot slot) {
   switch (slot) {
     case MenuPopupSlot::Popup:
       return DerivedSurface::MenuPopup;
-    case MenuPopupSlot::Submenu:
-      return DerivedSurface::MenuSubmenu;
     case MenuPopupSlot::Overflow:
       return DerivedSurface::MenuOverflowPopup;
     case MenuPopupSlot::Context:

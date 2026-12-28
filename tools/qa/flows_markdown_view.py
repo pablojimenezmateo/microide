@@ -163,9 +163,158 @@ def flow_markdown_view_links(app: q.App) -> None:
     step(app, "follow a file link", 0.2)
 
 
+def flow_markdown_source_links(app: q.App) -> None:
+    """Ctrl+click in the source follows the link under the pointer, whichever way
+    it is written, to its end and not past it; what only looks like a link does
+    nothing; a heading is found by its slug, the second of a name by its number."""
+    assert app.project is not None
+    write(app, "docs/code.txt", "one\ntwo\nthree\nfour\n")
+    write(app, "docs/run.sh", "#!/bin/sh\n")
+    (app.project / "docs" / "tool").write_bytes(b"\x7fELF\x00\x01")
+    (app.project / "docs" / "tool").chmod(0o755)
+    urls = ("See https://a.example/x(y), and (https://b.example/z).",
+            "<https://c.example/auto> or <qa@example.com>",
+            '[t]( https://d.example/(p)?q "title" ) end',
+            "[sp](<https://e.example/a b>) end",
+            "[ref]: https://f.example/ref 'title'",
+            "[ang]: <https://g.example/ref>",
+            "`` a ` https://no.example/code `` and `https://no.example/two`",
+            "\\[no](https://h.example/bare) [open](https://i.example/open",
+            "[![img](https://no.example/i.png)](https://j.example/outer)")
+    places = ("[line](code.txt#L3)", "[both](code.txt:2:3)", "[top](#dup)", "[second](#dup-1)", "[gone](#nowhere)",
+              "[missing](nothing.txt)", "[prog](tool)", "[root](/etc/hostname)", "[out](../../outside.txt)", "[empty]()", "[scheme](foo:bar)")
+    text = "\n".join((*urls, *places, "", "# Dup", "", "text", "", "# Dup")) + "\n"
+    open_file(app, "docs/source.md", text)
+    lines = text.split("\n")
+
+    def follow(at: str, into: int = 2) -> None:
+        line = next(n for n, row in enumerate(lines, 1) if at in row)
+        app.click_text(line, lines[line - 1].index(at) + into, modifiers=("ctrl",))
+    for at, url in (("https://a.", "https://a.example/x(y)"), ("https://b.", "https://b.example/z"),
+                    ("https://c.", "https://c.example/auto"), ("qa@", "mailto:qa@example.com"),
+                    ("[t]", "https://d.example/(p)?q"), ("[sp]", "https://e.example/a b"),
+                    ("[ref]", "https://f.example/ref"), ("[ang]", "https://g.example/ref"),
+                    ("https://h.", "https://h.example/bare"), ("https://i.", "https://i.example/open"),
+                    ("](https://j.", "https://j.example/outer")):
+        before = len(_opened(app))
+        follow(at)
+        app.wait_until(lambda before=before: len(_opened(app)) > before, 3.0, f"{at} to go to the desktop")
+        app.expect(_opened(app)[before:] == [url], f"{at} is {url}", f"{_opened(app)[before:]}")
+    step(app, "web links from the source", 0.2)
+    before = len(_opened(app))
+    for at in ("https://no.example/code", "https://no.example/two", ", and (", " end", "[empty]", "[scheme]"):
+        follow(at)
+        app.settle(0.1)
+    app.expect(len(_opened(app)) == before, "code, text and links to nothing go nowhere", f"{_opened(app)[before:]}")
+
+    for at, caret in (("[line]", (3, 1)), ("[both]", (2, 3))):
+        follow(at)
+        app.wait_until(lambda caret=caret: (app.active_tab() or {}).get("title") == "code.txt"
+                       and app.cursors()[:1] == [caret], 5.0, f"{at} to open the file at {caret}")
+        open_file(app, "docs/source.md")
+    first = lines.index("# Dup") + 1
+    for at, line in (("[top]", first), ("[second]", first + 4)):
+        follow(at)
+        app.wait_until(lambda line=line: app.cursors()[:1] == [(line, 1)], 5.0, f"{at} to reach line {line}")
+    for at, why in (("[gone]", "nowhere"), ("[missing]", "File not found: nothing.txt"),
+                    ("[prog]", "A link does not start programs: tool"), ("[root]", "File not found: /etc/hostname"), ("[out]", "The link points outside")):
+        follow(at)
+        app.wait_until(lambda why=why: why in _message(app), 3.0, f"{at} to say {why!r}")
+        app.click_text(1, 1)
+    app.expect(len(_opened(app)) == before and (app.active_tab() or {}).get("title") == "source.md",
+               "and nothing was opened for them")
+    step(app, "places from the source", 0.2)
+
+
+UNUSUAL = """---
+title: front
+---
+
+Setext &amp; entity
+===
+
+Second
+---
+
+\ttabbed code
+
+- one\n-\n- three
+\t- nested by a tab
+
+  1) first
+  2) second
+
+- [ ]no task
+- [X] done
+
+| a | b |
+| :- | -: |
+| one | two | three |
+| only |
+
+| not | a table |
+| - |
+
+> quote
+lazy line
+
+````text
+``` inside
+````
+
+```
+```
+
+```unclosed
+
+"""
+
+
+def flow_markdown_view_unusual(app: q.App) -> None:
+    """What a document seldom has is shown all the same: front matter, setext
+    titles, entities as written, a list with an empty item, a table with too many
+    and too few cells, a fence in a fence, one that never closes; a word wider
+    than the view is broken; an image that is missing, no image or too large is
+    its text; and a document past the size limit says so and comes back."""
+    assert app.project is not None
+    write(app, "docs/fake.png", "not a picture\n")
+    (app.project / "docs" / "huge.png").write_bytes(_png(1, 1).replace(struct.pack(">II", 1, 1), struct.pack(">II", 90000, 9)))
+    text = (UNUSUAL + "```\n\n" + "w" * 400 + "\n\n" + "**" * 40 + "deep" + "**" * 40
+            + "\n\n![gone](gone.png) ![fake](fake.png) ![huge](huge.png) ![out](../../../x.png)\n\nLast words\\\n\n#\n\n## Closed ##\n")
+    if not _open_view(app, "docs/unusual.md", text, "Setext"):
+        return
+    seen: list[str] = []
+    for _ in range(12):
+        seen += [label for label in _row_texts(app) if label not in seen]
+        if any("Closed" in label for label in seen):
+            break
+        x, y, w, h = _rows(app)[0]["rect"]
+        app.wheel(x + w / 2, y + h / 2, 5)
+        app.settle(0.15)
+    for wanted in ("title: front", "Setext &amp; entity", "Second", "tabbed code", "three", "nested by a tab", "second",
+                   "[ ]no task", "done", "only", "not | a table", "lazy line", "``` inside", "wwww", "gone", "fake",
+                   "huge", "Last words", "Closed"):
+        app.expect(any(wanted in label for label in seen), f"the view shows {wanted!r}", f"{seen}")
+    app.expect(sum("wwww" in label for label in seen) > 1, "a word wider than the view goes on in the next row")
+    app.expect(not any("Closed ##" in label for label in seen), "a heading's closing marks are not its text")
+    step(app, "an unusual document", 0.2)
+
+    huge = "# Too large\n\n" + ("x" * 99 + "\n") * 90_000
+    (app.project / "docs" / "unusual.md").write_text(huge)
+    app.wait_until(lambda: app.buffer().get("lineCount", 0) > 80_000 or app.text().startswith("# Too large"), 20.0,
+                   "the source to take the large text from disk")
+    app.wait_until(lambda: len(_rows(app)) == 1 and not _shows(app, "Too large"), 10.0,
+                   f"the view to say it is too large ({_row_texts(app)[:3]})")
+    step(app, "too large", 0.3)
+    (app.project / "docs" / "unusual.md").write_text("# Small again\n")
+    app.wait_until(lambda: _shows(app, "Small again"), 20.0, "the view to come back")
+
+
 FLOWS: dict[str, Callable[[q.App], None]] = {
     "markdown-view-toggle-type": flow_markdown_view_toggle_and_type,
     "markdown-view-follows": flow_markdown_view_follows,
     "markdown-view-image": flow_markdown_view_image,
     "markdown-view-links": flow_markdown_view_links,
+    "markdown-source-links": flow_markdown_source_links,
+    "markdown-view-unusual": flow_markdown_view_unusual,
 }

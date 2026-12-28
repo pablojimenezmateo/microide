@@ -13315,7 +13315,7 @@ void TestTheMenuOverflowPopupsRowsRepaintRowByRow() {
          "closed: no units");
 }
 
-void TestASubmenuAndAContextMenuRepaintRowByRow() {
+void TestAMenuAndAContextMenuRepaintRowByRow() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
 #endif
@@ -13333,28 +13333,15 @@ void TestASubmenuAndAContextMenuRepaintRowByRow() {
   if (rows.size() < 4) {
     return;
   }
-  TestAccess::OpenSubmenuForTest(fixture.shell, workspace::MenuId::Help, rows[2].rect);
-  (void)fixture.shell.ConsumePendingRenderInvalidation();
-  fixture.ExpectFresh(NothingAnnounced(), "a submenu opened beside its row");
-  Expect(TestAccess::DerivedUnitCount(fixture.shell, workspace::DerivedSurface::MenuSubmenu) > 1,
-         "the open submenu lays out its card and rows");
-  const std::vector<MenuRowProbe> sub_rows = OpenMenuRows(fixture, "Help");
-  Expect(sub_rows.size() >= 2, "the submenu lists its rows");
-  for (const MenuRowProbe& row : sub_rows) {
+  for (const MenuRowProbe& row : rows) {
     fixture.ExpectFresh(
         DispatchEvents(fixture.shell, {MouseMotionEvent(row.rect.x + 12.0f, row.rect.y + row.rect.h * 0.5f)}),
-        "the pointer onto the submenu's " + row.name);
+        "the pointer onto the menu's " + row.name);
   }
-  fixture.ExpectFresh(DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_DOWN)}), "Down in the submenu");
-  fixture.ExpectFresh(
-      DispatchEvents(fixture.shell, {MouseMotionEvent(rows[1].rect.x + 12.0f, rows[1].rect.y + rows[1].rect.h * 0.5f)}),
-      "the pointer back onto the popup");
-  for (int i = 0; i < 2 && TestAccess::DerivedUnitCount(fixture.shell, workspace::DerivedSurface::MenuPopup) > 0; ++i) {
-    fixture.ExpectFresh(DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_ESCAPE)}), "Escape in the open menu");
-  }
-  Expect(TestAccess::DerivedUnitCount(fixture.shell, workspace::DerivedSurface::MenuPopup) == 0 &&
-             TestAccess::DerivedUnitCount(fixture.shell, workspace::DerivedSurface::MenuSubmenu) == 0,
-         "the menu and its submenu are closed: no units");
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_DOWN)}), "Down in the menu");
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_ESCAPE)}), "Escape in the open menu");
+  Expect(TestAccess::DerivedUnitCount(fixture.shell, workspace::DerivedSurface::MenuPopup) == 0,
+         "the menu is closed: no units");
 
   TestAccess::OpenTreeContextMenuForPath(fixture.shell, workspace::TreeContextTargetKind::File, fixture.file);
   (void)fixture.shell.ConsumePendingRenderInvalidation();
@@ -14322,8 +14309,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestAMenuHangingFromAStatusSegmentOpensAndClosesFromAFrame);
   AddTest(tests, "QaFlowRegression/TheMenuOverflowPopupsRowsRepaintRowByRow",
           TestTheMenuOverflowPopupsRowsRepaintRowByRow);
-  AddTest(tests, "QaFlowRegression/ASubmenuAndAContextMenuRepaintRowByRow",
-          TestASubmenuAndAContextMenuRepaintRowByRow);
+  AddTest(tests, "QaFlowRegression/AMenuAndAContextMenuRepaintRowByRow",
+          TestAMenuAndAContextMenuRepaintRowByRow);
   AddTest(tests, "QaFlowRegression/AConflictTurnsTheChangesBadgeToAnError", TestAConflictTurnsTheChangesBadgeToAnError);
   AddTest(tests, "QaFlowRegression/ARailBadgeReadsKeptCountsAndDamagesOnlyItsItem",
           TestARailBadgeReadsKeptCountsAndDamagesOnlyItsItem);

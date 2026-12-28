@@ -262,7 +262,8 @@ void WorkspaceActionContext::OpenRenameSymbolPrompt() {
           prompts.OfferRenameText(name, std::move(placeholder));
         } else if (prompts.RenamePromptShown()) {
           prompts.DismissPromptSurface(true);
-          state_.panel.feedback.text = "You cannot rename this element";
+          util::InvokeIfSet(operations_.notify, NotificationService::Tone::Info,
+                            std::string("You cannot rename this element"));
         }
       },
       [&prompts](RenameReach reach) { prompts.ShowRenameDetail(RenameReachText(reach)); });

@@ -640,8 +640,66 @@ def flow_foreign_clipboard(app: q.App) -> None:
         app.expect(got == expected, f"{what} (got {len(got)} chars: {got[:40]!r})")
 
 
+def flow_multi_caret_list_and_delete(app: q.App) -> None:
+    """Tab with several carets on one line, or on list items, works through them
+    in turn: an item moves in once per caret on its marker, the text after a
+    caret moves on, and every caret stays with its text. Delete at several carets
+    takes the character after each, and a line's end where one is there. One undo
+    brings each back."""
+    unit = indent_unit(app)
+    listed = "- first\n- second\n- third\n\nplain words here\n"
+    open_file(app, "notes/list.md", listed)
+
+    def carets(*places: tuple[int, int]) -> None:
+        app.key("Escape")
+        app.click_text(*places[0])
+        for place in places[1:]:
+            app.click_text(*place, modifiers=("alt",))
+        app.wait_until(lambda: sorted(app.cursors()) == sorted(places), 3.0, f"carets at {places} ({app.cursors()})")
+
+    def edited(chord: str, wanted: object, what: str) -> None:
+        app.key(chord)
+        app.wait_until(lambda: app.text() != listed, 3.0, f"{chord} to edit")
+        app.expect(wanted(app.text()), what, repr(app.text()))
+        app.check(f"{chord} at several carets")
+        app.key("ctrl+z")
+        app.wait_until(lambda: app.text() == listed, 3.0, f"one undo to take {chord} back ({app.text()!r})")
+
+    carets((2, 3), (3, 3))
+    edited("Tab", lambda text: text.splitlines()[1].startswith(" ") and text.splitlines()[1].lstrip() == "- second"
+           and text.splitlines()[2].lstrip() == "- third", "Tab at two items' starts moves both items in")
+    carets((2, 3), (2, 6))
+    edited("Tab", lambda text: text.splitlines()[1].startswith(" ") and text.splitlines()[1].lstrip().startswith("- sec")
+           and text.splitlines()[1].endswith("ond") and text.splitlines()[1].count("second") == 0,
+           "Tab at an item's start and inside it moves the item in and its second half on")
+    carets((5, 1), (5, 7))
+    app.key("Tab")
+    app.wait_until(lambda: app.text() != listed, 3.0, "Tab to edit")
+    app.type("|")
+    app.wait_until(lambda: app.text().count("|") == 2, 3.0, "each caret to type")
+    line = app.text().splitlines()[4]
+    app.expect(line.startswith(unit + "|plain ") and line.endswith("|words here"),
+               "each caret stays before the text it was before", repr(line))
+    for _ in range(4):
+        if app.text() == listed:
+            break
+        app.key("ctrl+z")
+    app.wait_until(lambda: app.text() == listed, 3.0, "undo to bring the text back")
+
+    carets((1, 3), (2, 3))
+    edited("Delete", lambda text: text.startswith("- irst\n- econd\n"), "Delete takes the character after each caret")
+    carets((1, 8), (2, 9))
+    edited("Delete", lambda text: text.startswith("- first- second- third\n"), "at line ends it joins each line with the next")
+    app.key("Escape")
+    app.key("ctrl+End")
+    app.key("Delete")
+    app.settle(0.2)
+    app.expect(app.text() == listed, "Delete at the end of the file takes nothing", repr(app.text()))
+
+
 FLOWS: dict[str, Callable[[q.App], None]] = {
     "multi-caret-shared-lines": flow_multi_caret_shared_lines,
+    "multi-caret-list-delete": flow_multi_caret_list_and_delete,
     "edit-type-save": flow_type_and_save,
     "edit-multi-caret-lines": flow_multi_caret_lines,
     "edit-selection-clipboard": flow_selection_and_clipboard,

@@ -39,7 +39,6 @@ enum class DerivedSurface : std::uint8_t {
   SidebarDock,
   Chrome,
   MenuPopup,
-  MenuSubmenu,
   MenuOverflowPopup,
   ContextMenu,
   Overlay,

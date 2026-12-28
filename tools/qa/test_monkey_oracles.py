@@ -6653,7 +6653,7 @@ class _SelfAccountApp:
             "commands": ["save", "split-right"], "focusTargets": ["editor", "overlay"],
             "sidebarViews": ["tree"], "panelContents": ["terminal"], "overlayModes": ["file-finder"],
             "tabKinds": ["editor", "settings"],
-            "menus": {"File": [{"label": "Save", "command": "save"}, {"label": "Go", "submenu": "Go"}], "Go": []},
+            "menus": {"File": [{"label": "Save", "command": "save"}]},
             "contextMenus": {"file": [{"label": "Open"}, {"label": "Split Right", "command": "split-right"}]}}
         self.state = {"focus": "overlay", "sidebar": {"view": "tree", "visible": True},
                       "panel": {"content": "terminal", "visible": True},
@@ -6725,14 +6725,12 @@ class SelfAccountTest(unittest.TestCase):
         found, _ = self.judge(lambda app: app.surface.pop("tabKinds"))
         self.assertEqual(len(found), 2, "an inventory without the list names nothing")
 
-    def test_a_menu_row_for_a_command_or_submenu_the_inventory_lacks_is_reported(self) -> None:
+    def test_a_menu_row_for_a_command_the_inventory_lacks_is_reported(self) -> None:
         found, _ = self.judge(lambda app: app.surface["commands"].remove("save"))
         self.assertEqual(found, ["the surface inventory's menu File runs save, which is not one of its commands"])
         found, _ = self.judge(lambda app: app.surface["commands"].remove("split-right"))
         self.assertEqual(found, ["the surface inventory's context menu file runs split-right, "
                                  "which is not one of its commands"])
-        found, _ = self.judge(lambda app: app.surface["menus"].pop("Go"))
-        self.assertEqual(found, ["the surface inventory's menu File opens a submenu Go it does not list"])
 
     def test_every_total_is_held_against_its_rows(self) -> None:
         for field in monkey_oracles.SelfAccount.BYTE_FIELDS:

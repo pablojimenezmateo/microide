@@ -410,19 +410,6 @@ bool PluginHost::DispatchSidebarQuery(std::string_view id,
 #endif
 }
 
-bool PluginHost::SnapshotSidebar(std::string_view id,
-                                 std::vector<SidebarItem>* items,
-                                 std::string* error_message) {
-  if (items != nullptr) {
-    items->clear();
-  }
-  return DispatchSidebarQuery(
-      id, error_message, "Lua plugin runtime unavailable",
-      [&](auto& provider, std::string* worker_error) {
-        return impl_->SnapshotSidebarProvider(provider, items, worker_error);
-      });
-}
-
 bool PluginHost::ConfirmSidebarItem(std::string_view id,
                                     const SidebarItem& item,
                                     std::string* error_message) {
@@ -440,38 +427,6 @@ bool PluginHost::ToggleSidebarItem(std::string_view id,
       id, error_message, nullptr, [&](auto& provider, std::string* worker_error) {
         return impl_->ToggleSidebarProviderItem(provider, item, worker_error);
       });
-}
-
-bool PluginHost::QueryHover(const std::filesystem::path& path,
-                            std::size_t line,
-                            std::size_t column,
-                            HoverResult* result,
-                            std::string* error_message) const {
-  if (result == nullptr) {
-    return util::Fail(error_message, "hover result output pointer is required");
-  }
-  result->title.clear();
-  result->content.clear();
-
-  if (!impl_->enabled() || path.empty() || line == 0 || column == 0) {
-    util::ClearError(error_message);
-    return false;
-  }
-
-  const std::filesystem::path resolved_path =
-      path_interop::ResolveRuntimePath(impl_->published_.project_root, path).lexically_normal();
-#if MICROIDE_HAS_LUA_PLUGINS
-  bool ok = false;
-  impl_->RunOnWorkerBlocking(impl_->CaptureSnapshot(), [&]() {
-    ok = impl_->QueryHoverChain(resolved_path, line, column, result, error_message);
-  });
-  return ok;
-#else
-  (void)resolved_path;
-#endif
-
-  util::ClearError(error_message);
-  return false;
 }
 
 std::vector<std::filesystem::path> PluginHost::DataDirectories(std::string_view subdirectory) const {
@@ -553,38 +508,6 @@ std::function<PluginHost::SaveParticipantOutcome()> PluginHost::PrepareSaveParti
 
 void PluginHost::SetSaveParticipantDeadlineForTesting(std::chrono::milliseconds deadline) {
   impl_->save_participant_deadline_ = deadline;
-}
-
-std::vector<PluginHost::CompletionCandidate> PluginHost::QueryCompletions(
-    std::string_view language_id,
-    const std::filesystem::path& path,
-    std::size_t line,
-    std::size_t column,
-    std::string_view trigger_character,
-    std::string* error_message) const {
-  util::ClearError(error_message);
-
-  std::vector<CompletionCandidate> results;
-  if (!impl_->enabled()) {
-    return results;
-  }
-
-#if MICROIDE_HAS_LUA_PLUGINS
-  impl_->RunOnWorkerBlocking(impl_->CaptureSnapshot(), [&]() {
-    results = provider_query_interop::QueryCompletions(
-        language_id, path, line, column, trigger_character, impl_->completion_runtimes,
-        impl_->PluginLookup(),
-        impl_->BufferContextPusher(),
-        error_message);
-  });
-#else
-  (void)language_id;
-  (void)path;
-  (void)line;
-  (void)column;
-  (void)trigger_character;
-#endif
-  return results;
 }
 
 void PluginHost::QueryCompletionsAsync(
@@ -919,86 +842,6 @@ void PluginHost::SnapshotSidebarAsync(
 #else
   on_result(false, {}, "Lua plugin runtime unavailable");
 #endif
-}
-
-std::vector<PluginHost::CodeActionCandidate> PluginHost::QueryCodeActions(
-    std::string_view language_id,
-    const std::filesystem::path& path,
-    std::size_t start_line,
-    std::size_t start_column,
-    std::size_t end_line,
-    std::size_t end_column,
-    std::string* error_message) const {
-  util::ClearError(error_message);
-
-  std::vector<CodeActionCandidate> results;
-  if (!impl_->enabled()) {
-    return results;
-  }
-
-#if MICROIDE_HAS_LUA_PLUGINS
-  impl_->RunOnWorkerBlocking(impl_->CaptureSnapshot(), [&]() {
-    results = provider_query_interop::QueryCodeActions(
-        language_id, path, start_line, start_column, end_line, end_column,
-        impl_->code_action_runtimes,
-        impl_->PluginLookup(),
-        impl_->BufferContextPusher(),
-        error_message);
-  });
-#else
-  (void)language_id;
-  (void)path;
-  (void)start_line;
-  (void)start_column;
-  (void)end_line;
-  (void)end_column;
-#endif
-  return results;
-}
-
-bool PluginHost::QuerySignatureHelp(std::string_view language_id,
-                                    const std::filesystem::path& path,
-                                    std::size_t line,
-                                    std::size_t column,
-                                    SignatureHelpResult* result,
-                                    std::string* error_message) const {
-  util::ClearError(error_message);
-  if (result == nullptr || !impl_->enabled()) {
-    return false;
-  }
-#if MICROIDE_HAS_LUA_PLUGINS
-  bool ok = false;
-  impl_->RunOnWorkerBlocking(impl_->CaptureSnapshot(), [&]() {
-    ok = impl_->QueryLanguageSignatureHelp(language_id, path, line, column, result, error_message);
-  });
-  return ok;
-#else
-  (void)language_id;
-  (void)path;
-  (void)line;
-  (void)column;
-  return false;
-#endif
-}
-
-std::vector<PluginHost::DocumentSymbolNode> PluginHost::QueryDocumentSymbols(
-    std::string_view language_id,
-    const std::filesystem::path& path,
-    std::string* error_message) const {
-  util::ClearError(error_message);
-  std::vector<DocumentSymbolNode> results;
-  if (!impl_->enabled()) {
-    return results;
-  }
-#if MICROIDE_HAS_LUA_PLUGINS
-  impl_->RunOnWorkerBlocking(impl_->CaptureSnapshot(), [&]() {
-    results = impl_->QueryLanguageDocumentSymbols(language_id, path, error_message);
-  });
-#else
-  (void)language_id;
-  (void)path;
-#endif
-  return results;
 }
 
 bool PluginHost::DiscoverTests(std::string_view provider_id,

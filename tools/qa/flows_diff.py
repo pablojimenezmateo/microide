@@ -945,11 +945,87 @@ def flow_merge_kinds(app: q.App) -> None:
     step(app, "every kind settled", 0.3)
 
 
+def flow_merge_markers_left(app: q.App) -> None:
+    """Mark Resolved on a result with a conflict's markers left in it, typed
+    after every conflict was resolved, asks first and goes to the marker; an edit
+    makes it ask again, and choosing it twice on one text stages the file."""
+    if not open_conflict(app):
+        return
+    app.send("focus", "editor")
+    app.key("alt+i")
+    app.wait_until(lambda: _merge(app).get("unresolved") == 1, 3.0, "the first conflict to be resolved")
+    app.click_named("button:merge/1/accept-incoming")
+    app.wait_until(lambda: _merge(app).get("unresolved") == 0, 3.0, "the second conflict to be resolved")
+    app.key("ctrl+Home")
+    app.type("<<<<<<< mine\n")
+
+    def asked() -> bool:
+        return "Choose Mark Resolved again" in (_merge(app).get("status") or "")
+
+    app.click_named("button:merge/merge-mark-resolved")
+    app.wait_until(asked, 5.0, f"the markers to be asked about ({_merge(app).get('status')!r})")
+    app.expect("UU" in git(app, "status", "--porcelain", "notes/merge.txt"), "and the file is not staged yet")
+    app.key("End")
+    app.type(" again")
+    app.wait_until(lambda: _merge(app).get("dirty"), 3.0, "the edit to land")
+    app.click_named("button:merge/merge-mark-resolved")
+    app.wait_until(lambda: not _merge(app).get("dirty") and asked(), 5.0, "a changed text to be asked about again")
+    app.expect("UU" in git(app, "status", "--porcelain", "notes/merge.txt"), "an edited result is not staged by the first press")
+    app.expect(read(app, "notes/merge.txt").startswith("<<<<<<< mine again\n"),
+               "the caret went to the marker's line", read(app, "notes/merge.txt")[:40])
+    app.click_named("button:merge/merge-mark-resolved")
+    app.wait_until(lambda: "UU" not in git(app, "status", "--porcelain", "notes/merge.txt"), 5.0, "the second press to stage it")
+    step(app, "resolved with markers", 0.3)
+
+
+def flow_diff_drag_past_the_edge(app: q.App) -> None:
+    """A selection dragged past a compare's bottom or left edge scrolls it and
+    takes what comes: the copied text runs from the press to the last line."""
+    lines = [f"row {i}" + (" wide" * 80 if i % 10 == 5 else "") for i in range(1, 151)]
+    write(app, "sel/left.txt", "\n".join(f"old {n}" if n % 4 == 0 else line for n, line in enumerate(lines)) + "\n")
+    write(app, "sel/right.txt", "\n".join(lines) + "\n")
+    app.send("compare-files", "sel/left.txt", "sel/right.txt")
+    if not app.wait_until(lambda: _diff_tab(app).get("kind") == "compare", 8.0, "a compare tab"):
+        return
+    bar = app.wait_for("scrollbar:compare", 5.0)
+    if bar is None:
+        return
+    x, y, w, h = app.ui()["surfaces"]["editorSurface"]
+    bar_x, bar_y, _, bar_h = bar["rect"]
+    app.expect(bar_x > x + w / 2, "the compare scrolls by a bar on its right")
+    start = (x + w * 0.75, bar_y + bar_h * 0.3)
+    app.drag(*start, start[0] + 20, y + h + 30, steps=6,
+             before_release=lambda: app.wait_until(
+                 lambda: _thumb(app, "compare") + app.element("scrollbar:compare")["thumb"][3] >= bar_y + bar_h - 3,
+                 10.0, "the held drag to scroll to the end"))
+    app.key("ctrl+c")
+    app.settle(0.2)
+    app.expect(app.buffer().get("kind") == "compare", "the drag keeps the compare")
+    step(app, "dragged past the bottom", 0.2)
+    drag_thumb(app, "compare", to_end=False)
+    if app.expect(drag_thumb(app, "compare/h", to_end=True), "lines too wide for the pane have a horizontal bar",
+                  f"{[e['name'] for e in app.elements(prefix='scrollbar:')]}"):
+        before = _thumb(app, "compare/h")
+        app.drag(*start, x + w * 0.25, start[1] + 20, steps=6,
+                 before_release=lambda: app.wait_until(lambda: _thumb(app, "compare/h") < before - 5, 10.0,
+                                                       "the held drag to scroll sideways"))
+        step(app, "dragged past the left edge", 0.2)
+    open_file(app, "sel/pasted.txt", "")
+    app.key("ctrl+v")
+    app.wait_until(lambda: bool(app.text()), 3.0, "the copied text to be pasted")
+    app.expect(all(f"row {n}" in app.text() for n in (60, 100, 140)), "every line passed was selected",
+               f"{len(app.text())} {app.text()[-60:]!r}")
+
+
 FLOWS: dict[str, Callable[[q.App], None]] = {
     "diff-large-files": flow_diff_large_files,
     "merge-result-mouse": flow_merge_result_mouse,
     "merge-crash": flow_merge_crash,
     "merge-kinds": flow_merge_kinds,
+
+
+    "merge-markers-left": flow_merge_markers_left,
+    "diff-drag-past-edge": flow_diff_drag_past_the_edge,
     "merge-deleted-file": flow_merge_deleted_file,
     "merge-commands": flow_merge_commands,
     "merge-panes": flow_merge_panes,

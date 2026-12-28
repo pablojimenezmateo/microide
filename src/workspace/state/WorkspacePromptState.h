@@ -64,7 +64,6 @@ struct PromptSurfaceState {
     DiscardGitChanges,
     DiscardGitEntry,
     DiscardPatchPreview,
-    SetGitOutgoingBaseRef,
     ConfirmCommitAmend,
     ConfirmCommitNoVerify,
     ConfirmCommitWarnings,

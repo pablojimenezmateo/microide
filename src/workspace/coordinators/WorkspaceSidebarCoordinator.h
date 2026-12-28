@@ -184,7 +184,7 @@ class SidebarCoordinator {
   void ReportDisabledGitAction(GitSidebarActionId action, std::size_t entry_index) const;
   void ReportGitOperationFailure(std::string_view verb, const GitSidebarEntry& entry, std::string_view reason) const;
   static std::string_view GitEntryLabel(const GitSidebarEntry& entry);
-  void ReportGitMessage(NotificationService::Tone tone, std::string message) const;
+  void ReportMessage(NotificationService::Tone tone, std::string message) const;
   SidebarMode ActiveSidebarMode() const;
   void RecomputePluginSidebarPlaceholder();
   void ReplaceItemsKeepingTheSelectedRow(std::vector<plugin::PluginHost::SidebarItem> items);

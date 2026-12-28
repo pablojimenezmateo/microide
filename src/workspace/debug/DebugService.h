@@ -47,6 +47,7 @@ class DebugService {
     std::function<void()> queue_editor_hover_refresh;
     std::function<void(const std::filesystem::path& path, std::size_t line)> focus_source_location;
     std::function<void()> show_call_stack_panel;
+    std::function<void(const std::string& message)> notify_error;
   };
 
   DebugService() = default;

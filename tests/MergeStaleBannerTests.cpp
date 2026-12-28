@@ -236,6 +236,38 @@ void TestAMergeOpenedBeforeAStatusSawItsConflictIsNotStale() {
   Expect(TestAccess::ActiveEditorBanner(shell).has_value(), "a conflict that then went away is one");
 }
 
+void TestARenameThatDropsAConflictsEditsClosesItsMerge() {
+  OpenConflictMerge open(CreateBothModifiedConflictRepo());
+  open.merge().result_viewport.InsertText("typed ");
+  Expect(open.merge().result_viewport.dirty(), "the merge has an edit");
+  const std::filesystem::path renamed = open.fixture.output.parent_path() / "renamed.txt";
+  TestAccess::PrepareRenamePrompt(open.shell, open.fixture.output, "renamed.txt");
+  TestAccess::ConfirmPromptSurface(open.shell);
+  Expect(TestAccess::DirtyPromptVisible(open.shell), "the rename asks about the edit");
+  TestAccess::ConfirmDirtyPrompt(open.shell, 1);
+  Expect(std::filesystem::exists(renamed), "discarding it renames the file");
+  Expect(std::ranges::none_of(TestAccess::OpenTabs(open.shell),
+                              [](const auto& tab) { return tab.merge.has_value(); }),
+         "git knows the sides of the conflict by the old name alone, so no merge is made up for the new one");
+}
+
+void TestARenameThatDropsAnotherFilesEditsKeepsAConflictsSides() {
+  OpenConflictMerge open(CreateBothModifiedConflictRepo());
+  const auto& before = open.merge().model.incoming_lines;
+  const std::vector<std::string> incoming(before.begin(), before.end());
+  const std::filesystem::path renamed = open.fixture.output.parent_path() / "renamed.txt";
+  TestAccess::OpenFile(open.shell, open.fixture.output);
+  TestAccess::FlushPendingFileReads(open.shell);
+  TestAccess::ActiveEditor(open.shell).InsertText("typed ");
+  TestAccess::PrepareRenamePrompt(open.shell, open.fixture.output, "renamed.txt");
+  TestAccess::ConfirmPromptSurface(open.shell);
+  TestAccess::ConfirmDirtyPrompt(open.shell, 1);
+  const auto& tabs = TestAccess::OpenTabs(open.shell);
+  const auto merge = std::ranges::find_if(tabs, [](const auto& tab) { return tab.merge.has_value(); });
+  Expect(merge != tabs.end() && merge->path == renamed, "the merge without edits follows the rename");
+  Expect(std::ranges::equal(merge->merge->model.incoming_lines, incoming), "with the sides git gave it");
+}
+
 void TestAMergeUnderItsBannerIsPaintedWhereItIsClicked() {
   OpenConflictMerge open(CreateBothModifiedConflictRepo());
   open.WriteTheResultElsewhere("written elsewhere\n");
@@ -289,6 +321,10 @@ void RegisterMergeStaleBannerTests(std::vector<TestCase>& tests) {
           TestOnlyThisFilesConflictStateRaisesTheIndexBanner);
   AddTest(tests, "MergeStale/AMergeOpenedBeforeAStatusSawItsConflictIsNotStale",
           TestAMergeOpenedBeforeAStatusSawItsConflictIsNotStale);
+  AddTest(tests, "MergeStale/ARenameThatDropsAConflictsEditsClosesItsMerge",
+          TestARenameThatDropsAConflictsEditsClosesItsMerge);
+  AddTest(tests, "MergeStale/ARenameThatDropsAnotherFilesEditsKeepsAConflictsSides",
+          TestARenameThatDropsAnotherFilesEditsKeepsAConflictsSides);
   AddTest(tests, "MergeStale/AMergeUnderItsBannerIsPaintedWhereItIsClicked",
           TestAMergeUnderItsBannerIsPaintedWhereItIsClicked);
   AddTest(tests, "MergeStale/AMergeHeadWrittenAfterTheConflictIsNoOtherMerge",

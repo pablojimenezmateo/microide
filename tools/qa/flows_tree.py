@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import Callable
 
 import microide_qa as q
-from flows_common import active_title, dismiss, git, messages, open_file, read, read_if_there, step, write
+from flows_common import active_title, dismiss, git, messages, open_conflict, open_file, read, read_if_there, step, write
 
 
 def _rows(app: q.App) -> list[str]:
@@ -232,6 +232,93 @@ def flow_rename_open_tabs(app: q.App) -> None:
             app.send("focus", "editor")
             app.expect(active_title(app) == "drop2.txt" and app.text() == "keep me\n" and not app.buffer().get("dirty"),
                        f"the tab shows the file as it is, the edit dropped ({active_title(app)}, {app.text()!r})")
+
+
+def _view_tabs(app: q.App, kind: str) -> list[dict]:
+    return [t for g in app.editor_state().get("groups", []) for t in g.get("tabs", []) if t.get("kind") == kind]
+
+
+def _answer_unsaved(app: q.App, answer: str) -> bool:
+    """Clicks the button of the unsaved prompt that starts with `answer`."""
+    if not app.wait_until(lambda: app.ui().get("modal") == "unsaved-prompt", 3.0, "the unsaved prompt"):
+        return False
+    button = next((e for e in app.elements("button", prefix="button:prompt/")
+                   if e["name"].split("/")[-1].startswith(answer)), None)
+    if app.expect(button is not None, f"the prompt offers {answer}"):
+        app.click(*app.center(button))
+    return button is not None
+
+
+def flow_rename_open_merge(app: q.App) -> None:
+    """A rename under an open merge: the merge of four files follows its output,
+    saves its edit under the new name, or drops it and reads the files again; a
+    merge of git's conflict closes when its edit is dropped, for git knows the
+    conflict by the old name only; and a Markdown view follows its source."""
+    assert app.project is not None
+    for name, line in (("base", "two"), ("remote", "two remote"), ("local", "two local"), ("out.txt", "two local")):
+        write(app, f"ren/{name}", f"one\n{line}\nthree\n")
+
+    def result(name: str) -> str:
+        return read(app, f"ren/{name}")
+
+    def type_in_the_merge(text: str) -> bool:
+        app.send("merge", *(str(app.project / "ren" / name) for name in ("base", "remote", "local", held["name"])))
+        if not app.wait_until(lambda: (app.active_tab() or {}).get("kind") == "merge", 8.0, "the merge tab"):
+            return False
+        app.send("focus", "editor")
+        app.key("ctrl+Home")
+        app.type(text)
+        return app.wait_until(lambda: (app.active_tab() or {}).get("dirty"), 3.0, "the edit in the result")
+    held = {"name": "out.txt"}
+    for answer, name, first in (("Save", "saved.txt", "SAVED one"), ("Discard", "dropped.txt", "SAVED one")):
+        if not type_in_the_merge("SAVED " if answer == "Save" else "DROPPED "):
+            return
+        if not app.expect(_rename(app, held["name"], name), f"renaming {held['name']} from the tree"):
+            return
+        if not _answer_unsaved(app, answer):
+            return
+        app.wait_until(lambda name=name: (app.project / "ren" / name).exists(), 5.0, "the rename")
+        held["name"] = name
+        app.wait_until(lambda name=name: [t["title"] for t in _view_tabs(app, "merge")] == [f"merge: {name}"], 5.0,
+                       f"the merge to follow to {name} ({_view_tabs(app, 'merge')})")
+        app.expect(result(name).split("\n")[0] == first, f"{answer}: the file is {first!r}", repr(result(name)))
+        app.expect(not _view_tabs(app, "merge")[0].get("dirty"), f"{answer}: with nothing unsaved")
+        step(app, f"{answer}, then renamed", 0.3)
+    app.expect(_rename(app, "remote", "theirs"), "renaming a side of the merge")
+    app.wait_until(lambda: (app.project / "ren" / "theirs").exists(), 5.0, "the side's rename")
+    app.expect(len(_view_tabs(app, "merge")) == 1, "a side renamed leaves the merge open")
+    step(app, "a side renamed", 0.2)
+    app.send("tabswitch", "1")
+
+    if not open_conflict(app, "ren/conflict.txt"):
+        return
+    app.send("focus", "editor")
+    app.key("ctrl+Home")
+    app.type("DROPPED ")
+    app.wait_until(lambda: (app.active_tab() or {}).get("dirty"), 3.0, "the edit in the conflict's result")
+    if _rename(app, "conflict.txt", "conflict2.txt") and _answer_unsaved(app, "Discard"):
+        app.wait_until(lambda: (app.project / "ren" / "conflict2.txt").exists(), 5.0, "the conflicted file's rename")
+        app.wait_until(lambda: not any("conflict" in t["title"] for t in _view_tabs(app, "merge")), 5.0,
+                       f"the conflict's merge to close ({_view_tabs(app, 'merge')})")
+        app.expect("<<<<<<<" in result("conflict2.txt") and "DROPPED" not in result("conflict2.txt"),
+                   "the file is as git left it", repr(result("conflict2.txt")[:80]))
+        step(app, "a conflict renamed", 0.3)
+
+    open_file(app, "ren/read.md", "# Read me\n")
+    app.send("markdown-view-toggle")
+    shown = "row:markdown/1/"
+    app.wait_until(lambda: bool(app.elements("row", prefix=shown)), 5.0, "the reading view")
+    if _rename(app, "read.md", "reread.md"):
+        app.wait_until(lambda: any("reread.md" in t.get("title", "") for t in _view_tabs(app, "markdown-view")), 5.0,
+                       f"the view to follow its source ({_view_tabs(app, 'markdown-view')})")
+    if _select(app, "reread.md"):
+        app.key("Delete")
+        if app.wait_until(lambda: (app.ui().get("prompt") or {}).get("kind") == "confirm", 3.0, "the delete prompt"):
+            app.click_named("button:prompt/Delete")
+            app.wait_until(lambda: not (app.project / "ren" / "reread.md").exists(), 5.0, "the file to go")
+            app.wait_until(lambda: not any("reread.md" in t.get("title", "") for g in app.editor_state()["groups"]
+                                           for t in g["tabs"]), 5.0, "and with it its tab and its view")
+    step(app, "the view's source renamed and deleted", 0.3)
 
 
 def flow_tree_cancel_transactions(app: q.App) -> None:
@@ -483,6 +570,7 @@ FLOWS: dict[str, Callable[[q.App], None]] = {
     "tree-collisions": flow_tree_collisions,
     "tree-cancel-transactions": flow_tree_cancel_transactions,
     "rename-open-tabs": flow_rename_open_tabs,
+    "rename-open-merge": flow_rename_open_merge,
     "tree-clipboard": flow_tree_clipboard,
     "tree-drag": flow_tree_drag,
     "tree-dotdot-folder": flow_tree_dotdot_folder,
