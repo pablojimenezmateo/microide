@@ -1,6 +1,7 @@
 """The flows profile: scenarios of the suite played as a soak job, their findings
 booked and replayed as a monkey run's."""
 import argparse
+import ast
 import contextlib
 import json
 import os
@@ -136,6 +137,30 @@ class FlowsRunTest(unittest.TestCase):
         everything = run.flow_names(3, 10**6)
         self.assertEqual(sorted(everything), sorted(n for n in s.SCENARIOS if n not in s.UNSUPPORTED.get(q.BACKEND, {})))
         self.assertNotEqual(run.flow_names(3, 20), run.flow_names(4, 20))
+
+    def test_a_scenario_that_reads_the_screen_is_not_played_on_wayland(self) -> None:
+        """A headless weston gives a black picture (App.grab): a flow that reads pixels,
+        itself or through a helper, looks at `app.wayland` or is listed as unsupported.
+        plugin-paint and plugin-drawings each failed a landing's Wayland lane instead."""
+        functions, imported = {}, set()
+        for path in Path(s.__file__).resolve().parent.glob("flows_*.py"):
+            for node in ast.parse(path.read_text(encoding="utf-8")).body:
+                if isinstance(node, ast.ImportFrom):
+                    imported |= {(path.stem, node.module, alias.name) for alias in node.names}
+                if isinstance(node, ast.FunctionDef):
+                    functions[path.stem, node.name] = {
+                        found.attr if isinstance(found, ast.Attribute) else found.id
+                        for found in ast.walk(node) if isinstance(found, (ast.Attribute, ast.Name))}
+        unguarded = {key: used for key, used in functions.items() if "wayland" not in used}
+        readers = {key for key, used in unguarded.items() if "grab" in used}
+        while more := {(module, name) for (module, name), used in unguarded.items()
+                       if any(reader in used and (home == module or (module, home, reader) in imported)
+                              for home, reader in readers)} - readers:
+            readers |= more
+        flows = {name.removeprefix("flow_").replace("_", "-") for _, name in readers if name.startswith("flow_")}
+        self.assertIn("plugin-paint", flows)
+        self.assertEqual(flows - set(s.SCENARIOS), set())
+        self.assertEqual(flows - set(s.UNSUPPORTED["wayland"]), set())
 
     def test_the_cli_profile_plays_the_command_line_scenarios_whatever_the_steps(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

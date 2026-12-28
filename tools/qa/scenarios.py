@@ -486,6 +486,7 @@ for _module_name in FLOW_MODULES:
 # reports these as skipped, not as passed.
 UNSUPPORTED: dict[str, dict[str, str]] = {
     "wayland": {name: "kiosk weston owns the window size" for name in ("wb-layouts", "resize-overlays")}
-               | {"plugin-paint": "it reads pixels, and a headless weston gives no screen to read (App.grab)"},
+               | {name: "it reads pixels, and a headless weston gives no screen to read (App.grab)"
+                  for name in ("plugin-paint", "plugin-drawings")},
 }
 
