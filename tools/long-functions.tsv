@@ -10,20 +10,20 @@ src/compare/CompareModel.cpp	BuildCompareModelProfiledInto	296
 src/editor/TextViewportMultiCaret.cpp	TextViewport::ApplyMultiCaretEdit	291
 src/workspace/shell/WorkspaceShellTerminalTabs.cpp	WorkspaceShell::MakeRemoteHostService	282
 src/workspace/coordinators/WorkspaceEditorMouseCoordinator.cpp	EditorMouseCoordinator::HandleButtonDown	217
-src/workspace/shell/WorkspaceShell.cpp	WorkspaceShell::MenuItems	216
+src/workspace/shell/WorkspaceShell.cpp	WorkspaceShell::MenuItems	210
 src/app/Application.cpp	Application::Render	208
 src/server/RemoteServer.cpp	RemoteServer::InstallTerminalHandlers	208
 src/workspace/control/ControlProtocol.cpp	ControlChannelHelpText	202
 src/editor/TextViewportLanguageBehavior.cpp	TextViewport::TryMultiCaretPairInsert	201
 src/workspace/shell/WorkspaceShellCompareMerge.cpp	WorkspaceShell::MakeDiffTabCoordinator	199
-src/workspace/HoverTooltipSurface.cpp	WorkspaceShell::HoveredTooltip	198
+src/workspace/HoverTooltipSurface.cpp	WorkspaceShell::HoveredTooltip	195
 src/workspace/shell/WorkspaceShellBootstrapper.cpp	WorkspaceShell::Bootstrapper::BuildEventDispatcher	193
 src/workspace/coordinators/WorkspaceKeyInputCoordinatorEditor.cpp	KeyInputCoordinator::HandleDefaultEditorKeyDown	191
 src/workspace/shell/WorkspaceShellSidebar.cpp	WorkspaceShell::MakeNotesService	191
 src/workspace/coordinators/WorkspaceSidebarCoordinator.cpp	WorkspaceShell::MakeSidebarCoordinator	188
 src/workspace/control/ControlUiShellSources.cpp	WorkspaceShell::ControlUiSidebar	185
 src/terminal/TerminalSessionCsi.cpp	TerminalSession::HandleEscapeSequenceLocked	184
-src/workspace/shell/WorkspaceShellBootstrapper.cpp	WorkspaceShell::Bootstrapper::WirePluginRuntime	180
+src/workspace/shell/WorkspaceShellBootstrapper.cpp	WorkspaceShell::Bootstrapper::WirePluginRuntime	178
 src/workspace/shell/WorkspaceShellRedraw.cpp	WorkspaceShell::HandleScheduledWakeSources	178
 src/server/WorkspaceTree.cpp	WorkspaceTree::RowsFor	173
 src/workspace/render/WorkspaceShellRenderFrame.cpp	WorkspaceShell::PrepareHoverFrame	170
@@ -31,7 +31,6 @@ src/workspace/coordinators/WorkspaceMergeMouseCoordinator.cpp	MergeMouseCoordina
 src/workspace/control/ControlSpec.cpp	ParseControlSpec	168
 src/project/ProjectSearchService.cpp	RunProjectSearch	167
 src/terminal/TerminalSessionHost.cpp	TerminalSession::ApplyHostFrame	166
-src/workspace/control/ControlUiQuery.cpp	ControlUiQuery::Build	165
 src/workspace/render/WorkspaceShellRenderFrame.cpp	WorkspaceShell::PrepareTextPaneUnits	164
 src/workspace/shell/WorkspaceShellSidebarMouse.cpp	WorkspaceShell::MakeSidebarMouseCoordinator	162
 src/workspace/coordinators/WorkspaceTabMouseCoordinator.cpp	TabMouseCoordinator::HandleButtonDown	162
@@ -41,4 +40,5 @@ src/workspace/coordinators/WorkspaceKeyInputCoordinator.cpp	KeyInputCoordinator:
 src/workspace/shell/WorkspaceShellTerminalTabs.cpp	WorkspaceShell::ConsumeTerminalSessionUpdates	157
 src/plugin/PluginHostCallbacks.cpp	PluginHost::Impl::BuildRoutedCallbacks	157
 src/workspace/coordinators/WorkspaceKeyInputCoordinatorSurfaces.cpp	KeyInputCoordinator::HandleOverlayKeyDown	156
+src/workspace/control/ControlUiQuery.cpp	ControlUiQuery::Build	153
 src/terminal/TerminalHostWire.cpp	DecodeTerminalHostFrame	153
