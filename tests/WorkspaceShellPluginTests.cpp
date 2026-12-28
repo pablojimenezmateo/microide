@@ -1705,6 +1705,10 @@ return ide.plugin({
   WorkspaceShell shell;
   Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, project_root, false, false),
          "plugin sidebar fixture should open the project");
+  const auto surface = WorkspaceShellTestAccess::ControlQuery(shell, "surface");
+  Expect(std::ranges::any_of(surface["sidebarViews"].AsArray(),
+                             [](const auto& view) { return view.AsString() == "plugin-problems"; }),
+         "the control surface lists the plugin's view");
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "sidebar-show plugin-problems"),
          "sidebar-show should accept plugin sidebar ids");
   Expect(WorkspaceShellTestAccess::SidebarMode(shell) == WorkspaceShell::SidebarMode::Plugin,

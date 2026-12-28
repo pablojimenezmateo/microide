@@ -99,6 +99,7 @@ class ControlChannelService {
     std::function<ControlActiveBuffer()> active_buffer;
     const WorkspaceOutputChannels* output_channels = nullptr;
     std::function<std::vector<std::string>()> plugin_command_names;
+    std::function<std::vector<std::string>()> sidebar_view_ids;
     std::function<std::vector<SettingInfo>()> settings;
     std::function<std::optional<std::string>(std::string_view id)> setting_value;
     std::function<ControlPersistenceState()> persistence;

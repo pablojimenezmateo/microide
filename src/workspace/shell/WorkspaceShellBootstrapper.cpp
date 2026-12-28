@@ -1043,6 +1043,7 @@ void WorkspaceShell::Bootstrapper::WireControlChannel() const {
           },
           .output_channels = &shell->output_channels_,
           .plugin_command_names = [shell]() { return shell->plugin_runtime_.Host().CommandNames(); },
+          .sidebar_view_ids = [shell]() { return shell->OrderedSidebarViewIds(); },
           .settings =
               [shell]() { return AllSettingInfos(shell->plugin_runtime_.Host(), {shell->theme_service_.Ids(), shell->theme_service_.DisplayNames(), shell->theme_service_.ActiveId()}); },
           .setting_value = [shell](std::string_view id) { return shell->GetSettingValue(id); },

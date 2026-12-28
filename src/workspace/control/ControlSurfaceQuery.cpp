@@ -109,6 +109,11 @@ util::JsonValue ControlChannelService::BuildSurface() const {
   for (const SidebarViewSpec& view : BuiltinSidebarViewSpecs()) {
     sidebar_views.push_back(util::JsonValue(std::string(view.id)));
   }
+  for (std::string& id : operations_.sidebar_view_ids()) {
+    if (FindBuiltinSidebarView(id) == nullptr) {
+      sidebar_views.push_back(util::JsonValue(std::move(id)));
+    }
+  }
   object["sidebarViews"] = util::JsonValue(std::move(sidebar_views));
   util::JsonArray overlay_modes;
   for (OverlayMode mode : kOverlayModes) {
