@@ -39,6 +39,7 @@ import ctypes
 import gzip
 import importlib.util
 import json
+import math
 import re
 import os
 import random
@@ -287,6 +288,8 @@ WINDOW_MANAGER = os.environ.get("MQA_WM", "")
 # timeout is multiplied by it (a coverage build ran `control-list` past the 3 s a
 # fast build answers in 50 ms).
 SLOW_FACTOR = float(os.environ.get("MQA_SLOW_FACTOR", "1"))
+# How long `control-send` waits for its reply unless it is told otherwise.
+CONTROL_REPLY_TIMEOUT_S = 5
 # How much slower than a release build the binary under test computes, where
 # that is not what stretches its waits too: an unoptimised build answers and
 # waits like a release one and runs its own loops 5 to 20 times slower. Only the
@@ -1482,7 +1485,11 @@ class App:
         which a replay makes again by itself)."""
         if record:
             self._record({"send": list(words)})
-        result = self._control(["control-send", *words])
+        # The control client gives up by itself (5 s): under rr's chaos mode that
+        # was "timed out waiting for a reply", read as the app's answer (soak
+        # d1573ec14b28).
+        patience = str(math.ceil(CONTROL_REPLY_TIMEOUT_S * SLOW_FACTOR))
+        result = self._control(["control-send", "--timeout", patience, *words])
         return _last_json(result.stdout) or {"ok": False, "raw": result.stdout + result.stderr}
 
     def send_line(self, line: str, timeout: float = 15.0, record: bool = True) -> dict[str, Any]:

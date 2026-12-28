@@ -542,9 +542,17 @@ class RecordingTests(unittest.TestCase):
         app = SimpleNamespace(_record=recorded.append,
                               _control=lambda argv: sent.append(argv) or SimpleNamespace(stdout='{"ok":true}', stderr=""))
         self.assertEqual(q.App.send(app, "quit", record=False), {"ok": True})
-        self.assertEqual((recorded, sent), ([], [["control-send", "quit"]]))
+        self.assertEqual((recorded, sent), ([], [["control-send", "--timeout", "5", "quit"]]))
         q.App.send(app, "focus", "editor")
         self.assertEqual(recorded, [{"send": ["focus", "editor"]}])
+
+    def test_the_control_client_waits_as_long_as_a_slow_build_needs(self):
+        sent = []
+        app = SimpleNamespace(_record=lambda row: None,
+                              _control=lambda argv: sent.append(argv) or SimpleNamespace(stdout='{"ok":true}', stderr=""))
+        with patch.object(q, "SLOW_FACTOR", 2.5):
+            q.App.send(app, "focus", "editor")
+        self.assertEqual(sent, [["control-send", "--timeout", "13", "focus", "editor"]])
 
     def test_a_coverage_builds_counters_are_written_before_the_kill(self):
         # A source-coverage build writes its counters at exit, and a SIGKILL has
