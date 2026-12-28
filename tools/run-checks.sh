@@ -903,7 +903,7 @@ check_qa() {
     # They need no app, so they run while it builds.
     beside '"$out"'/qa-driver.log python3 -m unittest discover -s tools/qa -p "test_*.py"
     beside '"$out"'/soak-driver.log python3 -m unittest discover -s tools/soak -p "test_*.py"
-    locked_build build bash -c "cmake -S . -B build >/dev/null && cmake --build build --target microide -j'"$JOBS"'"
+    locked_build build bash -c "cmake -S . -B build >/dev/null && cmake --build build --target microide microide-server -j'"$JOBS"'"
     status=0
     beside '"$out"'/monkey.log python3 tools/qa/run.py --out '"$out"'/monkey monkey --seed 1 --steps '"$steps"' \
       --min-logical '"$QA_MONKEY_MIN_LOGICAL"'
@@ -932,7 +932,7 @@ check_qa_asan() {
   run_logged "$log" bash -c '
     set -e
     rm -rf '"$out"'
-    locked_build build/microide-asan bash -c "cmake --preset microide-asan >/dev/null && cmake --build build/microide-asan --target microide -j'"$JOBS"'"
+    locked_build build/microide-asan bash -c "cmake --preset microide-asan >/dev/null && cmake --build build/microide-asan --target microide microide-server -j'"$JOBS"'"
     export MQA_SLOW_FACTOR="${MQA_SLOW_FACTOR:-3}"
     status=0
     python3 -m unittest discover -s tools/qa -p "test_*.py" || status=1
@@ -956,7 +956,7 @@ check_qa_remote() {
   run_logged "$log" bash -c '
     set -e
     rm -rf '"$out"'
-    locked_build build bash -c "cmake -S . -B build >/dev/null && cmake --build build --target microide -j'"$JOBS"'"
+    locked_build build bash -c "cmake -S . -B build >/dev/null && cmake --build build --target microide microide-server -j'"$JOBS"'"
     bash tools/build-server.sh x86_64
     bash tools/qa/remote-parts.sh '"$out"'
   '
@@ -976,7 +976,7 @@ check_qa_wayland() {
     set -e
     rm -rf '"$out"'
     command -v weston >/dev/null || tools/qa/weston.sh >/dev/null
-    locked_build build bash -c "cmake -S . -B build >/dev/null && cmake --build build --target microide -j'"$JOBS"'"
+    locked_build build bash -c "cmake -S . -B build >/dev/null && cmake --build build --target microide microide-server -j'"$JOBS"'"
     python3 -m unittest discover -s tools/qa -p "test_*.py"
     MQA_BACKEND=wayland MQA_WAYLAND_SCALE=2 \
       python3 tools/qa/run.py --out '"$out"' suite --jobs '"$qa_jobs"'
@@ -1000,7 +1000,7 @@ check_qa_scale() {
   run_logged "$log" bash -c '
     set -e
     rm -rf '"$out"'
-    locked_build build bash -c "cmake -S . -B build >/dev/null && cmake --build build --target microide -j'"$JOBS"'"
+    locked_build build bash -c "cmake -S . -B build >/dev/null && cmake --build build --target microide microide-server -j'"$JOBS"'"
     status=0
     for scale in 1.25 1.75; do
       MQA_UI_SCALE=$scale python3 tools/qa/run.py --out '"$out"'/suite-$scale suite --jobs '"$qa_jobs"' \
