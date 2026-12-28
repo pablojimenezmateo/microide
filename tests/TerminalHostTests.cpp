@@ -1168,6 +1168,26 @@ void TestAWholeScreenSentToAFullScreenProgramKeepsWhatTheClientWrote() {
          "the outage is still told above the screen the program left:\n" + TextOf(mirror.client));
 }
 
+void TestTheEndOfAShellIsToldAfterItsLastOutput() {
+  for (const bool full : {false, true}) {
+    Mirror mirror(6, 100);
+    WriteNumberedLines(mirror, full ? 12 : 2);
+    Expect(mirror.Sync(), "sync");
+    const std::vector<TerminalLine> before = mirror.client.SnapshotLines();
+    std::size_t output = before.size();
+    while (output > 0 && LineText(before[output - 1]).empty()) {
+      --output;
+    }
+    mirror.client.HostEnded(terminal::HostEnd::LinkLost, "the connection closed", std::chrono::steady_clock::now());
+    mirror.client.HostEnded(terminal::HostEnd::TerminalGone, "the server restarted");
+    const std::vector<TerminalLine> lines = mirror.client.SnapshotLines();
+    const std::optional<std::size_t> told = RowEndingWith(lines, "the shell ended; Enter starts a new one]");
+    Expect(told == std::optional(output), "the line comes right after the last output:\n" + TextOf(mirror.client));
+    Expect(told == std::optional(lines.size() - 1), "and nothing after it:\n" + TextOf(mirror.client));
+    Expect(mirror.client.cursor_row() < lines.size(), "the cursor is on a line there is");
+  }
+}
+
 class HostThatAnswersBeforeItReturns final : public platform::ProcessLauncher, public terminal::HostTerminalSource {
  public:
   std::vector<std::string> ResolveArgv(std::vector<std::string> argv) const override { return argv; }
@@ -1276,6 +1296,7 @@ void RegisterTerminalHostTests(std::vector<TestCase>& tests) {
           TestAWholeScreenSentLaterSaysAgainWhichLinesAreNotReceived);
   AddTest(tests, "TerminalHost/AWholeScreenSentToAFullScreenProgramKeepsWhatTheClientWrote",
           TestAWholeScreenSentToAFullScreenProgramKeepsWhatTheClientWrote);
+  AddTest(tests, "TerminalHost/TheEndOfAShellIsToldAfterItsLastOutput", TestTheEndOfAShellIsToldAfterItsLastOutput);
   AddTest(tests, "TerminalHost/ATerminalTheHostRefusedAtOnceIsNotRunning",
           TestATerminalTheHostRefusedAtOnceIsNotRunning);
   AddTest(tests, "TerminalHost/ModeChangeDuringABurstLeavesTheConfirmedScreenExact",

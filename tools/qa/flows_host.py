@@ -337,6 +337,9 @@ def flow_host_terminal(app: q.App) -> None:
         app.type("kill -9 $PPID\n")
         app.wait_until(lambda: said("[the host's server restarted: the shell ended; Enter starts a new one]"), 30.0,
                        "the terminal to say that the server, and the shell with it, is gone")
+        lines = app.query("terminal-output").get("text", "").rstrip("\n").split("\n")
+        app.expect(lines[-1].endswith("Enter starts a new one]") and any("kill -9" in line for line in lines[:-1]),
+                   "below everything the shell printed", f"{lines[-5:]}")
         app.key("Return")
         app.wait_until(lambda: terminal_tabs(app)[0]["panes"][0]["running"], 15.0, "Enter to start a new shell")
         app.type("echo again-$((40+2))\n")
