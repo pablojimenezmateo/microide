@@ -72,6 +72,31 @@ void AppendWorkspaceSessionSummary(const workspace::PersistedWorkspaceSessionSta
   }
 }
 
+void AppendDebugStateSummary(const workspace::PersistedDebugState& state, std::ostringstream& stream) {
+  std::size_t breakpoint_count = 0;
+  for (const workspace::PersistedFileBreakpoints& file : state.files) {
+    breakpoint_count += file.breakpoints.size();
+  }
+  stream << "decoded.debug_state.breakpoint_file_count: " << state.files.size() << '\n';
+  stream << "decoded.debug_state.breakpoint_count: " << breakpoint_count << '\n';
+  stream << "decoded.debug_state.function_breakpoint_count: " << state.function_breakpoints.size() << '\n';
+  stream << "decoded.debug_state.watch_expression_count: " << state.watch_expressions.size() << '\n';
+  stream << "decoded.debug_state.selected_launch_config_index: " << state.selected_launch_config_index << '\n';
+  for (std::size_t i = 0; i < state.launch_configs.size(); ++i) {
+    stream << "decoded.debug_state.launch_config[" << i << "]: " << state.launch_configs[i].name << '\n';
+  }
+  for (const workspace::PersistedExceptionFilterChoice& choice : state.exception_filter_choices) {
+    stream << "decoded.debug_state.exception_filters[" << choice.adapter << "]: " << choice.enabled.size()
+           << " enabled\n";
+  }
+}
+
+void AppendRecentsSummary(const workspace::PersistedMruState& state, std::ostringstream& stream) {
+  stream << "decoded.recents.project_count: "
+         << (state.recent_projects.empty() ? state.recent_project_roots.size() : state.recent_projects.size()) << '\n';
+  stream << "decoded.recents.file_count: " << state.recent_files.size() << '\n';
+}
+
 void AppendDecodedSummary(std::uint32_t capability_flags,
                           std::span<const std::byte> body,
                           std::ostringstream& stream) {
@@ -108,6 +133,24 @@ void AppendDecodedSummary(std::uint32_t capability_flags,
       AppendWorkspaceSessionSummary(state, stream);
     } else {
       stream << "decoded.error: failed_to_decode_workspace_session\n";
+    }
+    return;
+  }
+  if (capability_flags == 5u) {
+    workspace::PersistedDebugState state;
+    if (workspace::DecodeDebugStateRecord(body, &state)) {
+      AppendDebugStateSummary(state, stream);
+    } else {
+      stream << "decoded.error: failed_to_decode_debug_state\n";
+    }
+    return;
+  }
+  if (capability_flags == 6u) {
+    workspace::PersistedMruState state;
+    if (workspace::DecodeMruRecord(body, &state)) {
+      AppendRecentsSummary(state, stream);
+    } else {
+      stream << "decoded.error: failed_to_decode_recents\n";
     }
     return;
   }
