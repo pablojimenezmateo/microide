@@ -59,6 +59,7 @@ class LspManager {
 
   std::size_t NotifyWatchedFileChanges(const std::vector<WatchedFileChange>& changes);
 
+  void LetServersStartAgain();
   void BeginShutdownAll();
 
   std::vector<std::unique_ptr<LspClient>> BeginShutdownAllAndTakeClients();

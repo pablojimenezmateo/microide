@@ -4098,6 +4098,72 @@ void TestWorkspaceShellACodeActionThatOnlyCreatesAFileRuns() {
       });
 }
 
+void TestWorkspaceShellAnAskedReloadGivesAServerNewStarts() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path plugins_root = config_home / "microide" / "plugins";
+  const std::filesystem::path project_root = temp_dir.path() / "project";
+  const std::filesystem::path server = temp_dir.path() / "server";
+  WriteFile(project_root / "README.md", "reload fixture\n");
+  const std::string plugin = R"(local ide = require("microide")
+return ide.plugin({
+  id = "mdlsp",
+  capabilities = { process = { exec = true } },
+  setup = function(ctx)
+    ctx.lsp.add({ id = "md.server", language_id = "markdown", command = { ")" +
+                             server.string() + R"(" } })
+  end
+})
+)";
+  WritePluginInit(plugins_root, "mdlsp", plugin);
+  ScopedPluginConfigHomeEnv scoped_plugin_config_home(config_home);
+
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, project_root, false, false), "the project opens");
+  const auto starts = [&] {
+    return WorkspaceShellTestAccess::LspManagerForTesting(shell).GetServer("markdown") != nullptr;
+  };
+  WriteFile(server, "#!/bin/sh\nexit 1\n");
+  std::filesystem::permissions(server, std::filesystem::perms::owner_all);
+  for (std::size_t start = 0; start < workspace::ServerStartBudget::kStarts; ++start) {
+    (void)starts();
+    WorkspaceShellTestAccess::LspManagerForTesting(shell).InstallTestClientIntoExistingForTesting("markdown", nullptr);
+  }
+  WriteFile(server, "#!/bin/sh\nexec cat > /dev/null\n");
+  Expect(!starts(), "fixture: the server used up its starts before it was repaired");
+
+  const auto rows = [&](std::string_view text) {
+    const auto shown = WorkspaceShellTestAccess::ActiveNotifications(shell);
+    return std::ranges::any_of(shown, [text](const auto& row) { return row.message.find(text) != std::string::npos; });
+  };
+  WorkspaceShellTestAccess::EnsurePluginWorkerStarted(shell);
+  WritePluginInit(plugins_root, "other", "local ide = require(\"microide\")\n"
+                                         "return ide.plugin({ id = \"other\", setup = function(ctx) end })\n");
+  Expect(WorkspaceShellTestAccess::ReloadPluginsIfPluginAssetsChanged(shell, true), "the watcher reloads by itself");
+  Await(
+      [&] {
+        WorkspaceShellTestAccess::DrainPluginThreadActions(shell);
+        return WorkspaceShellTestAccess::LoadedPluginCount(shell) == 2;
+      },
+      "the watcher's reload");
+  Expect(!starts(), "a reload nobody asked for gives no new starts");
+
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "plugins-reload"), "the reload is asked for");
+  WritePluginInit(plugins_root, "third", "local ide = require(\"microide\")\n"
+                                         "return ide.plugin({ id = \"third\", setup = function(ctx) end })\n");
+  Expect(WorkspaceShellTestAccess::ReloadPluginsIfPluginAssetsChanged(shell, true), "and the watcher's overtakes it");
+  Await(
+      [&] {
+        WorkspaceShellTestAccess::DrainPluginThreadActions(shell);
+        return rows("Loaded 3 plugins");
+      },
+      "the reload that took over to end");
+  Expect(starts(), "the reload that was asked for lets the repaired server start");
+}
+
 void TestWorkspaceShellACodeActionAppliesItsEditAndRunsItsServerCommand() {
   WithMarkdownCompletionServer(
       "value\n", 0, 0,
@@ -8974,6 +9040,8 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellLoadsPluginsAndRunsBufferHooks);
   AddTest(tests, "WorkspaceShell/PluginsReloadReportsTheReloadItRan",
           TestWorkspaceShellPluginsReloadReportsTheReloadItRan);
+  AddTest(tests, "WorkspaceShell/AnAskedReloadGivesAServerNewStarts",
+          TestWorkspaceShellAnAskedReloadGivesAServerNewStarts);
   AddTest(tests, "WorkspaceShell/AnOvertakenPluginsReloadStillReports",
           TestWorkspaceShellAnOvertakenPluginsReloadStillReports);
   AddTest(tests, "WorkspaceShell/APluginThatFailsToLoadSaysSo", TestWorkspaceShellAPluginThatFailsToLoadSaysSo);
