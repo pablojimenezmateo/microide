@@ -289,12 +289,17 @@ def choose_again(remote: dict, action: str, chosen_again: bool) -> bool:
         and remote.get("state") == "ready"
 
 
-def wait_for(pred, timeout: float, every: float = 0.25):
-    t0 = time.monotonic()
-    while time.monotonic() - t0 < timeout:
+def wait_for(pred, timeout: float, every: float = 0.25, reached=lambda: 0):
+    """Waits for `pred` to hold: up to `timeout` seconds, counted anew whenever
+    `reached` (how far the work has come) passes the most it has been."""
+    t0 = moved = time.monotonic()
+    furthest = reached()
+    while time.monotonic() - moved < timeout:
         v = pred()
         if v:
             return v, time.monotonic() - t0
+        if (now_at := reached()) > furthest:
+            furthest, moved = now_at, time.monotonic()
         time.sleep(every)
     return None, time.monotonic() - t0
 
@@ -393,14 +398,21 @@ class Suite:
             return {}
 
     def wait_ready(self, timeout: float = 180):
+        """Waits for the project to be connected and synced; `timeout` is how long
+        it may go without one more file here. How long a sync takes is the
+        machine's: 20 files a second under rr (soak a5162f9c3ba8)."""
         seen: list[str] = []
+        files_here = 0
 
         def pred():
-            state = self.remote().get("state")
+            nonlocal files_here
+            remote = self.remote()
+            state = remote.get("state")
+            files_here = remote.get("files", 0) - remote.get("filesPending", 0)
             if not seen or seen[-1] != state:
                 seen.append(state)
             return state if state == "ready" else None
-        got, dt = wait_for(pred, timeout, 0.5)
+        got, dt = wait_for(pred, timeout, 0.5, reached=lambda: files_here)
         return (f"ready via {seen}" if got else f"timeout; states {seen}"), dt, bool(got)
 
     def active_tab(self):
