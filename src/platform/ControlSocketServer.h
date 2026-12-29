@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -32,7 +33,9 @@ class ControlSocketServer {
   static constexpr std::size_t kMaxLineBytes = kMaxWriteBufferBytes - 1;
   static constexpr std::size_t kMaxEventBufferBytes = kMaxWriteBufferBytes / 2;
 
-  ControlSocketServer();
+  static constexpr std::chrono::milliseconds kUnreadReplyGrace{2000};
+
+  explicit ControlSocketServer(std::chrono::milliseconds unread_reply_grace = kUnreadReplyGrace);
   ~ControlSocketServer();
   ControlSocketServer(const ControlSocketServer&) = delete;
   ControlSocketServer& operator=(const ControlSocketServer&) = delete;

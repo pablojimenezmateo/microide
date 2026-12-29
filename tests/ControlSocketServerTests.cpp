@@ -179,20 +179,65 @@ void TestHalfClosedClientStillReceivesReply() {
   server.Stop();
 }
 
+util::UniqueFd ConnectAndAsk(const std::filesystem::path& socket_path) {
+  util::UniqueFd client(ConnectUnix(socket_path));
+  Expect(client.IsValid() && SendAll(client.Get(), "{\"id\":1,\"query\":\"idle\"}\n"), "a client connects and asks");
+  return client;
+}
+
+util::UniqueFd AskAndCloseTheWriteSide(const std::filesystem::path& socket_path) {
+  util::UniqueFd client = ConnectAndAsk(socket_path);
+  ::shutdown(client.Get(), SHUT_WR);
+  return client;
+}
+
+std::uint64_t AwaitARequest(ControlSocketServer& server) {
+  std::vector<ControlInboundMessage> taken;
+  Await([&] { return !(taken = server.TakeInbound()).empty(); }, "a request reaches the server");
+  return taken.front().connection_id;
+}
+
+std::string MoreThanASocketHolds() { return std::string(4u << 20, 'x'); }
+
+void TestAHalfClosedClientIsKeptForAsLongAsItsAnswerTakes() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path socket_path = temp_dir.path() / "control.sock";
+  ControlSocketServer server(0ms);
+  Expect(server.Start(socket_path), "server should start");
+  const util::UniqueFd waiting = AskAndCloseTheWriteSide(socket_path);
+  const std::uint64_t slow = AwaitARequest(server);
+
+  const util::UniqueFd other = ConnectAndAsk(socket_path);
+  server.SendLine(AwaitARequest(server), "quick");
+  Expect(ReadLine(other.Get(), 5s) == std::optional<std::string>("quick"),
+         "another client is served after the first closed its write side");
+
+  server.SendLine(slow, "slow");
+  Expect(ReadLine(waiting.Get(), 5s) == std::optional<std::string>("slow"),
+         "a command that takes long is answered all the same: its client is not let go before");
+}
+
+void TestAHalfClosedClientThatReadsNoAnswerIsLetGo() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path socket_path = temp_dir.path() / "control.sock";
+  ControlSocketServer server(0ms);
+  Expect(server.Start(socket_path), "server should start");
+  const util::UniqueFd client = AskAndCloseTheWriteSide(socket_path);
+  server.SendLine(AwaitARequest(server), MoreThanASocketHolds());
+  Await([&] { return server.ConnectionCount() == 0; }, "a client that reads nothing of its answer is let go");
+}
+
 void TestAHalfClosedClientAwaitingItsReplyCostsNoWakeups() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path socket_path = temp_dir.path() / "control.sock";
   ControlSocketServer server;
   Expect(server.Start(socket_path), "server should start");
-  const int client = ConnectUnix(socket_path);
-  Expect(client >= 0 && SendAll(client, "{\"id\":1,\"query\":\"idle\"}\n"), "a client asks and");
-  ::shutdown(client, SHUT_WR);
-  Expect(DrainOne(server, 2s).has_value(), "its request arrives");
-  Expect(WaitForConnectionCount(server, 0, 5s), "unanswered, it is let go after the grace period");
+  const util::UniqueFd client = AskAndCloseTheWriteSide(socket_path);
+  (void)AwaitARequest(server);
+  std::filesystem::remove(socket_path);
+  Await([&] { return server.ConsumeRebound(); }, "the server sleeps until its next look at the socket's path");
   Expect(server.IoWakeups() < 32, "the wait for the reply sleeps instead of polling a closed side again and again: " +
                                       std::to_string(server.IoWakeups()) + " wakeups");
-  ::close(client);
-  server.Stop();
 }
 
 class NoDescriptorLeft {
@@ -218,14 +263,14 @@ void TestAClientWaitingForADescriptorCostsFewWakeups() {
   const std::filesystem::path socket_path = temp_dir.path() / "control.sock";
   ControlSocketServer server;
   Expect(server.Start(socket_path), "server should start");
-  const util::UniqueFd asking(ConnectUnix(socket_path));
-  Expect(SendAll(asking.Get(), "{\"id\":1,\"query\":\"idle\"}\n") && DrainOne(server, 2s).has_value(),
-         "a client asks and");
+  const util::UniqueFd asking = ConnectAndAsk(socket_path);
+  const std::uint64_t asked = AwaitARequest(server);
   const util::UniqueFd late(::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0));
   std::optional<NoDescriptorLeft> none(std::in_place);
   ::shutdown(asking.Get(), SHUT_WR);
   Expect(ConnectTo(late.Get(), socket_path) && SendAll(late.Get(), "{\"id\":2,\"query\":\"idle\"}\n"),
          "another connects with no descriptor left to accept it with");
+  server.SendLine(asked, MoreThanASocketHolds());
   Expect(DrainOne(server, 5s).has_value(), "it is accepted once the first is let go");
   none.reset();
   Expect(server.IoWakeups() < 64,
@@ -246,24 +291,6 @@ void TestPartialLineAtEofReapsCleanly() {
 
   Expect(WaitForConnectionCount(server, 0, 2s),
          "a partial-line connection should reap without hanging");
-  server.Stop();
-}
-
-void TestUnansweredRequestReapsAfterGrace() {
-  TemporaryDirectory temp_dir;
-  const std::filesystem::path socket_path = temp_dir.path() / "control.sock";
-  ControlSocketServer server;
-  Expect(server.Start(socket_path), "server should start");
-
-  const int client = ConnectUnix(socket_path);
-  Expect(client >= 0, "client should connect");
-  Expect(SendAll(client, "{\"id\":1,\"query\":\"status\"}\n"), "client should send a request");
-  ::shutdown(client, SHUT_WR);
-
-  Expect(WaitForConnectionCount(server, 0, 5s),
-         "an unanswered half-closed connection should reap after the grace period");
-
-  ::close(client);
   server.Stop();
 }
 
@@ -567,8 +594,10 @@ void RegisterControlSocketServerTests(std::vector<TestCase>& tests) {
           TestAHalfClosedClientAwaitingItsReplyCostsNoWakeups);
   AddTest(tests, "ControlSocketServer/PartialLineAtEofReapsCleanly",
           TestPartialLineAtEofReapsCleanly);
-  AddTest(tests, "ControlSocketServer/UnansweredRequestReapsAfterGrace",
-          TestUnansweredRequestReapsAfterGrace);
+  AddTest(tests, "ControlSocketServer/AHalfClosedClientIsKeptForAsLongAsItsAnswerTakes",
+          TestAHalfClosedClientIsKeptForAsLongAsItsAnswerTakes);
+  AddTest(tests, "ControlSocketServer/AHalfClosedClientThatReadsNoAnswerIsLetGo",
+          TestAHalfClosedClientThatReadsNoAnswerIsLetGo);
   AddTest(tests, "ControlSocketServer/OpenConnectionHandlesMultipleRequests",
           TestOpenConnectionHandlesMultipleRequests);
   AddTest(tests, "ControlSocketServer/OversizedUnterminatedLineIsShed",

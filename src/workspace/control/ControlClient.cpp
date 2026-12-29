@@ -278,10 +278,9 @@ int RunControlSend(int argc, char** argv) {
       break;
     }
   }
-  client.Close();
-
   if (!response_seen) {
-    EmitError("timed out waiting for a reply");
+    EmitError(client.ServerHungUp() ? "the app closed the connection without a reply"
+                                    : "timed out waiting for a reply");
     return 2;
   }
   if (!response_ok) {

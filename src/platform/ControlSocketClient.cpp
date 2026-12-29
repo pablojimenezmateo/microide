@@ -127,6 +127,7 @@ std::optional<std::string> ControlSocketClient::ReadLine(std::chrono::millisecon
       continue;
     }
     if (count == 0) {
+      server_hung_up_ = true;
       if (!read_buf_.empty()) {
         std::string line = std::move(read_buf_);
         read_buf_.clear();
@@ -152,6 +153,7 @@ void ControlSocketClient::Close() {
   }
   read_buf_.clear();
   read_scanned_ = 0;
+  server_hung_up_ = false;
 }
 
 }

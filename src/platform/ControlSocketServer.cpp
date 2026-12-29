@@ -14,6 +14,7 @@
 #include <chrono>
 #include <cstring>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <thread>
@@ -65,8 +66,6 @@ ControlRequestLineScan ScanControlRequestLines(std::string_view buffer,
 
 namespace {
 
-constexpr int kLingerGraceMs = 2000;
-
 constexpr int kRebindCheckMs = 1000;
 
 constexpr std::size_t kMaxRequestLineBytes = kMaxControlRequestLineBytes;
@@ -84,6 +83,9 @@ using util::SetNonBlocking;
 }
 
 struct ControlSocketServer::Impl {
+  explicit Impl(std::chrono::milliseconds grace) : unread_reply_grace(grace) {}
+
+  const std::chrono::milliseconds unread_reply_grace;
   std::string last_refused_long_path;
 
   struct Connection {
@@ -98,7 +100,7 @@ struct ControlSocketServer::Impl {
     bool read_closed = false;
     std::atomic<bool> write_overflow{false};
     std::size_t events_dropped = 0;
-    std::chrono::steady_clock::time_point linger_deadline{};
+    std::optional<std::chrono::steady_clock::time_point> unread_reply_deadline;
   };
 
   std::filesystem::path socket_path;
@@ -242,12 +244,12 @@ struct ControlSocketServer::Impl {
     }
   }
 
-  static int MillisecondsUntilALingerEnds(std::span<const std::shared_ptr<Connection>> open) {
+  static int MillisecondsUntilAnUnreadReplyIsDropped(std::span<const std::shared_ptr<Connection>> open) {
     auto wait = std::chrono::milliseconds(kRebindCheckMs);
     const auto now = std::chrono::steady_clock::now();
     for (const std::shared_ptr<Connection>& conn : open) {
-      if (conn->read_closed) {
-        wait = std::clamp(std::chrono::ceil<std::chrono::milliseconds>(conn->linger_deadline - now),
+      if (conn->unread_reply_deadline.has_value()) {
+        wait = std::clamp(std::chrono::ceil<std::chrono::milliseconds>(*conn->unread_reply_deadline - now),
                           std::chrono::milliseconds(0), wait);
       }
     }
@@ -279,7 +281,7 @@ struct ControlSocketServer::Impl {
         fds.push_back(pollfd{conn->fd, events, 0});
       }
 
-      const int ready = ::poll(fds.data(), fds.size(), gate.TimeoutMs(MillisecondsUntilALingerEnds(snapshot)));
+      const int ready = ::poll(fds.data(), fds.size(), gate.TimeoutMs(MillisecondsUntilAnUnreadReplyIsDropped(snapshot)));
       io_wakeups.fetch_add(1, std::memory_order_relaxed);
       if (stop.load(std::memory_order_acquire)) {
         break;
@@ -342,25 +344,25 @@ struct ControlSocketServer::Impl {
           RemoveConnection(conn->id);
           continue;
         }
-        if (conn->read_closed) {
-          if (conn->linger_deadline == std::chrono::steady_clock::time_point{}) {
-            conn->linger_deadline = std::chrono::steady_clock::now() +
-                                    std::chrono::milliseconds(kLingerGraceMs);
-          }
-          const bool no_in_flight = conn->in_flight.load(std::memory_order_acquire) <= 0;
-          bool write_pending = false;
-          {
-            std::lock_guard<std::mutex> lock(conn->out_mutex);
-            write_pending = !conn->write_buf.empty();
-          }
-          const bool drained = no_in_flight && !write_pending;
-          const bool expired = std::chrono::steady_clock::now() >= conn->linger_deadline;
-          if (drained || expired) {
-            RemoveConnection(conn->id);
-          }
+        if (conn->read_closed && conn->in_flight.load(std::memory_order_acquire) <= 0 && AnswersAreDone(*conn)) {
+          RemoveConnection(conn->id);
         }
       }
     }
+  }
+
+  bool AnswersAreDone(Connection& conn) const {
+    {
+      std::lock_guard<std::mutex> lock(conn.out_mutex);
+      if (conn.write_buf.empty()) {
+        return true;
+      }
+    }
+    const auto now = std::chrono::steady_clock::now();
+    if (!conn.unread_reply_deadline.has_value()) {
+      conn.unread_reply_deadline = now + unread_reply_grace;
+    }
+    return now >= *conn.unread_reply_deadline;
   }
 
   void ListenOn(int fd) {
@@ -428,7 +430,8 @@ struct ControlSocketServer::Impl {
   }
 };
 
-ControlSocketServer::ControlSocketServer() : impl_(std::make_unique<Impl>()) {}
+ControlSocketServer::ControlSocketServer(std::chrono::milliseconds unread_reply_grace)
+    : impl_(std::make_unique<Impl>(unread_reply_grace)) {}
 
 ControlSocketServer::~ControlSocketServer() { Stop(); }
 

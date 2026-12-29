@@ -23,6 +23,7 @@ class ControlSocketClient {
   void ShutdownWrite();
 
   std::optional<std::string> ReadLine(std::chrono::milliseconds timeout);
+  bool ServerHungUp() const { return server_hung_up_; }
 
   void Close();
 
@@ -30,6 +31,7 @@ class ControlSocketClient {
   int fd_ = -1;
   std::string read_buf_;
   std::size_t read_scanned_ = 0;
+  bool server_hung_up_ = false;
 };
 
 }

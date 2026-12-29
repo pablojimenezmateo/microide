@@ -183,7 +183,7 @@ struct ScopedDriver {
   }
 };
 
-int RunCaptured(const std::vector<std::string>& tokens, std::string* out) {
+int RunCaptured(const std::vector<std::string>& tokens, std::string* out, std::string* err = nullptr) {
   std::vector<std::string> argv_storage = {"microide", "control-send"};
   argv_storage.insert(argv_storage.end(), tokens.begin(), tokens.end());
   std::vector<char*> argv;
@@ -201,6 +201,9 @@ int RunCaptured(const std::vector<std::string>& tokens, std::string* out) {
   std::cerr.rdbuf(old_err);
   if (out) {
     *out = captured.str();
+  }
+  if (err) {
+    *err = captured_err.str();
   }
   return code;
 }
@@ -284,6 +287,7 @@ struct ScriptedPeer {
   int listen_fd = -1;
   int conn_fd = -1;
   std::string payload;
+  bool hangs_up_once_asked = false;
   std::thread accept_thread;
 
   bool Start(const std::filesystem::path& path) {
@@ -313,6 +317,11 @@ struct ScriptedPeer {
         }
         written += static_cast<std::size_t>(count);
       }
+      if (hangs_up_once_asked) {
+        char request[256];
+        (void)::recv(conn_fd, request, sizeof(request), 0);
+        ::shutdown(conn_fd, SHUT_RDWR);
+      }
     });
     return true;
   }
@@ -329,6 +338,20 @@ struct ScriptedPeer {
     }
   }
 };
+
+void TestAnAppThatHangsUpIsNotCalledATimeout() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path socket_path = temp_dir.path() / "hangs-up.sock";
+  ScriptedPeer peer;
+  peer.hangs_up_once_asked = true;
+  Expect(peer.Start(socket_path), "the peer should bind and listen");
+  std::string out;
+  std::string err;
+  const int code = RunCaptured({"--socket", socket_path.string(), "--timeout", "60", "debug-start"}, &out, &err);
+  Expect(code == 2, "no reply should exit 2");
+  Expect((out + err).find("closed the connection without a reply") != std::string::npos,
+         "and the user is told that the app hung up, not that time ran out: " + out + err);
+}
 
 void TestSendLineTimesOutWhenPeerNeverReads() {
   TemporaryDirectory temp_dir;
@@ -409,6 +432,7 @@ void RegisterControlClientTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ControlClient/CommandTokensRoundTripThroughParser",
           TestControlSendCommandTokensRoundTripThroughParser);
   AddTest(tests, "ControlClient/RunControlSendQuerySucceeds", TestRunControlSendQuerySucceeds);
+  AddTest(tests, "ControlClient/AnAppThatHangsUpIsNotCalledATimeout", TestAnAppThatHangsUpIsNotCalledATimeout);
   AddTest(tests, "ControlClient/RunControlSendFailureExitsOne", TestRunControlSendFailureExitsOne);
   AddTest(tests, "ControlClient/RunControlSendWaitsForResolvedStop",
           TestRunControlSendWaitsForResolvedStop);
