@@ -81,6 +81,22 @@ class ContainmentTests(unittest.TestCase):
         git(clone, "push", "-q", "origin", "qa-branch-1")
         self.assertEqual(git(self.outer, "branch", "--format=%(refname:short)"), "main")
 
+    def test_git_knows_a_cloned_projects_files_by_their_times(self):
+        """git reads a file again on every status when it is no older than the index."""
+        for number in range(20):
+            (self.outer / f"file{number}.txt").write_text(f"{number}\n")
+        (self.outer / "link").symlink_to("tracked.txt")
+        git(self.outer, "add", "-A")
+        git(self.outer, "commit", "-q", "-m", "files")
+        clone = self.root / "fixtures" / "project"
+        clone.parent.mkdir()
+        m.copy_project(self.outer, clone)
+        index_second = int((clone / ".git" / "index").stat().st_mtime)
+        read_again = [name for name in git(clone, "ls-files").splitlines()
+                      if int((clone / name).lstat().st_mtime) >= index_second]
+        self.assertEqual(read_again, [])
+        self.assertEqual(git(clone, "diff-files", "--name-only"), "", "and the index holds those times")
+
     def test_soak_alarm_sees_monkey_commits_and_branches(self):
         def in_outer(*args, cwd=None):
             return git(self.outer, *args)

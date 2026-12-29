@@ -413,10 +413,27 @@ def copy_project(source: Path, destination: Path) -> None:
              str(destination)], capture_output=True, text=True, env=git_env())
         if result.returncode == 0:
             detach_from_source(destination)
+            settle_index(destination)
             return
         print(f"git clone of {source} failed, falling back to a full copy: "
               f"{result.stderr.strip()}", file=sys.stderr)
     shutil.copytree(source, destination, symlinks=True, ignore_dangling_symlinks=True)
+
+
+def settle_index(clone: Path) -> None:
+    """Makes the clone's files older than its index, as in a project in use.
+
+    git takes a file changed in the second its index was written, or later, for
+    one that may have changed since, and reads it on every status. A clone is done
+    within that second, and the app's git (`--no-optional-locks`) never writes the
+    index anew: 435 statuses of one run read this whole repository each time, and
+    its rr recording, which holds what was read, grew to 28 GB."""
+    env = git_env(clone)
+    names = subprocess.run(["git", "-C", str(clone), "ls-files", "-z"], check=True, capture_output=True, env=env).stdout
+    before = time.time() - 3600
+    for name in filter(None, names.split(b"\0")):
+        os.utime(os.path.join(os.fsencode(clone), name), (before, before), follow_symlinks=False)
+    subprocess.run(["git", "-C", str(clone), "update-index", "-q", "--refresh"], check=True, capture_output=True, env=env)
 
 
 def detach_from_source(clone: Path) -> None:
