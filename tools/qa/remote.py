@@ -1346,7 +1346,7 @@ class Suite:
         app.send("remote-reconnect", host.name)
         got, dt = wait_for(lambda: self.remote().get("conflicts") == 2 or None, 60, 0.5)
         self.record("Q.two-conflicts-on-reconnect", bool(got), f"{dt:.1f}s remote={self.remote()}")
-        counted = [n for n in self.notifs() if n["key"].startswith("remote.conflicts.")]
+        counted, _ = self.conflict_notices(f"remote.conflicts.{self.mirror}", 15)
         per_file = [n for n in self.notifs() if n["key"].startswith("remote.conflict.")]
         labels = [a["label"] for a in (counted[0].get("actions", []) if counted else [])]
         self.record("Q.one-counted-row-no-row-per-file",
@@ -1393,7 +1393,7 @@ class Suite:
         app.send("remote-conflicts")
         rows, _ = wait_for(lambda: (lambda r: r if len(r) == 5 else None)(self.conflict_rows()), 15, 0.3)
         rows = rows or self.conflict_rows()
-        per_file = [n for n in self.notifs() if n["key"].startswith("remote.conflict.")]
+        per_file, _ = self.conflict_notices(f"remote.conflict.{self.mirror / second}", 15)
         counted = [n for n in self.notifs() if n["key"].startswith("remote.conflicts.")]
         self.record("Q.one-left-gets-its-own-row",
                     len(rows) == 5 and len(per_file) == 1 and not counted and second in per_file[0]["message"],

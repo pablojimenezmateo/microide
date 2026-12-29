@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Suite.wait_ready: a remote project's sync is given up on when it stops, not
-when it is slow."""
+"""What the remote suite waits for: a sync until it stops, not until it is slow,
+and a row until it is posted."""
 from __future__ import annotations
 
 import sys
@@ -53,6 +53,18 @@ class WaitReadyTests(unittest.TestCase):
         _, took, ready = self.wait(flapping)
         self.assertFalse(ready)
         self.assertLess(took, 200)
+
+
+class ConflictNoticeTests(unittest.TestCase):
+    def test_a_row_posted_after_the_status_counts_the_conflict_is_waited_for(self) -> None:
+        # The status answers from the engine; the row comes on the shell's next turn.
+        row = {"key": "remote.conflicts./m/repo"}
+        answers: list[list[dict]] = [[], [], [row]]
+        suite = remote.Suite.__new__(remote.Suite)
+        suite.notifs = lambda: answers.pop(0)  # type: ignore[method-assign]
+        with mock.patch.object(remote.time, "sleep", lambda seconds: None):
+            rows, _ = suite.conflict_notices(row["key"], 15)
+        self.assertEqual(rows, [row])
 
 
 if __name__ == "__main__":
