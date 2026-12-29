@@ -521,6 +521,7 @@ class RecordingTests(unittest.TestCase):
                               recording=True, findings=[], recent_log=[],
                               log_tail=lambda size=0: "[FATAL src/record_syscall.cc:1:f()] \n -> Assertion `x' failed to hold. tee\n",
                               display_ended=lambda: None, _write_finding=lambda label, found: None)
+        app.recorder_loss = lambda: q.App.recorder_loss(app)
         (finding,) = q.App.check(app, "monkey step 3")
         self.assertEqual(finding.kind, "recorder")
         app.recording = False
@@ -532,6 +533,7 @@ class RecordingTests(unittest.TestCase):
                               recording=False, findings=[], recent_log=[], crash_stack="", log_tail=lambda size=0: "",
                               xvfb=SimpleNamespace(poll=lambda: -11), _write_finding=lambda label, found: None)
         app.display_ended = lambda: q.App.display_ended(app)
+        app.recorder_loss = lambda: q.App.recorder_loss(app)
         (finding,) = q.App.check(app, "end")
         self.assertEqual((finding.kind, finding.detail),
                          ("recorder", "the display server exited (-11: SIGSEGV), and the app with it, after end"))

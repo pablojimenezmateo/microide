@@ -1053,9 +1053,8 @@ class App:
         # itself is the point, not a crash (check() would report it as one).
         for line in finding_lines(self.new_log_lines(), self.injected_write_failures):
             self.findings.append(Finding("log", line.strip()))
-        if self.proc is not None and self.proc.returncode not in (0, None):
-            self.expect(False, f"quit exited with status {self.proc.returncode}")
-        elif not self.alive():
+        exited = self.proc is None or self.proc.returncode is None or self.expect_clean_exit("quit")
+        if exited and not self.alive():
             # The `quit` above ran (the process left cleanly) but cannot be read back
             # from a process that is gone: the ledger counts it here.
             commands = self.banked_action_counts.setdefault("commands", {})
@@ -2953,6 +2952,22 @@ class App:
 
     # ---- oracles ---------------------------------------------------------
 
+    def recorder_loss(self) -> str | None:
+        """Why rr gave up on this launch, or None: it did not, or nothing records."""
+        return rr_failure(self.log_tail(256 * 1024)) if self.recording else None
+
+    def expect_clean_exit(self, what: str) -> bool:
+        """Expects the app, gone after `what`, to have exited with status 0. Under
+        rr the status is rr's: when rr gave up while the app was exiting, that is
+        the recorder's limit and booked as one."""
+        code = self.proc.returncode
+        if code == 0:
+            return True
+        if (lost := self.recorder_loss()) is not None:
+            self.findings.append(Finding("recorder", f"rr stopped recording during {what}: {lost}"))
+            return False
+        return self.expect(False, f"{what} exited with status {code}")
+
     def check(self, label: str = "") -> list[Finding]:
         """Collects what the always-on oracles saw since the last check, and
         keeps the window after this action in the evidence ring."""
@@ -2967,8 +2982,7 @@ class App:
         if not self.alive():
             code = self.proc.returncode if self.proc else None
             tail = self.log_tail(256 * 1024)
-            lost = rr_failure(tail) if self.recording else None
-            if lost is not None:
+            if (lost := self.recorder_loss()) is not None:
                 # rr stopped, and took the app with it: the recorder's limit, not
                 # the app's crash. Its own kind, which no ledger books.
                 found.append(Finding("recorder", f"rr stopped recording after {label or 'last action'}: {lost}"))

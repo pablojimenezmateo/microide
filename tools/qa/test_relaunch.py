@@ -11,6 +11,7 @@ import time
 import unittest
 from unittest import mock
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -71,6 +72,31 @@ class RelaunchTests(unittest.TestCase):
             app, spawned = _stopped_app(work)
             app.restart(project=Path("/other"))
         self.assertEqual(spawned, [Path("/other")])
+
+    def _restart_findings(self, work: str, log: str, recording: bool) -> list[tuple[str, str]]:
+        app, _ = _stopped_app(work)
+        app.proc = SimpleNamespace(returncode=1)
+        app._rr_mode = "chaos" if recording else ""
+        app.log_path = Path(work) / "app.log"
+        app.log_path.write_text(log)
+        app.expect = lambda ok, message, detail="": app.findings.append(q.Finding("expect", message))
+        app.restart()
+        return [(finding.kind, finding.detail) for finding in app.findings]
+
+    def test_a_recorder_that_gave_up_during_the_quit_is_not_the_apps_exit_status(self) -> None:
+        # rr hit its own assertion while the app, its loop ended, was exiting: the
+        # status 1 is rr's (soak e6e7a5f99797).
+        log = ("microide quit: the main loop ends after event 0x800f\n"
+               "[FATAL src/Task.cc:3557:ptrace_if_stopped() errno: ESRCH] \n"
+               " (task 3599297 (rec:3599297) at time 18083)\n"
+               " -> Assertion `is_stopped_' failed to hold. \n")
+        with tempfile.TemporaryDirectory() as work:
+            ((kind, detail),) = self._restart_findings(work, log, recording=True)
+            self.assertEqual(kind, "recorder")
+            self.assertIn("is_stopped_", detail)
+            app_failed = [("expect", "quit exited with status 1")]
+            self.assertEqual(self._restart_findings(work, log, recording=False), app_failed)
+            self.assertEqual(self._restart_findings(work, "microide quit\n", recording=True), app_failed)
 
     def test_crash_and_relaunch_into_the_workspace_names_no_project(self) -> None:
         with tempfile.TemporaryDirectory() as work:

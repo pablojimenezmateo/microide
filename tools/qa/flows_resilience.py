@@ -49,7 +49,7 @@ def _signal_and_relaunch(app: q.App, signo: int, label: str) -> None:
         app.expect(False, f"{label}: the app did not exit (an unsaved-changes prompt held it?)")
         os.killpg(app.proc.pid, _signal.SIGKILL)
         app.proc.wait(timeout=5)
-    app.expect(app.proc.returncode == 0, f"{label}: a clean exit, not a kill (status {app.proc.returncode})")
+    app.expect_clean_exit(label)
     app.crash_and_relaunch()  # nothing left to kill: it only starts the app again
 
 
