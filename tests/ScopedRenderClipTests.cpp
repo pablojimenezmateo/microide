@@ -518,6 +518,38 @@ void TestAClipStableLineFarLongerThanTheCanvasWalksOnlyTheCanvas() {
   SDL_SetRenderClipRect(renderer, nullptr);
 }
 
+void TestAClipAndItsExtentRoundAnEdgeAlike() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(100, 60);
+  for (const float noise : {0.0f, 0.0005f, -0.0005f}) {
+    const SDL_FRect pane{10.0f, 10.0f, 20.0f + noise, 20.0f + noise};
+    const render::ScopedRenderClip clip(canvas.renderer(), pane);
+    Expect(SameRect(CurrentClip(canvas.renderer()), render::SnapToDevicePixels(pane, SDL_FPoint{1.0f, 1.0f})),
+           "a pane whose edge carries the noise of a division is clipped where its damage and extent end: " +
+               std::to_string(CurrentClip(canvas.renderer()).w) + " wide");
+  }
+}
+
+void TestADrawThatRoundsIntoItsElementIsNoOverrun() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(420, 420);
+  SDL_Renderer* renderer = canvas.renderer();
+  Expect(SDL_SetRenderScale(renderer, 1.05f, 1.05f), "the canvas takes a render scale");
+  const bool was = render::PaintOverrunRecordingEnabled();
+  render::SetPaintOverrunRecording(true);
+  const auto overran = [&](float height) {
+    (void)render::TakePaintOverruns();
+    const render::PaintElement row(renderer, SDL_FRect{44.0f, 122.0f, 133.714f, 18.0f}, "row");
+    render::NotePaint(renderer, SDL_FRect{50.0f, 122.0f, 38.095f, height});
+    return !render::TakePaintOverruns().empty();
+  };
+  const bool same_pixels = overran(19.0f / 1.05f);
+  const bool one_row_more = overran(20.0f / 1.05f);
+  render::SetPaintOverrunRecording(was);
+  Expect(!same_pixels, "a line of 19 device rows in a row that has them is inside it");
+  Expect(one_row_more, "and one device row more is not");
+}
+
 void TestAPaintElementClipsAndReportsADrawPastItsRect() {
   EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(100, 60);
@@ -642,6 +674,9 @@ void TestAPassIsHeldToTheDevicePixelsItsExtentSnapsTo() {
 
 void RegisterScopedRenderClipTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ScopedRenderClip/NarrowsToTheOuterClip", TestNarrowsToTheOuterClip);
+  AddTest(tests, "ScopedRenderClip/AClipAndItsExtentRoundAnEdgeAlike", TestAClipAndItsExtentRoundAnEdgeAlike);
+  AddTest(tests, "ScopedRenderClip/ADrawThatRoundsIntoItsElementIsNoOverrun",
+          TestADrawThatRoundsIntoItsElementIsNoOverrun);
   AddTest(tests, "ScopedRenderClip/SnapToDevicePixelsKeepsARectFarOutsideInRange",
           TestSnapToDevicePixelsKeepsARectFarOutsideInRange);
   AddTest(tests, "ScopedRenderClip/AClipStableLineAboveTheCanvasPaintsNoRowOfIt",

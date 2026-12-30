@@ -4,9 +4,6 @@
 
 #include "render/DevicePixelSnap.h"
 
-#include <algorithm>
-#include <cmath>
-
 namespace microide::render {
 
 inline SDL_Rect AlignClipToDevicePixels(SDL_Renderer* renderer, const SDL_Rect& rect) {
@@ -27,17 +24,10 @@ inline SDL_Rect NarrowToCurrentClip(SDL_Renderer* renderer, const SDL_Rect& clip
   return narrowed;
 }
 
-inline SDL_Rect WholePixelsCovering(const SDL_FRect& pane) {
-  const int left = static_cast<int>(std::floor(pane.x));
-  const int top = static_cast<int>(std::floor(pane.y));
-  return SDL_Rect{left, top, std::max(0, static_cast<int>(std::ceil(pane.x + pane.w)) - left),
-                  std::max(0, static_cast<int>(std::ceil(pane.y + pane.h)) - top)};
-}
-
 class ScopedRenderClip {
  public:
   ScopedRenderClip(SDL_Renderer* renderer, const SDL_FRect& pane)
-      : ScopedRenderClip(renderer, WholePixelsCovering(pane)) {}
+      : ScopedRenderClip(renderer, SnapToDevicePixels(pane, SDL_FPoint{1.0f, 1.0f})) {}
   ScopedRenderClip(SDL_Renderer* renderer, const SDL_Rect& clip) : renderer_(renderer) {
     had_clip_ = SDL_RenderClipEnabled(renderer_);
     if (had_clip_) {

@@ -3,6 +3,7 @@
 #include <execinfo.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 
 #include "render/DevicePixelSnap.h"
@@ -37,6 +38,14 @@ bool Contains(const SDL_Rect& outer, const SDL_Rect& inner) {
          inner.y + inner.h <= outer.y + outer.h;
 }
 
+SDL_Rect DevicePixelsLit(const SDL_FRect& logical, SDL_FPoint scale) {
+  const auto first_centre = [](float edge) { return static_cast<int>(std::ceil(edge - 0.5f - kSnapEdgeNoise)); };
+  const int left = first_centre(logical.x * scale.x);
+  const int top = first_centre(logical.y * scale.y);
+  return SDL_Rect{left, top, first_centre((logical.x + logical.w) * scale.x) - left,
+                  first_centre((logical.y + logical.h) * scale.y) - top};
+}
+
 }
 
 bool PaintOverrunRecordingEnabled() { return RecordingFlag(); }
@@ -57,11 +66,15 @@ void NotePaint(SDL_Renderer* renderer, const SDL_FRect& logical) {
   if (drawn.w == 0 || drawn.h == 0 || Contains(t_innermost->snapped(), drawn)) {
     return;
   }
+  const SDL_FPoint scale = device_pixel_snap_detail::DeviceScale(renderer);
+  if (Contains(DevicePixelsLit(t_innermost->logical(), scale), DevicePixelsLit(logical, scale))) {
+    return;
+  }
   const std::string_view name = t_innermost->name();
   if (std::none_of(t_overruns.begin(), t_overruns.end(),
                    [name](const PaintOverrun& seen) { return seen.element == name; })) {
     t_overruns.push_back(PaintOverrun{std::string(name), t_innermost->snapped(), drawn, t_innermost->logical(), logical,
-                                      device_pixel_snap_detail::DeviceScale(renderer), std::string(), CallerStack()});
+                                      scale, std::string(), CallerStack()});
   }
 }
 
