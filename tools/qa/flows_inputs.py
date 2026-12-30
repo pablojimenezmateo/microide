@@ -778,6 +778,18 @@ def flow_editorconfig(app: q.App) -> None:
     app.expect(app.buffer().get("tabSize") == 8, "and back on, the file's section applies again")
 
 
+def wrapped_link_row(text: str, link_end: str) -> int | None:
+    """The row of a printed `file:///...link_end` that starts behind a margin of
+    blanks and ends on the next row. Three slashes and the blanks tell it from
+    the command that prints it and from what an earlier command printed: both
+    are on screen until the `clear` before it ran (soak 786fe2d71c03,
+    e5a5ce5b8e24: the click went one row below the old URL)."""
+    lines = text.split("\n")
+    return next((i for i, line in enumerate(lines[:-1])
+                 if line.startswith(" ") and line.lstrip().startswith("file:///")
+                 and lines[i + 1].rstrip().endswith(link_end)), None)
+
+
 def flow_terminal_links(app: q.App) -> None:
     """The terminal's links and mouse: a click on a printed `path:line:col`
     opens the file at that place, a click on a `file://` URL opens the file; the
@@ -826,12 +838,8 @@ def flow_terminal_links(app: q.App) -> None:
     open_file(app, "notes/links.txt", "")
     app.send("focus", "panel")
     app.type('clear; printf "%$(( $(tput cols) - 10 ))s" ""; echo file://$PWD/README.md\n')
-    lines_now = lambda: output().split("\n")
-    # Three slashes: the URL itself, not the command that prints it, which is on
-    # screen until `clear` ran and wraps as well (soak 786fe2d71c03).
-    wrapped = lambda: next((i for i, line in enumerate(lines_now()) if "file:///" in line), None)
-    app.wait_until(lambda: wrapped() is not None and wrapped() + 1 < len(lines_now()), 5.0,
-                   "the wrapped URL printed")
+    wrapped = lambda: wrapped_link_row(output(), "README.md")
+    app.wait_until(lambda: wrapped() is not None, 5.0, "the wrapped URL printed")
     step(app, "print a wrapped link", 0.3)
     row = wrapped()
     if app.expect(row is not None, "the wrapped file:// line is on screen"):
