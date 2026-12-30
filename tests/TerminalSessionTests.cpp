@@ -108,6 +108,27 @@ void TestTerminalSessionReverseIndexScrollsTopMargin() {
   ExpectLineText(lines, 3, "C", "reverse index should discard the previous bottom-margin row");
 }
 
+void TestAShrinkKeepsTheCursorOnScreenOverTextBelowIt() {
+  microide::terminal::TerminalSession session;
+  TerminalSessionTestAccess::Reset(session, 8, 20);
+  TerminalSessionTestAccess::AppendOutput(session, "old\r\n$ git \r\nadd\r\nblame\r\ncommit\r\ndiff\r\nlog\r\npush");
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b[6A\r\x1b[6C");
+  session.Resize(3, 20);
+  Expect(session.LineCount() - 3 <= session.CursorSnapshot().row, "the cursor's row is among those shown");
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b[Jstatus");
+  const auto lines = session.SnapshotLines();
+  Expect(LineText(lines[session.CursorSnapshot().row]) == "$ git status", "and typing goes on in it");
+}
+
+void TestAProgramThatEndsTakesItsModesWithIt() {
+  microide::terminal::TerminalSession session;
+  TerminalSessionTestAccess::Reset(session, 8, 20);
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b[?1003h\x1b[?1006h\x1b[?2004h\x1b[?2026hlast words");
+  Expect(session.WantsMouseCapture(), "the program takes the mouse");
+  TerminalSessionTestAccess::EmitProcessExitMarker(session);
+  Expect(!session.WantsMouseCapture(), "once it is gone the mouse selects and scrolls its text again");
+}
+
 void TestTerminalSessionShrinkKeepsCursorOnScreenAfterClear() {
   microide::terminal::TerminalSession session;
   TerminalSessionTestAccess::Reset(session, 24, 40);
@@ -3690,6 +3711,9 @@ void RegisterTerminalSessionTests(std::vector<TestCase>& tests) {
           TestTerminalSessionHardLineFeedDoesNotRelabelWrappedRow);
   AddTest(tests, "TerminalSession/InvalidUtf8StoredAsReplacementChar",
           TestTerminalSessionInvalidUtf8StoredAsReplacementChar);
+  AddTest(tests, "TerminalSession/AShrinkKeepsTheCursorOnScreenOverTextBelowIt",
+          TestAShrinkKeepsTheCursorOnScreenOverTextBelowIt);
+  AddTest(tests, "TerminalSession/AProgramThatEndsTakesItsModesWithIt", TestAProgramThatEndsTakesItsModesWithIt);
   AddTest(tests, "TerminalSession/ShrinkKeepsCursorOnScreenAfterClear",
           TestTerminalSessionShrinkKeepsCursorOnScreenAfterClear);
   AddTest(tests, "TerminalSession/StopEscalatesToKillForStubbornChild",

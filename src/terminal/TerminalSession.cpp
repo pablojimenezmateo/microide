@@ -28,24 +28,9 @@ namespace microide::terminal {
 
 namespace {
 
-void DropBlankTailStrandingCursor(std::deque<TerminalLine>& lines,
-                                  std::size_t rows,
-                                  std::size_t cursor_row) {
-  if (rows == 0) {
-    return;
-  }
-  const auto line_is_blank = [](const TerminalLine& line) {
-    for (const TerminalCell& cell : line.cells) {
-      const std::string_view text = cell.DisplayText();
-      if (!text.empty() && text != " ") {
-        return false;
-      }
-    }
-    return true;
-  };
-  while (lines.size() > rows && cursor_row + rows < lines.size() &&
-         line_is_blank(lines.back())) {
-    lines.pop_back();
+void DropTailStrandingCursor(std::deque<TerminalLine>& lines, std::size_t rows, std::size_t cursor_row) {
+  if (rows > 0 && lines.size() > rows && cursor_row + rows < lines.size()) {
+    lines.resize(std::max(rows, cursor_row + rows));
   }
 }
 
@@ -53,7 +38,7 @@ void FitPrimaryScreen(std::deque<TerminalLine>& lines, std::size_t old_rows, std
                       std::size_t& saved_cursor_row) {
   const auto screen_top = [&lines](std::size_t height) { return lines.size() - std::min(lines.size(), height); };
   const std::size_t saved_line = screen_top(old_rows) + saved_cursor_row;
-  DropBlankTailStrandingCursor(lines, rows, cursor_row);
+  DropTailStrandingCursor(lines, rows, cursor_row);
   const std::size_t top = screen_top(rows);
   saved_cursor_row = std::min(saved_line - std::min(saved_line, top), rows - 1);
 }
