@@ -136,7 +136,7 @@ void FoldLineStatesIntoRows(const EditorRowKeyInputs& inputs, std::span<const Ro
       if (visual >= scroll && visual - scroll < row_keys.size()) {
         fold_into(visual - scroll, 0xCC, 1, 0);
       }
-    } else {
+    } else if (viewport.CaretForLine(viewport.cursor_line()).visible) {
       ForRowsOfLine(by_line, viewport.cursor_line(), [&](std::size_t row) { fold_into(row, 0xCC, 1, 0); });
     }
   }

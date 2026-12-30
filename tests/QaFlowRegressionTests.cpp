@@ -10378,6 +10378,31 @@ void TestAnIndentWidthChangeRepaintsTheIndentGuides() {
   fixture.ExpectFresh(NothingAnnounced(), "the indent width changed");
 }
 
+void TestACaretScrolledOutOfViewBlinksWithoutARepaint() {
+  FlowFixture fixture("long.txt", std::string(3000, 'a') + "\n");
+  editor::TextViewport& viewport = TestAccess::ActiveEditor(fixture.shell);
+  fixture.shell.Render(fixture.canvas.renderer(), FlowFixture::kWidth, FlowFixture::kHeight);
+  editor::EditorViewMetrics metrics;
+  metrics.line_height = 18.0f;
+  metrics.visible_rows = viewport.visible_lines();
+  const auto row_keys = [&](bool caret_drawn) {
+    std::vector<std::uint64_t> keys;
+    std::vector<workspace::DerivedDamage::Unit> units;
+    workspace::AppendEditorRowUnits(workspace::EditorRowKeyInputs{.viewport = &viewport,
+                                                                  .pane_rect = SDL_FRect{0.0f, 0.0f, 900.0f, 500.0f},
+                                                                  .metrics = metrics,
+                                                                  .pane_key = 1,
+                                                                  .caret_drawn = caret_drawn},
+                                    keys, units);
+    return keys;
+  };
+  viewport.MoveCursorTo(0, 2000);
+  Expect(viewport.CaretForLine(0).visible && row_keys(true) != row_keys(false), "a caret in view blinks its row");
+  viewport.SetHorizontalScroll(0);
+  Expect(!viewport.CaretForLine(0).visible && row_keys(true) == row_keys(false),
+         "one scrolled out of view changes nothing on the screen, so its row is not repainted");
+}
+
 void TestAWrappedLinesRowsKeyOnEveryByteOfIt() {
   std::string line(3000, 'a');
   for (std::size_t i = 9; i < line.size(); i += 10) {
@@ -14385,6 +14410,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestAnInsetGapThatOpensOrClosesRepaintsTheRowsItMoves);
   AddTest(tests, "QaFlowRegression/AnIndentWidthChangeRepaintsTheIndentGuides",
           TestAnIndentWidthChangeRepaintsTheIndentGuides);
+  AddTest(tests, "QaFlowRegression/ACaretScrolledOutOfViewBlinksWithoutARepaint",
+          TestACaretScrolledOutOfViewBlinksWithoutARepaint);
   AddTest(tests, "QaFlowRegression/AWrappedLinesRowsKeyOnEveryByteOfIt", TestAWrappedLinesRowsKeyOnEveryByteOfIt);
   AddTest(tests, "QaFlowRegression/ACaretBlinkRepaintsTheCaretsRowsOnly", TestACaretBlinkRepaintsTheCaretsRowsOnly);
   AddTest(tests, "QaFlowRegression/ACaretBlinkDamagesNothingInTheOtherPane", TestACaretBlinkDamagesNothingInTheOtherPane);
