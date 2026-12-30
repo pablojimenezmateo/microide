@@ -801,6 +801,10 @@
     const auto* tab = shell.context_.current_project_state.active_terminal_tab();
     return tab == nullptr ? 0 : tab->active_pane;
   }
+  static const std::vector<microide::terminal::TerminalLine>& TerminalPaneShownLines(const WorkspaceShell& shell,
+                                                                                     std::size_t pane) {
+    return shell.context_.current_project_state.active_terminal_tab()->panes[pane]->visible_lines_snapshot.lines;
+  }
   static std::vector<float> TerminalPaneWeights(const WorkspaceShell& shell) {
     const auto* tab = shell.context_.current_project_state.active_terminal_tab();
     return tab == nullptr ? std::vector<float>{}

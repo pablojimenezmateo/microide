@@ -64,6 +64,30 @@ std::array<terminal::TerminalSelectionPoint*, 4> SelectionPointsOf(TerminalPaneS
           selecting ? &pane.selection_origin.end : nullptr};
 }
 
+void ForgetSelection(TerminalPaneState& pane) {
+  pane.mouse_selecting = false;
+  pane.selection_anchor.reset();
+  pane.selection_head.reset();
+  pane.selection_unit = terminal::TerminalSelectionUnit::Cell;
+}
+
+terminal::TerminalRowSpaceChange FollowRowSpace(TerminalPaneState& pane) {
+  const terminal::TerminalRowSpaceChange change = pane.row_space.Observe(pane.session);
+  if (change.screen_switched) {
+    ForgetSelection(pane);
+  }
+  pane.scroll_row = static_cast<int>(change.MapTopRow(static_cast<std::size_t>(std::max(pane.scroll_row, 0))));
+  for (terminal::TerminalSelectionPoint* point : SelectionPointsOf(pane)) {
+    if (point != nullptr) {
+      point->row = change.MapRow(point->row);
+    }
+  }
+  if (pane.has_last_command) {
+    pane.last_command_start_row = change.MapRow(pane.last_command_start_row);
+  }
+  return change;
+}
+
 bool IsTerminalPathTokenTerminator(char character) {
   return terminal::IsTerminalUrlTerminator(character) || character == '(' || character == ')' ||
          character == '[' || character == ']' || character == ',' || character == ';';
@@ -468,13 +492,15 @@ void WorkspaceShell::SetBottomPanelScrollRow(int scroll_row,
 void WorkspaceShell::PrepareTerminalPanesForFrame(TerminalTabState& tab,
                                                   const TerminalPaneRectsLayout& rects,
                                                   float panel_height) {
-  RebaseActiveTerminalRowSpace();
   bool rows_changed = false;
   for (std::size_t pane_index = 0; pane_index < tab.panes.size() && pane_index < rects.panes.size();
        ++pane_index) {
     TerminalPaneState* pane = tab.panes[pane_index].get();
     if (pane == nullptr) {
       continue;
+    }
+    if (const auto change = FollowRowSpace(*pane); change.screen_switched && pane_index == tab.active_pane) {
+      selection_autoscroll::Disarm(context_.interaction_state);
     }
     const std::size_t line_count = pane->session.LineCount();
     const LogSurfaceLayout pane_layout =
@@ -522,34 +548,10 @@ void WorkspaceShell::PrepareTerminalPanesForFrame(TerminalTabState& tab,
   }
 }
 
-void WorkspaceShell::RebaseActiveTerminalRowSpace() {
-  auto* terminal_tab = ActiveTerminalPane();
-  if (terminal_tab == nullptr) {
-    return;
-  }
-  const terminal::TerminalRowSpaceChange change = terminal_tab->row_space.Observe(terminal_tab->session);
-  if (change.screen_switched) {
-    ClearTerminalSelection();
-  }
-  terminal_tab->scroll_row =
-      static_cast<int>(change.MapTopRow(static_cast<std::size_t>(std::max(terminal_tab->scroll_row, 0))));
-  for (terminal::TerminalSelectionPoint* point : SelectionPointsOf(*terminal_tab)) {
-    if (point != nullptr) {
-      point->row = change.MapRow(point->row);
-    }
-  }
-  if (terminal_tab->has_last_command) {
-    terminal_tab->last_command_start_row = change.MapRow(terminal_tab->last_command_start_row);
-  }
-}
-
 void WorkspaceShell::ClearTerminalSelection() {
   if (auto* terminal_tab = ActiveTerminalPane(); terminal_tab != nullptr) {
-    terminal_tab->mouse_selecting = false;
     selection_autoscroll::Disarm(context_.interaction_state);
-    terminal_tab->selection_anchor.reset();
-    terminal_tab->selection_head.reset();
-    terminal_tab->selection_unit = terminal::TerminalSelectionUnit::Cell;
+    ForgetSelection(*terminal_tab);
   }
 }
 

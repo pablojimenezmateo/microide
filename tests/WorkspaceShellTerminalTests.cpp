@@ -3046,6 +3046,39 @@ struct SplitTerminalFixture {
   void PaintFrame() { WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer()); }
 };
 
+void TestAScrolledPaneKeepsItsTextWhileAnotherIsActive() {
+  SplitTerminalFixture fixture;
+  WorkspaceShell& shell = fixture.shell;
+  WorkspaceShellTestAccess::SetPanelContentTerminal(shell);
+  WorkspaceShellTestAccess::SetSettingValue(shell, "terminal.scrollback_lines", "200");
+  fixture.PaintFrame();
+  auto& session = WorkspaceShellTestAccess::ActiveTerminalSession(shell);
+  const auto write_lines = [&](int from, int to) {
+    for (int i = from; i < to; ++i) {
+      TerminalSessionTestAccess::AppendOutput(session, "line " + std::to_string(i) + "\r\n");
+    }
+  };
+  write_lines(0, 220);
+  fixture.PaintFrame();
+  const std::optional<std::size_t> top = TerminalRowOf(session, "line 190");
+  Expect(top.has_value(), "line 190 is in the scrollback");
+  WorkspaceShellTestAccess::SetActiveTerminalFollowTail(shell, false);
+  WorkspaceShellTestAccess::SetActiveTerminalScrollRow(shell, static_cast<int>(top.value_or(0)));
+  fixture.PaintFrame();
+  Expect(WorkspaceShellTestAccess::ExecuteAction(shell, WorkspaceShell::ActionId::TerminalSplit, {}), "a second pane");
+  fixture.PaintFrame();
+  Expect(&WorkspaceShellTestAccess::ActiveTerminalSession(shell) != &session, "the new pane is the active one");
+
+  const std::uint64_t trimmed_before = session.ScrollbackTrimTotal();
+  write_lines(220, 330);
+  fixture.PaintFrame();
+  Expect(session.ScrollbackTrimTotal() > trimmed_before, "old lines were trimmed");
+  const auto& shown_lines = WorkspaceShellTestAccess::TerminalPaneShownLines(shell, 0);
+  Expect(!shown_lines.empty(), "the scrolled pane is painted");
+  const std::string shown = LineText(shown_lines.front());
+  Expect(shown.rfind("line 190", 0) == 0, "it still starts at line 190, not at [" + shown + "]");
+}
+
 void TestWorkspaceShellTerminalPaneFocusShowsAHiddenPanel() {
   SplitTerminalFixture fixture;
   WorkspaceShell& shell = fixture.shell;
@@ -3994,6 +4027,8 @@ void RegisterWorkspaceShellTerminalTests(std::vector<TestCase>& tests) {
           TestEveryTerminalTheUserAsksForSaysWhyItCouldNotStart);
   AddTest(tests, "WorkspaceShell/TerminalSplitAddsPaneRightOfTheActiveOne",
           TestWorkspaceShellTerminalSplitAddsPaneRightOfTheActiveOne);
+  AddTest(tests, "WorkspaceShell/AScrolledPaneKeepsItsTextWhileAnotherIsActive",
+          TestAScrolledPaneKeepsItsTextWhileAnotherIsActive);
   AddTest(tests, "WorkspaceShell/TerminalPaneFocusShowsAHiddenPanel",
           TestWorkspaceShellTerminalPaneFocusShowsAHiddenPanel);
   AddTest(tests, "WorkspaceShell/TerminalPaneClickActivatesAndWheelScrollsUnderThePointer",

@@ -888,7 +888,6 @@
   int BottomPanelVisibleRows(float panel_height) const;
   int BottomPanelScrollRow(std::size_t line_count, int visible_rows) const;
   void SetBottomPanelScrollRow(int scroll_row, std::size_t line_count, int visible_rows);
-  void RebaseActiveTerminalRowSpace();
   void PrepareTerminalPanesForFrame(TerminalTabState& tab, const TerminalPaneRectsLayout& rects, float panel_height);
   void ClearTerminalSelection();
   std::optional<TerminalLinkHit> TerminalLinkAtPoint(float x, float y) const;
