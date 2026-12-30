@@ -1,5 +1,7 @@
 #pragma once
 
+#include <filesystem>
+#include <cstdint>
 #include <SDL3/SDL.h>
 
 #include <cstddef>
@@ -18,6 +20,28 @@ struct HoverPresentation;
 struct HoverAnswer {
   plugin::PluginHost::HoverResult text;
   std::shared_ptr<const HoverPresentation> markdown;
+};
+
+struct PluginHoverCache {
+  enum class State { Empty, Kickoff, Pending, Resolved, Failed };
+  std::filesystem::path path;
+  std::size_t line = 0;
+  std::size_t column = 0;
+  std::uint64_t generation = 0;
+  State state = State::Empty;
+  Uint64 failed_at_ms = 0;
+  bool server_ended = false;
+  HoverAnswer result;
+  bool Matches(const std::filesystem::path& other_path, std::size_t other_line,
+               std::size_t other_column) const {
+    return state != State::Empty && line == other_line && column == other_column &&
+           path == other_path;
+  }
+  bool Answered() const { return state == State::Resolved || state == State::Failed; }
+  void Forget() {
+    state = State::Empty;
+    ++generation;
+  }
 };
 
 struct DebugHoverValue {

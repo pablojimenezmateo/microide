@@ -648,10 +648,8 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
                     .pointer_y = last_mouse_y_,
                     .pointer_valid = last_mouse_position_valid_,
                 };
-                if (plugin_hover_cache_.state == PluginHoverCache::State::Resolved ||
-                    plugin_hover_cache_.state == PluginHoverCache::State::Failed) {
-                  plugin_hover_cache_.state = PluginHoverCache::State::Empty;
-                  ++plugin_hover_cache_.generation;
+                if (plugin_hover_cache_.Answered()) {
+                  plugin_hover_cache_.Forget();
                 }
                 UpdateEditorHover(last_mouse_x_, last_mouse_y_);
                 RequestPreparedFrame();

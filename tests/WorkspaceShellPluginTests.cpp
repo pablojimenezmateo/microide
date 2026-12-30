@@ -5297,6 +5297,69 @@ return ide.plugin({
          "the plugin's hover reads the unsaved line, got: '" + hover_text() + "'");
 }
 
+void TestAHoverLeftWithItsProjectIsAskedForAgain() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  EnsureDummySdlVideoInitialized();
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path first = temp_dir.path() / "first";
+  const std::filesystem::path second = temp_dir.path() / "second";
+  WriteFile(first / "main.py", "value = 1\n");
+  WriteFile(second / "other.py", "other = 1\n");
+  WritePluginInit(config_home / "microide" / "plugins", "slowhover", R"(local ide = require("microide")
+return ide.plugin({
+  id = "slowhover",
+  capabilities = { process = { exec = true } },
+  setup = function(ctx)
+    ctx.hover.add({
+      id = "slow",
+      provide = function()
+        ctx.process.run({ "sh", "-c", "touch asked; i=0; until [ -e answer ] || [ $i = 3000 ]; do sleep 0.01; i=$((i+1)); done" },
+          { cwd = "." })
+        return { title = "slow", content = "answered" }
+      end,
+    })
+  end
+})
+)");
+  ScopedPluginConfigHomeEnv scoped_plugin_config_home(config_home);
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, first, false, false), "the first project opens");
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, second, false, false), "the second project opens");
+  Expect(WorkspaceShellTestAccess::SwitchProject(shell, 0, false), "the first is in front");
+  WorkspaceShellTestAccess::OpenFile(shell, first / "main.py");
+  WorkspaceShellTestAccess::SetFocusEditor(shell);
+  WorkspaceShellTestAccess::EnsurePluginWorkerStarted(shell);
+  SoftwareCanvas canvas{1280, 720};
+  const auto frame = [&] {
+    (void)shell.HandleScheduledWake();
+    WorkspaceShellTestAccess::DrainPluginThreadActions(shell);
+    shell.Render(canvas.renderer(), 1280, 720);
+    (void)shell.ConsumePendingRenderInvalidation();
+  };
+  frame();
+
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "show-hover"), "a hover is asked for");
+  Await([&] { return std::filesystem::exists(first / "asked"); }, "and the plugin works on it");
+  Expect(WorkspaceShellTestAccess::SwitchProject(shell, 1, false), "its project is left");
+  WriteFile(first / "answer", "");
+  Expect(WorkspaceShellTestAccess::SwitchProject(shell, 0, false), "and entered again");
+  frame();
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "show-hover"), "the same hover is asked for");
+  Await(
+      [&] {
+        frame();
+        const util::JsonValue ui = WorkspaceShellTestAccess::ControlUi(shell);
+        const util::JsonValue& hover = ui["popups"]["hover"];
+        return hover.IsObject() && hover["text"].AsString().find("answered") != std::string::npos;
+      },
+      "and shown");
+}
+
 void TestWorkspaceShellShowHoverAtTheCaret() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -9272,6 +9335,7 @@ return ide.plugin({
 void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/HoverAsksAgainWhenThePointerReturns",
           TestWorkspaceShellHoverAsksAgainWhenThePointerReturns);
+  AddTest(tests, "WorkspaceShell/AHoverLeftWithItsProjectIsAskedForAgain", TestAHoverLeftWithItsProjectIsAskedForAgain);
   AddTest(tests, "WorkspaceShell/ShowHoverAtTheCaret", TestWorkspaceShellShowHoverAtTheCaret);
   AddTest(tests, "WorkspaceShell/HoverOnASquiggleShowsTheSymbolToo",
           TestWorkspaceShellHoverOnASquiggleShowsTheSymbolToo);

@@ -295,10 +295,8 @@ void WorkspaceShell::UpdateEditorHover(float x, float y) {
 
   if (previous_target.has_value()) {
     ++editor_hover_target_generation_;
-    if (plugin_hover_cache_.state == PluginHoverCache::State::Resolved ||
-        plugin_hover_cache_.state == PluginHoverCache::State::Failed) {
-      plugin_hover_cache_.state = PluginHoverCache::State::Empty;
-      ++plugin_hover_cache_.generation;
+    if (plugin_hover_cache_.Answered()) {
+      plugin_hover_cache_.Forget();
     }
   }
   active_editor_hover_target_.reset();

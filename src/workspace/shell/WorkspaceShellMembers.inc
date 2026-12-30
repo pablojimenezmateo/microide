@@ -219,22 +219,6 @@
   };
   mutable PendingHoverEval pending_hover_eval_;
 
-  struct PluginHoverCache {
-    enum class State { Empty, Kickoff, Pending, Resolved, Failed };
-    std::filesystem::path path;
-    std::size_t line = 0;
-    std::size_t column = 0;
-    std::uint64_t generation = 0;
-    State state = State::Empty;
-    Uint64 failed_at_ms = 0;
-    bool server_ended = false;
-    HoverAnswer result;
-    bool Matches(const std::filesystem::path& other_path, std::size_t other_line,
-                 std::size_t other_column) const {
-      return state != State::Empty && line == other_line && column == other_column &&
-             path == other_path;
-    }
-  };
   mutable PluginHoverCache plugin_hover_cache_;
   void KickOffPluginHover(const std::filesystem::path& path, std::size_t line, std::size_t column);
   editor::TextViewport* ShownViewportOf(const std::filesystem::path& path);

@@ -16,7 +16,7 @@
     shell.plugin_hover_cache_.path = path;
     shell.plugin_hover_cache_.line = line;
     shell.plugin_hover_cache_.column = column;
-    shell.plugin_hover_cache_.state = WorkspaceShell::PluginHoverCache::State::Pending;
+    shell.plugin_hover_cache_.state = PluginHoverCache::State::Pending;
     shell.plugin_hover_cache_.result = {};
     ++shell.plugin_hover_cache_.generation;
     shell.KickOffLspHover(path, line, column);
