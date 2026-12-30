@@ -332,9 +332,27 @@ void TestAnExhaustedWatchLimitKeepsTheWholeIndexAndWatchesTheRest() {
   Expect(fixture.WaitIndexed("b.txt"), "a watched directory is still followed");
 }
 
+void TestAProjectFolderMadeAgainIsWatchedAgain() {
+  for (const bool whole_parent : {false, true}) {
+    WatcherContractFixture fixture(false);
+    const std::filesystem::path root = fixture.temp.path() / "parent" / "project";
+    fixture.index.SetRoot(root);
+    WriteFile(root / "a.txt", "a\n");
+    Expect(fixture.watcher.Watch(root) && fixture.watcher.IsNative(), "the watch starts");
+    Expect(fixture.WaitIndexed("a.txt"), "the project is listed");
+    std::filesystem::remove_all(whole_parent ? root.parent_path() : root);
+    Expect(fixture.WaitTreeStructureChange(), "its removal is told");
+    WriteFile(root / "sub" / "b.txt", "b\n");
+    Expect(fixture.WaitIndexed("sub/b.txt"), "a folder made again under its name is listed");
+    WriteFile(root / "c.txt", "c\n");
+    Expect(fixture.WaitIndexed("c.txt"), "and watched");
+  }
+}
+
 }
 
 void RegisterFileIndexWatcherContractTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "FileIndexWatcher/AProjectFolderMadeAgainIsWatchedAgain", TestAProjectFolderMadeAgainIsWatchedAgain);
   AddTest(tests, "FileIndexWatcherContract/ADirectoryMovedBeforeItsNewParentIsWatchedStaysWatched",
           TestADirectoryMovedBeforeItsNewParentIsWatchedStaysWatched);
   AddTest(tests, "FileIndexWatcherContract/NativeBackend",

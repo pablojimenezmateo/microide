@@ -410,6 +410,8 @@ struct FileIndexWatcher::Impl {
   int inotify_fd = -1;
   int control_pipe[2] = {-1, -1};
   std::map<int, std::filesystem::path> wd_to_path;
+  bool root_gone = false;
+  int root_return_wd = -1;
   std::map<int, std::filesystem::path> unborn_repositories;
   std::set<std::filesystem::path> unborn_repositories_deleted;
   std::thread worker;
@@ -469,6 +471,8 @@ struct FileIndexWatcher::Impl {
     inotify_fd = -1;
     util::PerformanceTrace::Scope scope("watch::StopNative::ClearWatchMap");
     wd_to_path.clear();
+    root_gone = false;
+    root_return_wd = -1;
     unborn_repositories.clear();
     unborn_repositories_deleted.clear();
     std::lock_guard lock(walk_requests_mutex);
@@ -693,7 +697,11 @@ struct FileIndexWatcher::Impl {
 
       DrainCycle cycle(filter_spec.Make(root));
       DrainInotifyEvents(cycle);
-      if (cycle.overflow_detected) {
+      if (root_return_wd >= 0) {
+        WatchRootAgainOnceItIsBack();
+        continue;
+      }
+      if (cycle.overflow_detected && !root_gone) {
         ResyncTree();
         continue;
       }
@@ -704,8 +712,42 @@ struct FileIndexWatcher::Impl {
         batch.tree_structure_changed = cycle.structure_changed;
         callback(std::move(batch));
       }
-      if (cycle.ignore_rules_changed) {
+      if (root_gone) {
+        WatchRootAgainOnceItIsBack();
+      } else if (cycle.ignore_rules_changed) {
         ResyncTree();
+      }
+    }
+  }
+
+  void WatchRootAgainOnceItIsBack() {
+    while (true) {
+      if (root_return_wd >= 0) {
+        inotify_rm_watch(inotify_fd, root_return_wd);
+        root_return_wd = -1;
+      }
+      std::error_code error;
+      if (std::filesystem::is_directory(root, error)) {
+        root_gone = false;
+        bool added = false;
+        (void)AddSingleWatch(root, nullptr, added);
+        ResyncTree();
+        return;
+      }
+      std::filesystem::path missing = root;
+      std::filesystem::path parent = root.parent_path();
+      while (parent.has_relative_path() && !std::filesystem::is_directory(parent, error)) {
+        missing = parent;
+        parent = parent.parent_path();
+      }
+      root_return_wd = inotify_add_watch(inotify_fd, parent.c_str(),
+                                         IN_CREATE | IN_MOVED_TO | IN_DELETE_SELF | IN_MOVE_SELF | IN_ONLYDIR);
+      if (root_return_wd < 0 && errno != ENOENT && errno != ENOTDIR) {
+        util::Log("FileIndexWatcher: cannot wait for " + root.string() + " to come back");
+        return;
+      }
+      if (root_return_wd >= 0 && !std::filesystem::is_directory(missing, error)) {
+        return;
       }
     }
   }
@@ -877,8 +919,9 @@ struct FileIndexWatcher::Impl {
     cycle.structure_changed = true;
     if (dir == root) {
       AppendRecursiveDeletion(dir, cycle);
+      root_gone = true;
     }
-    if ((ev.mask & IN_MOVE_SELF) != 0 && dir != root) {
+    if ((ev.mask & IN_MOVE_SELF) != 0) {
       const std::string prefix = dir.native() + '/';
       for (auto watch = wd_to_path.begin(); watch != wd_to_path.end();) {
         if (watch->second.native().starts_with(prefix)) {
