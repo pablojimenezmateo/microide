@@ -17,7 +17,13 @@ std::vector<MergeTrackedConflict> BuildMergeTrackedConflicts(const compare::Merg
 std::vector<MergeTrackedConflict> BuildMergeTrackedConflictsForResult(
     compare::MergeModel& model, const std::vector<std::string>& result_lines,
     std::span<const std::vector<std::string>> conflict_line_hints = {},
-    std::span<const compare::MergeChoice> choice_hints = {}, std::span<const std::uint8_t> resolved_hints = {});
+    std::span<const compare::MergeChoice> choice_hints = {});
+
+struct LineRange {
+  std::size_t start = 0;
+  std::size_t end = 0;
+};
+void LeaveMarkedConflictsToResolve(std::vector<MergeTrackedConflict>& conflicts, std::span<const LineRange> marked);
 
 std::optional<std::size_t> FindMergeTrackedConflictAtSourceLine(const MergeTabState& merge_tab, std::size_t line,
                                                                 bool incoming);

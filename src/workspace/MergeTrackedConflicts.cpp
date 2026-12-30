@@ -136,8 +136,7 @@ std::vector<MergeTrackedConflict> BuildMergeTrackedConflicts(const compare::Merg
 
 std::vector<MergeTrackedConflict> BuildMergeTrackedConflictsForResult(
     compare::MergeModel& model, const std::vector<std::string>& result_lines,
-    std::span<const std::vector<std::string>> conflict_line_hints, std::span<const compare::MergeChoice> choice_hints,
-    std::span<const std::uint8_t> resolved_hints) {
+    std::span<const std::vector<std::string>> conflict_line_hints, std::span<const compare::MergeChoice> choice_hints) {
   std::vector<MergeTrackedConflict> conflicts;
   std::size_t incoming_line = 0;
   std::size_t current_line = 0;
@@ -171,7 +170,6 @@ std::vector<MergeTrackedConflict> BuildMergeTrackedConflictsForResult(
         hunk.choice = choice_hints[conflict_index];
         committed_lines = conflict_line_hints[conflict_index];
         valid = true;
-        resolved = conflict_index >= resolved_hints.size() || resolved_hints[conflict_index] != 0;
       } else {
         committed_lines = compare::MergeChoiceLines(hunk, hunk.choice);
         for (const compare::MergeChoice choice : PreferredMergeChoices(hunk)) {
@@ -230,6 +228,25 @@ std::vector<MergeTrackedConflict> BuildMergeTrackedConflictsForResult(
     base_cursor = hunk.base_end;
   }
   return conflicts;
+}
+
+void LeaveMarkedConflictsToResolve(std::vector<MergeTrackedConflict>& conflicts, std::span<const LineRange> marked) {
+  for (const LineRange& range : marked) {
+    bool found = false;
+    for (MergeTrackedConflict& conflict : conflicts) {
+      if (conflict.valid && conflict.start_line <= range.end && range.start <= conflict.end_line) {
+        conflict.resolved = false;
+        found = true;
+      }
+    }
+    const auto lost = std::ranges::find(conflicts, false, &MergeTrackedConflict::valid);
+    if (!found && lost != conflicts.end()) {
+      lost->start_line = range.start;
+      lost->end_line = range.end;
+      lost->valid = true;
+      lost->resolved = false;
+    }
+  }
 }
 
 std::optional<std::size_t> FindMergeTrackedConflictAtSourceLine(const MergeTabState& merge_tab, std::size_t line,

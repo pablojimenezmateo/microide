@@ -46,7 +46,6 @@ struct ParsedGitConflictBlock {
 struct SelectedGitConflictBlock {
   std::vector<std::string> lines;
   compare::MergeChoice choice = compare::MergeChoice::Base;
-  bool resolved = true;
 };
 
 SelectedGitConflictBlock SelectGitConflictBlock(const compare::MergeHunk& hunk,
@@ -60,23 +59,19 @@ SelectedGitConflictBlock SelectGitConflictBlock(const compare::MergeHunk& hunk,
     return SelectedGitConflictBlock{.lines = std::move(lines), .choice = compare::MergeChoice::Both};
   }
   if (!current_matches) {
-    return SelectedGitConflictBlock{.lines = block.current_lines,
-                                    .choice = compare::MergeChoice::Current};
+    return SelectedGitConflictBlock{.lines = block.current_lines, .choice = compare::MergeChoice::Current};
   }
   if (!incoming_matches) {
-    return SelectedGitConflictBlock{.lines = block.incoming_lines,
-                                    .choice = compare::MergeChoice::Incoming};
+    return SelectedGitConflictBlock{.lines = block.incoming_lines, .choice = compare::MergeChoice::Incoming};
   }
-  return SelectedGitConflictBlock{.lines = compare::MergeChoiceLines(hunk, hunk.choice),
-                                  .choice = hunk.choice,
-                                  .resolved = false};
+  return SelectedGitConflictBlock{.lines = compare::MergeChoiceLines(hunk, hunk.choice), .choice = hunk.choice};
 }
 
 struct ParsedGitConflictOutput {
   std::vector<std::string> result_lines;
   std::vector<std::vector<std::string>> conflict_lines;
   std::vector<compare::MergeChoice> conflict_choices;
-  std::vector<std::uint8_t> conflict_resolved;
+  std::vector<LineRange> marked_ranges;
 };
 
 struct ParsedGitConflictSegment {
@@ -119,7 +114,6 @@ void LeaveEveryConflictToResolve(const compare::MergeModel& model, ParsedGitConf
     if (hunk.conflict) {
       parsed.conflict_lines.push_back(std::move(lines));
       parsed.conflict_choices.push_back(hunk.choice);
-      parsed.conflict_resolved.push_back(0);
     }
     base_line = hunk.base_end;
   }
@@ -217,7 +211,6 @@ std::optional<ParsedGitConflictOutput> ParseGitConflictOutput(const compare::Mer
                                  selected.lines.end());
       parsed.conflict_lines.push_back(selected.lines);
       parsed.conflict_choices.push_back(selected.choice);
-      parsed.conflict_resolved.push_back(selected.resolved ? 1 : 0);
       ++conflict_segment_index;
     }
   } else {
@@ -227,8 +220,10 @@ std::optional<ParsedGitConflictOutput> ParseGitConflictOutput(const compare::Mer
                                    segment.plain_lines.end());
         continue;
       }
+      const std::size_t first_line = parsed.result_lines.size();
       parsed.result_lines.insert(parsed.result_lines.end(), segment.block.current_lines.begin(),
                                  segment.block.current_lines.end());
+      parsed.marked_ranges.push_back({.start = first_line, .end = parsed.result_lines.size()});
     }
   }
 
@@ -446,7 +441,8 @@ std::optional<WorkspaceShell::TabEntry> WorkspaceShell::BuildMergeTabFromBuffers
     if (parsed_output.has_value()) {
       merge_tab.conflicts = BuildMergeTrackedConflictsForResult(
           merge_tab.model, merge_tab.result_viewport.lines().Snapshot(), parsed_output->conflict_lines,
-          parsed_output->conflict_choices, parsed_output->conflict_resolved);
+          parsed_output->conflict_choices);
+      LeaveMarkedConflictsToResolve(merge_tab.conflicts, parsed_output->marked_ranges);
     } else {
       merge_tab.conflicts =
           BuildMergeTrackedConflictsForResult(merge_tab.model, merge_tab.result_viewport.lines().Snapshot());

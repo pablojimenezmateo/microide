@@ -4827,6 +4827,43 @@ void TestWorkspaceShellRawConflictMarkersOpenUnresolved() {
          "the untouched conflict must count as remaining, not silently resolved to base");
 }
 
+void TestMarkersLeftInAFileLeaveTheirConflictToResolve() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const auto text = [](const std::string& first, const std::string& second) {
+    return "section 1\n" + first + "context: unchanged1\n\nsection 2\n" + second + "context: unchanged2\n";
+  };
+  const auto block = [](const std::string& local, const std::string& remote) {
+    return "<<<<<<< HEAD\n" + local + "=======\n" + remote + ">>>>>>> feature\n";
+  };
+  WriteFile(root / "base.txt", text("value: base 1\n", "value: base 2\n"));
+  WriteFile(root / "incoming.txt", text("value: feature 1\n", "value: feature 2\n"));
+  WriteFile(root / "current.txt", text("value: main 1\n", "value: main 2\n"));
+  const std::string second_block = block("value: main 2\n", "value: feature 2\n");
+  struct Case {
+    const char* name;
+    std::string output;
+    bool first_resolved;
+  };
+  for (const Case& half : {
+           Case{"the first taken by hand", text("value: feature 1\n", second_block), true},
+           Case{"the first merged by hand", text("value: both 1\n", second_block), true},
+           Case{"text typed inside the markers",
+                text(block("value: main 1\nvalue: more\n", "value: feature 1\n"), second_block), false},
+       }) {
+    WriteFile(root / "result.txt", half.output);
+    WorkspaceShell shell;
+    WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+    Expect(WorkspaceShellTestAccess::OpenMergeEditor(shell, root / "base.txt", root / "incoming.txt",
+                                                     root / "current.txt", root / "result.txt"),
+           "the merge opens");
+    const auto& conflicts = WorkspaceShellTestAccess::ActiveMerge(shell).conflicts;
+    Expect(conflicts.size() == 2 && conflicts[0].valid && conflicts[1].valid, std::string("both are there: ") + half.name);
+    Expect(conflicts[0].resolved == half.first_resolved, std::string("the first: ") + half.name);
+    Expect(!conflicts[1].resolved, std::string("the second still has its markers: ") + half.name);
+  }
+}
+
 void TestWorkspaceShellInsertionAtConflictStartKeepsTracking() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -6218,6 +6255,8 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellMergeEditorParsesLargeWorkingTreeConflictBlock);
   AddTest(tests, "WorkspaceShell/RawConflictMarkersOpenUnresolved",
           TestWorkspaceShellRawConflictMarkersOpenUnresolved);
+  AddTest(tests, "WorkspaceShell/MarkersLeftInAFileLeaveTheirConflictToResolve",
+          TestMarkersLeftInAFileLeaveTheirConflictToResolve);
   AddTest(tests, "WorkspaceShell/InsertionAtConflictStartKeepsTracking",
           TestWorkspaceShellInsertionAtConflictStartKeepsTracking);
   AddTest(tests, "WorkspaceShell/MergeBothOrdersAndBaseToggle",
