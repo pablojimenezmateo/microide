@@ -198,7 +198,7 @@ void TerminalSession::HandleOscSequenceLocked(std::string_view sequence) {
     constexpr std::size_t kMaxNotificationBytes = 512;
     std::string out;
     out.reserve(std::min(text.size(), kMaxNotificationBytes));
-    for (const char c : text.substr(0, kMaxNotificationBytes)) {
+    for (const char c : text.substr(0, util::Utf8ByteBudgetPrefixLength(text, kMaxNotificationBytes))) {
       out.push_back(static_cast<unsigned char>(c) < 0x20 ? ' ' : c);
     }
     return out;

@@ -1,6 +1,7 @@
 #include "terminal/TerminalOscClipboard.h"
 
 #include "terminal/TerminalBase64.h"
+#include "util/StringUtil.h"
 
 #include <algorithm>
 #include <string>
@@ -15,10 +16,11 @@ void AssignSanitizedOscTitle(std::string& title, std::string_view text) {
       continue;
     }
     title.push_back(static_cast<char>(character));
-    if (title.size() >= kMaxOscTitleBytes) {
+    if (title.size() > kMaxOscTitleBytes) {
       break;
     }
   }
+  title.resize(util::Utf8ByteBudgetPrefixLength(title, kMaxOscTitleBytes));
   const std::size_t last = title.find_last_not_of(' ');
   title.erase(last == std::string::npos ? 0 : last + 1);
   title.erase(0, title.find_first_not_of(' '));
