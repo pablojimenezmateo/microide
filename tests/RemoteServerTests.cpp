@@ -1529,7 +1529,24 @@ void TestAPhoneRefusedWithoutAReplySaysOnlyWhatIsKnown() {
   old_server.Stop();
 }
 
+void TestAKeptProgramThatEndedWhileNobodyWatchedStillCounts() {
+  CollectedProcess collected;
+  server::ProcessTable table(collected.Sink());
+  const auto spawned = table.Spawn(
+      1, server::ProcessTable::SpawnRequest{.argv = {"true"}, .cwd = "/", .keep_on_detach = true});
+  table.Detach(1);
+  Await([&] {
+    const auto listed = table.List();
+    return listed.size() == 1 && listed.front().exited;
+  }, "the program to end with nobody attached");
+  Expect(table.LiveCount() == 1, "its result is still to be fetched, so the server has a reason to stay");
+  table.Release(spawned.handle);
+  Await([&] { return table.LiveCount() == 0; }, "the released program to be forgotten");
+}
+
 void RegisterRemoteServerTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "RemoteServer/AKeptProgramThatEndedWhileNobodyWatchedStillCounts",
+          TestAKeptProgramThatEndedWhileNobodyWatchedStillCounts);
   AddTest(tests, "RemoteServer/ADesktopFromBeforeTheProfileIsToldItIsTooOld",
           TestADesktopFromBeforeTheProfileIsToldItIsTooOld);
   AddTest(tests, "RemoteServer/TheNotesRootAndAProjectAtItsPathAreNotOneTree",

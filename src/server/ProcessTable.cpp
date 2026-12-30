@@ -419,7 +419,7 @@ void ProcessTable::Detach(std::uint64_t connection) {
 std::size_t ProcessTable::LiveCount() const {
   std::lock_guard lock(mutex_);
   return static_cast<std::size_t>(std::count_if(processes_.begin(), processes_.end(),
-                                                [](const auto& p) { return !p.second->exited; }));
+                                                [](const auto& p) { return !p.second->exited || p.second->keep_on_detach; }));
 }
 
 std::vector<ProcessTable::Listing> ProcessTable::List() const {
