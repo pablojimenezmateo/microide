@@ -531,7 +531,7 @@ void PluginHost::QueryCompletionsAsync(
     return;
   }
   Impl::QueryBuffer buffer = impl_->CaptureQueryBuffer(true, path);
-  impl_->RunQueryAsync<QueryResult>(
+  impl_->RunProviderQueryAsync<QueryResult>(
       "query:completions",
       [this, language_id = std::move(language_id), path = std::move(path), line, column,
        trigger_character = std::move(trigger_character)]() {
@@ -579,7 +579,7 @@ void PluginHost::QueryCodeActionsAsync(
     return;
   }
   Impl::QueryBuffer buffer = impl_->CaptureQueryBuffer(true, path);
-  impl_->RunQueryAsync<QueryResult>(
+  impl_->RunProviderQueryAsync<QueryResult>(
       "query:code_actions",
       [this, language_id = std::move(language_id), path = std::move(path), start_line, start_column,
        end_line, end_column]() {
@@ -627,7 +627,7 @@ void PluginHost::QueryDefinitionAsync(
     return;
   }
   Impl::QueryBuffer buffer = impl_->CaptureQueryBuffer(true, path);
-  impl_->RunQueryAsync<QueryResult>(
+  impl_->RunProviderQueryAsync<QueryResult>(
       "query:definition",
       [this, language_id = std::move(language_id), path = std::move(path), line, column]() {
         QueryResult result;
@@ -670,7 +670,7 @@ void PluginHost::QueryReferencesAsync(
     return;
   }
   Impl::QueryBuffer buffer = impl_->CaptureQueryBuffer(true, path);
-  impl_->RunQueryAsync<QueryResult>(
+  impl_->RunProviderQueryAsync<QueryResult>(
       "query:references",
       [this, language_id = std::move(language_id), path = std::move(path), line, column,
        include_declaration]() {
@@ -715,7 +715,7 @@ void PluginHost::QuerySignatureHelpAsync(
     return;
   }
   Impl::QueryBuffer buffer = impl_->CaptureQueryBuffer(true, path);
-  impl_->RunQueryAsync<QueryResult>(
+  impl_->RunProviderQueryAsync<QueryResult>(
       "query:signature_help",
       [this, language_id = std::move(language_id), path = std::move(path), line, column]() {
         QueryResult result;
@@ -755,7 +755,7 @@ void PluginHost::QueryDocumentSymbolsAsync(
     return;
   }
   Impl::QueryBuffer buffer = impl_->CaptureQueryBuffer(true, path);
-  impl_->RunQueryAsync<QueryResult>(
+  impl_->RunProviderQueryAsync<QueryResult>(
       "query:document_symbols:" + std::string(consumer),
       [this, language_id = std::move(language_id), path = std::move(path)]() {
         QueryResult result;
@@ -792,13 +792,14 @@ void PluginHost::QueryHoverAsync(const std::filesystem::path& path,
   struct QueryResult {
     bool ok = false;
     HoverResult hover;
+    std::string error;
   };
   Impl::QueryBuffer buffer = impl_->CaptureQueryBuffer(true, resolved_path);
-  impl_->RunQueryAsync<QueryResult>(
+  impl_->RunProviderQueryAsync<QueryResult>(
       "query:hover",
       [this, resolved_path, line, column]() {
         QueryResult result;
-        result.ok = impl_->QueryHoverChain(resolved_path, line, column, &result.hover, nullptr);
+        result.ok = impl_->QueryHoverChain(resolved_path, line, column, &result.hover, &result.error);
         return result;
       },
       [on_result = std::move(on_result)](QueryResult result) {

@@ -288,7 +288,9 @@ ending; `buffer:line(n)` is line `n` without its ending (nil past the end);
 other lines once the buffer has been edited. The host copies the text once per
 edit, and only for a language some provider of the query's kind serves.
 `trigger_characters` (completion, signature help) is a string (`".>"`) or a list
-(`{ ".", ">" }`).
+(`{ ".", ">" }`). A completion `provide` gets the character that asked as its
+third argument, or `""` when none did. A `provide` that raises is reported once
+in Plugin Errors.
 
 - `ctx.definition.add{ id, language_id, provide = function(buffer, position) }` →
   returns an array of `{ path, line, column }`; the host opens the first target.

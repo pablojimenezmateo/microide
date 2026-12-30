@@ -3739,6 +3739,42 @@ return ide.plugin({
   host.Shutdown();
 }
 
+void TestPluginHostAFailingProviderIsReportedOnce() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path project_root = temp_dir.path() / "project";
+  const std::filesystem::path source = project_root / "main.js";
+  WriteFile(source, "x\n");
+  WritePluginInit(config_home / "microide" / "plugins", "broken",
+                  R"(local ide = require("microide")
+return ide.plugin({
+  id = "broken",
+  setup = function(ctx)
+    ctx.completion.add({ id = "words", language_id = "javascript",
+      provide = function(buffer) return buffer.nope.x end })
+    ctx.hover.add({ id = "tips", provide = function(buffer) return buffer.nope.x end })
+  end,
+})
+)");
+  ScopedPluginConfigHomeEnv config_env(config_home);
+  PluginHost host;
+  host.SetCallbacks(MakePluginHostCallbacks());
+  Expect(host.Reload(project_root), "the plugin loads: " + (host.Errors().empty() ? "" : host.Errors().back()));
+  for (int i = 0; i < 2; ++i) {
+    host.QueryCompletionsAsync("javascript", source, 1, 1, "",
+                               [](std::vector<PluginHost::CompletionCandidate>, std::string) {});
+  }
+  Expect(host.Errors().size() == 1 && host.Errors().back().find("completion") != std::string::npos,
+         "a provider that fails on every key is reported once; errors=" + std::to_string(host.Errors().size()));
+  host.QueryHoverAsync(source, 1, 1, [](bool, PluginHost::HoverResult) {});
+  Expect(host.Errors().size() == 2 && host.Errors().back().find("hover") != std::string::npos,
+         "a failing hover provider is reported too");
+  host.Shutdown();
+}
+
 void TestPluginHostDocumentSymbolConsumersDoNotSupersedeEachOther() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -4933,6 +4969,7 @@ void RegisterPluginHostTests(std::vector<TestCase>& tests) {
           TestWorkspacePluginRuntimeSaysWhatIsWrongWithASyntaxFile);
   AddTest(tests, "PluginHost/DeferredWorkspaceEditCarriesStalenessGuard",
           TestPluginHostDeferredWorkspaceEditCarriesStalenessGuard);
+  AddTest(tests, "PluginHost/AFailingProviderIsReportedOnce", TestPluginHostAFailingProviderIsReportedOnce);
   AddTest(tests, "PluginHost/DocumentSymbolConsumersDoNotSupersedeEachOther",
           TestPluginHostDocumentSymbolConsumersDoNotSupersedeEachOther);
   AddTest(tests, "PluginHost/QueriesWithoutAProviderAnswerAtOnce",

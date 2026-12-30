@@ -38,9 +38,6 @@ bool QueryHover(
       continue;
     }
     if (!result->title.empty() || !result->content.empty()) {
-      if (error_message != nullptr) {
-        error_message->clear();
-      }
       return true;
     }
   }

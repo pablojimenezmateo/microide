@@ -276,6 +276,21 @@ struct PluginHost::Impl {
     }
   }
 
+  template <typename Result>
+  void RunProviderQueryAsync(std::string dedup_key, std::function<Result()> produce,
+                             std::function<void(Result)> deliver, QueryBuffer buffer) {
+    RunQueryAsync<Result>(
+        std::move(dedup_key),
+        [this, produce = std::move(produce)]() {
+          Result result = produce();
+          if (!result.error.empty()) {
+            RecordProviderFailure(result.error);
+          }
+          return result;
+        },
+        std::move(deliver), std::move(buffer));
+  }
+
   void AdoptProject(const PluginHostSnapshot& snapshot) {
     current_project_root = snapshot.project_root;
     current_project_launcher = snapshot.project_launcher;
@@ -591,6 +606,14 @@ struct PluginHost::Impl {
         raw_callbacks.error_sink(errors.back());
       }
       TrimRecordedHistory(errors);
+    });
+  }
+
+  void RecordProviderFailure(std::string error) {
+    ApplyHostMutation([this, error = std::move(error)]() mutable {
+      if (errors.empty() || errors.back() != error) {
+        RecordError(std::move(error));
+      }
     });
   }
 
