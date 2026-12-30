@@ -391,6 +391,20 @@ void TestAServerIsBusyUntilItsLastTaskEnds() {
          "the server is ready when both have ended");
 }
 
+void TestSavingEveryFileTellsTheServerOfEach() {
+  PythonProject project({"ready"});
+  Expect(WorkspaceShellTestAccess::OpenFileInNewTab(project.shell, project.first), "the first file opens");
+  project.server.AnswerInitialize();
+  Expect(project.Pump([&] { return project.ServerIsReady(); }), "the server becomes ready");
+  WorkspaceShellTestAccess::ActiveEditor(project.shell).InsertText("# ");
+  Expect(WorkspaceShellTestAccess::OpenFileInNewTab(project.shell, project.second), "the second file opens");
+  WorkspaceShellTestAccess::ActiveEditor(project.shell).InsertText("# ");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(project.shell, "save-all"), "both are saved");
+  project.LetEverythingSentArrive();
+  Expect(project.server.Received("textDocument/didSave", project.second) == 1, "the server hears of the one in front");
+  Expect(project.server.Received("textDocument/didSave", project.first) == 1, "and of the one behind it");
+}
+
 void TestAServerThatAsksForTheTextOfASaveGetsIt() {
   PythonProject project({"saves with text"});
   Expect(WorkspaceShellTestAccess::OpenFileInNewTab(project.shell, project.first), "the file opens");
@@ -536,6 +550,8 @@ void RegisterLspServerReadinessTests(std::vector<TestCase>& tests) {
   AddTest(tests, "LspServerReadiness/AProjectInTheBackgroundFollowsASwitch",
           TestAProjectInTheBackgroundFollowsASwitch);
   AddTest(tests, "LspServerReadiness/AServerIsBusyUntilItsLastTaskEnds", TestAServerIsBusyUntilItsLastTaskEnds);
+  AddTest(tests, "LspServerReadiness/SavingEveryFileTellsTheServerOfEach",
+          TestSavingEveryFileTellsTheServerOfEach);
   AddTest(tests, "LspServerReadiness/AServerThatAsksForTheTextOfASaveGetsIt",
           TestAServerThatAsksForTheTextOfASaveGetsIt);
   AddTest(tests, "LspServerReadiness/EachProjectsServersAreConfinedToItsOwnFolder",

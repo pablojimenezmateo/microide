@@ -202,6 +202,11 @@ JsonObject WorkspaceClientCapabilities() {
     workspace_edit_caps["failureHandling"] = JsonValue("textOnlyTransactional");
     workspace_caps["workspaceEdit"] = JsonValue(std::move(workspace_edit_caps));
   }
+  for (const char* overlay : {"semanticTokens", "inlayHint", "codeLens"}) {
+    JsonObject refresh_caps;
+    refresh_caps["refreshSupport"] = JsonValue(true);
+    workspace_caps[overlay] = JsonValue(std::move(refresh_caps));
+  }
   workspace_caps["didChangeConfiguration"] = JsonValue(StaticRegistration());
   {
     JsonObject did_change_watched_files;
@@ -484,6 +489,7 @@ void LspClient::Impl::DoShutdown() {
       std::lock_guard hook_lock(mutex);
       test_handlers.Reset();
       apply_edit_handler = nullptr;
+      overlay_refresh_handler = nullptr;
     }
     test_stub_mode.store(false, std::memory_order_release);
     MarkSessionEnded();

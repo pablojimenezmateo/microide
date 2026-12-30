@@ -339,6 +339,8 @@ class LspClient {
   bool HasDiagnosticsCallback() const;
 
   void SetApplyEditHandler(std::function<bool(WorkspaceEdit)> handler);
+  enum class Overlay { SemanticTokens, InlayHints, CodeLenses };
+  void SetOverlayRefreshHandler(std::function<void(Overlay)> handler);
   bool HasApplyEditHandler() const;
 
   std::optional<int> TrackedDocumentVersion(const std::string& uri) const;

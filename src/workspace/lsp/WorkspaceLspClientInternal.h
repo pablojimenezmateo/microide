@@ -153,6 +153,7 @@ struct LspClient::Impl : StdioJsonRpcClientTransport<LspClient::Impl> {
 
   OnPublishDiagnostics diagnostics_callback;
   std::function<bool(WorkspaceEdit)> apply_edit_handler;
+  std::function<void(Overlay)> overlay_refresh_handler;
 
   std::unordered_map<std::string, int> document_versions;
   std::unordered_map<std::string, int> retired_document_versions;

@@ -3,6 +3,7 @@
 
 #include "util/JsonValue.h"
 #include "workspace/FileUri.h"
+#include "workspace/lsp/LspProtocol.h"
 #include "workspace/lsp/WorkspaceLspClient.h"
 #include "workspace/lsp/WorkspaceLspManager.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
@@ -113,6 +114,99 @@ void TestAPluginsEditOfABackgroundTabReachesTheServer() {
   Expect(server.TrackedDocumentVersion(first) == *before + 1, "and the server is told its new text");
 }
 
+void DeliverRequestsAndAnswers(WorkspaceShell& shell) {
+  Access::ConsumeLspCallbacks(shell);
+  Access::ConsumeLspCallbacks(shell);
+}
+
+std::vector<workspace::LspClient::InlayHint> OneHint() {
+  return {{.position = {.line = 0, .character = 3}, .label = "hint", .kind = 1}};
+}
+
+void TestAServerThatAsksForItIsAskedForItsHintsAgain() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  MarkdownServerProject project;
+  const std::filesystem::path file = project.Write("words.md", "one\n");
+  project.Open();
+  workspace::LspClient& server = project.StartServer();
+  int asked = 0;
+  server.SetTestInlayHintHandler(
+      [&asked](std::string, workspace::LspClient::Range, workspace::LspClient::InlayHintCallback) { ++asked; });
+  Access::OpenFile(project.shell, file);
+  Access::OnFramePresented(project.shell);
+  DeliverRequestsAndAnswers(project.shell);
+  Expect(asked == 1, "the opened file is asked for its hints");
+  server.SimulateServerRequestForTesting("workspace/inlayHint/refresh", util::JsonValue(nullptr),
+                                         util::JsonValue(static_cast<std::int64_t>(1)));
+  DeliverRequestsAndAnswers(project.shell);
+  Expect(asked == 2, "and again once the server says they changed, not " + std::to_string(asked) + " times in all");
+}
+
+void TestAClosedFileKeepsItsProblemsAndLosesItsHints() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  MarkdownServerProject project;
+  const std::filesystem::path file = project.Write("words.md", "one\n");
+  project.Write("other.md", "two\n");
+  project.Open();
+  workspace::LspClient& server = project.StartServer();
+  std::vector<workspace::LspClient::InlayHintCallback> asked;
+  server.SetTestInlayHintHandler(
+      [&asked, words = workspace::FileUriForPath(file)](std::string uri, workspace::LspClient::Range,
+                                                         workspace::LspClient::InlayHintCallback answer) {
+        if (uri == words) {
+          asked.push_back(std::move(answer));
+        }
+      });
+  Access::OpenFile(project.shell, project.root() / "other.md");
+  Access::OpenFile(project.shell, file);
+  Access::OnFramePresented(project.shell);
+  DeliverRequestsAndAnswers(project.shell);
+  Expect(asked.size() == 1, "the opened file is asked for its hints");
+  asked[0](OneHint());
+  std::optional<util::JsonValue> params =
+      util::ParseJson("{\"uri\":\"" + workspace::FileUriForPath(file) +
+                      "\",\"diagnostics\":[{\"range\":{\"start\":{\"line\":0,\"character\":0},"
+                      "\"end\":{\"line\":0,\"character\":3}},\"severity\":1,\"message\":\"broken\"}]}");
+  server.SimulateServerNotificationForTesting("textDocument/publishDiagnostics", std::move(*params));
+  DeliverRequestsAndAnswers(project.shell);
+  const auto hinted = [&] {
+    const auto& presentation = Access::CurrentProjectState(project.shell).plugin_presentation;
+    const auto* const shown = presentation == nullptr ? nullptr : presentation->decorations.FindByPath(file);
+    return shown != nullptr && !shown->empty();
+  };
+  const auto problems = [&] {
+    const auto* found = Access::CurrentProjectState(project.shell).diagnostics_store.FindByPath(file);
+    return found == nullptr ? std::size_t{0} : found->size();
+  };
+  Expect(hinted() && problems() == 1, "the file shows its hint and its problem");
+
+  server.SimulateServerRequestForTesting("workspace/inlayHint/refresh", util::JsonValue(nullptr),
+                                         util::JsonValue(static_cast<std::int64_t>(1)));
+  DeliverRequestsAndAnswers(project.shell);
+  Access::CloseTab(project.shell, Access::ActiveTabIndex(project.shell));
+  Expect(!hinted(), "closing it takes its hints away");
+  if (asked.size() == 2) {
+    asked[1](OneHint());
+    DeliverRequestsAndAnswers(project.shell);
+  }
+  Expect(asked.size() == 2 && !hinted(), "and an answer on its way does not bring them back");
+  Expect(problems() == 1, "the problem is still in the file, as its server says");
+}
+
+void TestAFileOpensUnderTheNameItsServerKnows() {
+  using workspace::lsp_protocol::LanguageIdFor;
+  Expect(LanguageIdFor("typescript", "/p/App.tsx") == "typescriptreact", "TSX");
+  Expect(LanguageIdFor("typescript", "/p/app.ts") == "typescript", "TypeScript");
+  Expect(LanguageIdFor("javascript", "/p/App.jsx") == "javascriptreact", "JSX");
+  Expect(LanguageIdFor("c++", "/p/a.cc") == "cpp" && LanguageIdFor("shell", "/p/a.sh") == "shellscript",
+         "names that differ from the editor's");
+  Expect(LanguageIdFor("python", "/p/a.py") == "python", "names that do not");
+}
+
 void TestAFileIsOpenedOnTheServerOnlyOnceItIsLoaded() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -219,6 +313,11 @@ void RegisterLspOpenDocumentsTests(std::vector<TestCase>& tests) {
           TestTheTabInFrontIsOpenedOnTheServerAfterItsFrame);
   AddTest(tests, "LspOpenDocuments/APluginsEditOfABackgroundTabReachesTheServer",
           TestAPluginsEditOfABackgroundTabReachesTheServer);
+  AddTest(tests, "LspOpenDocuments/AServerThatAsksForItIsAskedForItsHintsAgain",
+          TestAServerThatAsksForItIsAskedForItsHintsAgain);
+  AddTest(tests, "LspOpenDocuments/AClosedFileKeepsItsProblemsAndLosesItsHints",
+          TestAClosedFileKeepsItsProblemsAndLosesItsHints);
+  AddTest(tests, "LspOpenDocuments/AFileOpensUnderTheNameItsServerKnows", TestAFileOpensUnderTheNameItsServerKnows);
   AddTest(tests, "LspOpenDocuments/AFileIsOpenedOnTheServerOnlyOnceItIsLoaded",
           TestAFileIsOpenedOnTheServerOnlyOnceItIsLoaded);
   AddTest(tests, "LspOpenDocuments/HighlightsTurnedOnAgainAreAskedForAgain",

@@ -85,7 +85,7 @@ class LspService {
 
   std::size_t NotifyWatchedFileChanges(const std::vector<project::ProjectFileChange>& changes);
 
-  void ForgetDocument(const std::string& uri);
+  void CloseDocument(const std::filesystem::path& path);
   std::size_t synced_document_count() const { return synced_documents_.size(); }
   LspClient* LspClientForViewport(const editor::TextViewport& viewport, std::string* language_id);
   void EnsureLspDocumentOpen(const editor::TextViewport& viewport, LspClient& client,
@@ -98,6 +98,7 @@ class LspService {
 
   template <typename Request>
   void RequestForOpenDocuments(Request request);
+  void AskAgainFor(LspClient::Overlay overlay, const LspClient& server);
   void RequestOverlaysOnceReady(const std::filesystem::path& path, LspClient& client,
                                 std::string_view language_id, const std::string& uri);
 
@@ -172,9 +173,7 @@ class LspService {
                                         std::size_t before_line_count,
                                         std::size_t first_changed_line);
 
-  void ClearLspSemanticTokensForFile(const editor::TextViewport& viewport);
-
-  void ClearLspEditOverlaysForFile(const editor::TextViewport& viewport);
+  void ClearLspOverlaysOfFile(const std::filesystem::path& path);
 
   WorkspaceContext* context_ = nullptr;
   CompletionRegistry* completion_registry_ = nullptr;

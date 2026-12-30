@@ -425,6 +425,11 @@ void LspClient::SetApplyEditHandler(std::function<bool(WorkspaceEdit)> handler) 
   impl_->apply_edit_handler = std::move(handler);
 }
 
+void LspClient::SetOverlayRefreshHandler(std::function<void(Overlay)> handler) {
+  std::lock_guard lock(impl_->mutex);
+  impl_->overlay_refresh_handler = std::move(handler);
+}
+
 void LspClient::SimulateServerRequestForTesting(const std::string& method, util::JsonValue params,
                                                 util::JsonValue id) {
   impl_->HandleServerRequest(id, method, params);

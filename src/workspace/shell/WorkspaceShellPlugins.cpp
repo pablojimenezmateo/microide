@@ -562,8 +562,9 @@ void WorkspaceShell::NotifyPluginBufferSave(const std::filesystem::path& path) {
   if (normalized_path.empty()) {
     return;
   }
-  editor::TextViewport* viewport = ActiveEditableViewport();
-  if (viewport == nullptr || !util::SameAsNormalizedPath(viewport->path(), normalized_path)) {
+  const editor::TextViewport* const viewport =
+      LiveBufferViewOfPath(std::as_const(context_.current_project_state.editor_groups), normalized_path);
+  if (viewport == nullptr) {
     return;
   }
   const std::string language_id = viewport->language_id();
@@ -597,21 +598,7 @@ void WorkspaceShell::NotifyLspBufferClose(const std::filesystem::path& path) {
   if (plugin_runtime_.enabled()) {
     plugin_runtime_.Host().OnBufferClose(normalized_path);
   }
-  auto& state = context_.current_project_state;
-  if (auto* pres = state.plugin_presentation.get(); pres != nullptr) {
-    if (pres->decorations.ClearOwnerFile("lsp:semantic", normalized_path)) {
-      state.MaybeReleasePluginPresentation();
-      RequestPreparedFrame();
-    }
-  }
-  const std::string uri = FileUriForPath(normalized_path);
-  lsp_service_.ForgetDocument(uri);
-  if (CurrentLspManager().CloseDocumentEverywhere(uri) == 0) {
-    return;
-  }
-  state.diagnostics_store.ClearOwnerFile("lsp", normalized_path);
-  RefreshProblemsSidebar();
-  RequestPreparedFrame();
+  lsp_service_.CloseDocument(normalized_path);
 }
 
 void WorkspaceShell::ActivatePluginSurfacePreview(std::string_view owner,

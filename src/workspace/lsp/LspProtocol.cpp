@@ -373,6 +373,23 @@ LspClient::SignatureHelp ParseSignatureHelp(const JsonValue& result) {
   return help;
 }
 
+std::string LanguageIdFor(std::string_view filetype, const std::filesystem::path& path) {
+  const std::string extension = path.extension().string();
+  if (filetype == "typescript" && extension == ".tsx") {
+    return "typescriptreact";
+  }
+  if (filetype == "javascript" && extension == ".jsx") {
+    return "javascriptreact";
+  }
+  if (filetype == "c++") {
+    return "cpp";
+  }
+  if (filetype == "shell") {
+    return "shellscript";
+  }
+  return std::string(filetype);
+}
+
 std::string StripMarkdownFences(std::string text) {
   if (text.find("```") == std::string::npos && text.find("~~~") == std::string::npos) {
     return text;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -16,6 +17,7 @@ std::vector<LspClient::Location> ParseLocations(const util::JsonValue& result);
 LspClient::Diagnostic ParseDiagnostic(const util::JsonValue& value);
 std::vector<LspClient::Diagnostic> ParseDiagnostics(const util::JsonValue& array);
 std::string StripMarkdownFences(std::string text);
+std::string LanguageIdFor(std::string_view filetype, const std::filesystem::path& path);
 
 std::vector<LspClient::TextEdit> ParseTextEdits(const util::JsonValue& result);
 LspClient::DocumentSymbol ParseDocumentSymbol(const util::JsonValue& value);

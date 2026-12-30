@@ -51,6 +51,23 @@ void LspClient::Impl::SendResponseError(const util::JsonValue& id, int code, std
   SendMessageAfterInitialize(std::move(msg));
 }
 
+namespace {
+
+std::optional<LspClient::Overlay> OverlayToRefresh(std::string_view method) {
+  if (method == "workspace/semanticTokens/refresh") {
+    return LspClient::Overlay::SemanticTokens;
+  }
+  if (method == "workspace/inlayHint/refresh") {
+    return LspClient::Overlay::InlayHints;
+  }
+  if (method == "workspace/codeLens/refresh") {
+    return LspClient::Overlay::CodeLenses;
+  }
+  return std::nullopt;
+}
+
+}
+
 void LspClient::Impl::HandleServerRequest(const util::JsonValue& id, const std::string& method,
                                           const util::JsonValue& params) {
   using namespace util;
@@ -124,6 +141,14 @@ void LspClient::Impl::HandleServerRequest(const util::JsonValue& id, const std::
   if (method == "window/workDoneProgress/create" || method == "window/showMessageRequest" ||
       method == "window/showDocument") {
     SendResponseResult(id, JsonValue(nullptr));
+    return;
+  }
+  if (const auto overlay = OverlayToRefresh(method); overlay.has_value()) {
+    SendResponseResult(id, JsonValue(nullptr));
+    std::lock_guard lock(mutex);
+    if (overlay_refresh_handler) {
+      main_mailbox.Post([handler = overlay_refresh_handler, overlay = *overlay] { handler(overlay); });
+    }
     return;
   }
   if (method == "workspace/applyEdit") {

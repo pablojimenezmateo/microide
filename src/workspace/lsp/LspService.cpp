@@ -4,6 +4,7 @@
 #include "workspace/lsp/LspWorkspaceEditOps.h"
 
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -30,6 +31,7 @@
 #include "workspace/lsp/LspClientTrace.h"
 #include "workspace/lsp/LspFeatureFlags.h"
 #include "workspace/lsp/LspPositionEncoding.h"
+#include "workspace/lsp/LspProtocol.h"
 #include "workspace/lsp/LspViewportPositions.h"
 #include "workspace/registries/WorkspaceCodeActionRegistry.h"
 #include "workspace/registries/WorkspaceCompletionRegistry.h"
@@ -38,6 +40,8 @@
 namespace microide::workspace {
 
 namespace {
+
+constexpr std::array<std::string_view, 3> kOverlayOwners{"lsp:semantic", "lsp:inlay", "lsp:codelens"};
 
 constexpr Uint64 kLspRequestTimeoutMs =
     static_cast<Uint64>(kLspRequestTimeout.count()) + 2000;
@@ -187,6 +191,25 @@ void LspService::RequestForOpenDocuments(Request request) {
   }
 }
 
+void LspService::AskAgainFor(LspClient::Overlay overlay, const LspClient& server) {
+  RequestForOpenDocuments([&](const editor::TextViewport& viewport, LspClient& client) {
+    if (&client != &server) {
+      return;
+    }
+    switch (overlay) {
+      case LspClient::Overlay::SemanticTokens:
+        RequestLspSemanticTokens(viewport, client);
+        break;
+      case LspClient::Overlay::InlayHints:
+        RequestLspInlayHints(viewport, client);
+        break;
+      case LspClient::Overlay::CodeLenses:
+        RequestLspCodeLenses(viewport, client);
+        break;
+    }
+  });
+}
+
 bool LspService::ClearDocumentHighlights(ProjectWorkspaceState& state) {
   ++document_highlight_generation_;
   document_highlight_request_valid_ = false;
@@ -205,7 +228,7 @@ bool LspService::ClearAllLspOverlays(ProjectWorkspaceState& state) {
 
   bool changed = ClearDocumentHighlights(state);
   if (state.plugin_presentation != nullptr) {
-    for (const char* owner : {"lsp:semantic", "lsp:inlay", "lsp:codelens"}) {
+    for (const std::string_view owner : kOverlayOwners) {
       changed = state.plugin_presentation->decorations.ClearOwner(owner) || changed;
     }
     if (changed) {
@@ -450,6 +473,7 @@ LspClient* LspService::LspClientForViewport(const editor::TextViewport& viewport
     });
   }
   if (!client->HasApplyEditHandler()) {
+    client->SetOverlayRefreshHandler([this, client](LspClient::Overlay overlay) { AskAgainFor(overlay, *client); });
     client->SetApplyEditHandler([this, client](LspClient::WorkspaceEdit edit) {
       return operations_.apply_server_workspace_edit &&
              operations_.apply_server_workspace_edit(*client, std::move(edit));
@@ -470,7 +494,7 @@ void LspService::EnsureLspDocumentOpen(const editor::TextViewport& viewport, Lsp
   if (client.HasOpenDocument(uri)) {
     return;
   }
-  const bool sent = client.DidOpen(uri, std::string(language_id), viewport.SerializeText());
+  const bool sent = client.DidOpen(uri, lsp_protocol::LanguageIdFor(language_id, viewport.path()), viewport.SerializeText());
   synced_documents_[uri] = {.content_revision = viewport.content_revision(), .server_has_it = sent};
   if (!sent) {
     return;
@@ -650,24 +674,6 @@ void LspService::PublishLspSemanticTokens(ProjectWorkspaceState& state, std::str
         }
         return data;
       });
-}
-
-void LspService::ClearLspSemanticTokensForFile(const editor::TextViewport& viewport) {
-  if (viewport.path().empty()) {
-    return;
-  }
-  if (!semantic_token_generation_.empty()) {
-    NextOverlayGeneration(semantic_token_generation_, FileUriForPath(viewport.path()));
-  }
-  ProjectWorkspaceState& state = CurrentProjectState();
-  auto* presentation = state.plugin_presentation.get();
-  if (presentation == nullptr) {
-    return;
-  }
-  if (presentation->decorations.ClearOwnerFile("lsp:semantic", viewport.path())) {
-    state.MaybeReleasePluginPresentation();
-    operations_.request_frame();
-  }
 }
 
 void LspService::RequestLspInlayHints(const editor::TextViewport& viewport, LspClient& client) {
@@ -981,32 +987,33 @@ void LspService::PublishLspDocumentHighlights(
   operations_.request_frame();
 }
 
-void LspService::ClearLspEditOverlaysForFile(const editor::TextViewport& viewport) {
-  if (viewport.path().empty()) {
+void LspService::ClearLspOverlaysOfFile(const std::filesystem::path& path) {
+  if (path.empty()) {
     return;
   }
-  const bool any_inlay_request = !inlay_hint_generation_.empty();
   const bool any_lens_state = !code_lens_generation_.empty() || !code_lens_commands_.empty();
-  if (any_inlay_request || any_lens_state) {
-    const std::string uri = FileUriForPath(viewport.path());
-    if (any_inlay_request) {
+  if (any_lens_state || !semantic_token_generation_.empty() || !inlay_hint_generation_.empty()) {
+    const std::string uri = FileUriForPath(path);
+    if (!semantic_token_generation_.empty()) {
+      NextOverlayGeneration(semantic_token_generation_, uri);
+    }
+    if (!inlay_hint_generation_.empty()) {
       NextOverlayGeneration(inlay_hint_generation_, uri);
     }
     if (any_lens_state) {
       NextOverlayGeneration(code_lens_generation_, uri);
-      std::erase_if(code_lens_commands_,
-                    [&uri](const auto& entry) { return entry.second.uri == uri; });
+      std::erase_if(code_lens_commands_, [&uri](const auto& entry) { return entry.second.uri == uri; });
     }
   }
   ProjectWorkspaceState& state = CurrentProjectState();
-  auto* presentation = state.plugin_presentation.get();
-  if (presentation == nullptr) {
+  if (state.plugin_presentation == nullptr) {
     return;
   }
-  const bool cleared_inlay = presentation->decorations.ClearOwnerFile("lsp:inlay", viewport.path());
-  const bool cleared_lens =
-      presentation->decorations.ClearOwnerFile("lsp:codelens", viewport.path());
-  if (cleared_inlay || cleared_lens) {
+  bool cleared = false;
+  for (const std::string_view owner : kOverlayOwners) {
+    cleared = state.plugin_presentation->decorations.ClearOwnerFile(owner, path) || cleared;
+  }
+  if (cleared) {
     state.MaybeReleasePluginPresentation();
     operations_.request_frame();
   }
@@ -1123,8 +1130,7 @@ void LspService::SyncLspForBufferChange(const editor::TextViewport& viewport,
     return;
   }
 
-  ClearLspSemanticTokensForFile(viewport);
-  ClearLspEditOverlaysForFile(viewport);
+  ClearLspOverlaysOfFile(viewport.path());
 
   ShiftLspDiagnosticsForBulkChange(viewport, delta.before_line_count, delta.first_changed_line);
 
@@ -1143,7 +1149,10 @@ void LspService::SyncLspForBufferChange(const editor::TextViewport& viewport,
   }
 }
 
-void LspService::ForgetDocument(const std::string& uri) {
+void LspService::CloseDocument(const std::filesystem::path& path) {
+  const std::string uri = FileUriForPath(path);
+  CurrentLspManager().CloseDocumentEverywhere(uri);
+  ClearLspOverlaysOfFile(path);
   synced_documents_.erase(uri);
   opened_shown_document_ = {};
 }
@@ -1169,8 +1178,7 @@ void LspService::SyncLspForActiveEditableLastChange() {
   }
 
   if (edited) {
-    ClearLspSemanticTokensForFile(*viewport);
-    ClearLspEditOverlaysForFile(*viewport);
+    ClearLspOverlaysOfFile(viewport->path());
     ShiftLspDiagnosticsForAppliedEdit(
         *viewport, first_sync ? std::nullopt : std::optional<std::uint64_t>(before.content_revision));
   }
