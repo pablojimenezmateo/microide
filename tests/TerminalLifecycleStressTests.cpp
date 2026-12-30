@@ -11,6 +11,8 @@
 #include <string_view>
 #include <vector>
 
+#include <signal.h>
+
 namespace microide::tests {
 namespace {
 
@@ -141,9 +143,22 @@ void TestTerminalStressMultiTerminalShutdown() {
   sessions.clear();
 }
 
+void TestAShellThatEndsWithAJobStillRunningEndsItsTerminal() {
+  TemporaryDirectory temp;
+  TerminalSession session;
+  Expect(session.Start(microide::platform::LocalProcessLauncher(), temp.path(), "trap '' HUP; sleep 600 & echo $! > job", kShell),
+         "the terminal starts");
+  Await([&] { return !session.running(); }, "the terminal to end with its shell, though the job holds it open");
+  const std::string job = ReadFile(temp.path() / "job");
+  Expect(::kill(static_cast<pid_t>(std::stol(job)), SIGKILL) == 0, "the job it left goes on until it is ended");
+  session.Stop();
+}
+
 }
 
 void RegisterTerminalLifecycleStressTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "TerminalLifecycle/AShellThatEndsWithAJobStillRunningEndsItsTerminal",
+          TestAShellThatEndsWithAJobStillRunningEndsItsTerminal);
   AddTest(tests, "TerminalLifecycleStress/EnvironmentNamesThisTerminal", TestTerminalEnvironmentNamesThisTerminal);
   AddTest(tests, "TerminalLifecycleStress/StopDuringHeavyOutput",
           TestTerminalStressStopDuringHeavyOutput);

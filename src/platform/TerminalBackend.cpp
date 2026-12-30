@@ -2,6 +2,7 @@
 
 #include "platform/ChildSignals.h"
 #include "platform/OpenFileLimit.h"
+#include "platform/PidFd.h"
 #include "platform/ShellProcess.h"
 #include "platform/Subprocess.h"
 #include "platform/TerminalLifeTrace.h"
@@ -15,6 +16,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -284,22 +286,27 @@ class PosixTerminalBackend final : public TerminalBackend {
   }
 
  private:
+  static constexpr std::size_t kOutputReadAfterExit = 1024 * 1024;
+
   void ReaderMain(int master_fd, int wake_fd, int child_pid) {
     util::NameCurrentThread("term-reader");
     std::array<char, 4096> buffer{};
+    const util::UniqueFd child_exit(OpenPidFd(child_pid));
+    std::optional<std::size_t> left_after_exit;
     while (!stop_requested_.load(std::memory_order_acquire)) {
       bool has_pending_write = false;
       {
         std::lock_guard<std::mutex> lock(write_mutex_);
         has_pending_write = pending_write_offset_ < pending_write_.size();
       }
-      std::array<pollfd, 2> pfds{
+      std::array<pollfd, 3> pfds{
           pollfd{.fd = master_fd,
                  .events = static_cast<short>(POLLIN | POLLHUP | (has_pending_write ? POLLOUT : 0)),
                  .revents = 0},
           pollfd{.fd = wake_fd, .events = POLLIN, .revents = 0},
+          pollfd{.fd = left_after_exit.has_value() ? -1 : child_exit.Get(), .events = POLLIN, .revents = 0},
       };
-      const int ready = poll(pfds.data(), 2, -1);
+      const int ready = poll(pfds.data(), pfds.size(), left_after_exit.has_value() ? 0 : -1);
       if (ready < 0) {
         if (errno == EINTR) {
           continue;
@@ -307,7 +314,13 @@ class PosixTerminalBackend final : public TerminalBackend {
         break;
       }
       if (ready == 0) {
+        if (left_after_exit.has_value()) {
+          break;
+        }
         continue;
+      }
+      if ((pfds[2].revents & POLLIN) != 0) {
+        left_after_exit = kOutputReadAfterExit;
       }
       if ((pfds[1].revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
         std::array<char, 256> drain{};
@@ -334,6 +347,12 @@ class PosixTerminalBackend final : public TerminalBackend {
       }
       delivering_.store(false, std::memory_order_release);
       if (count > 0) {
+        if (left_after_exit.has_value()) {
+          if (*left_after_exit <= static_cast<std::size_t>(count)) {
+            break;
+          }
+          *left_after_exit -= static_cast<std::size_t>(count);
+        }
         continue;
       }
       if (count < 0 && errno == EINTR) {
