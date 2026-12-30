@@ -391,6 +391,7 @@ LifecycleCoordinator& WorkspaceShell::MakeLifecycleCoordinator() {
                     entry->dap_manager->ShutdownAll();
                   }
                 }
+                debug_service_.WaitForRetiredSessions();
               },
       });
   return *glue_->lifecycle_coordinator;

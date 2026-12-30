@@ -94,6 +94,7 @@ class DapManager {
   void DrainCallbacks();
 
   void BeginShutdownAll();
+  std::vector<std::unique_ptr<DebugSession>> RetireAll();
   void ShutdownAll();
 
  private:
@@ -109,6 +110,7 @@ class DapManager {
   };
 
   std::size_t ActiveIndex() const;
+  static std::unique_ptr<DebugSession> Retired(SessionEntry entry);
   void RetireActiveEntry();
 
   Uint32 wake_event_type_ = 0;

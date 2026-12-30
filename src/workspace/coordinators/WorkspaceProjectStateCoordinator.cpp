@@ -282,6 +282,7 @@ void WorkspaceShell::ResetProjectScopedState(bool show_welcome) {
   MakeMenuCoordinator().CloseTreeContextMenu();
   ClearEditorBlame();
   lsp_service_.RetireCurrentProjectServers();
+  debug_service_.RetireCurrentProjectSessions();
 
   ResetCurrentProjectStateStorage();
 

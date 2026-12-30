@@ -437,6 +437,8 @@ while True:
         event("output", {"category": "stdout", "output": "cmd:pause\n"})
         respond(msg, {})
         emit_stop()
+    elif command in ("terminate", "disconnect") and ignores_goodbye:
+        pass
     elif command == "terminate" and silent_terminate:
         pass  # wedged: never answered
     elif command == "terminate":

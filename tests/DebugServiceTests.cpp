@@ -885,6 +885,36 @@ void TestDebugServiceStopAllDoesNotWaitOnAWedgedGdb() {
   Expect(WaitUntil([pid] { return ::kill(pid, 0) != 0; }, std::chrono::seconds(20)), "and its program is gone");
 }
 
+void TestLeavingAProjectDoesNotWaitForItsDebugger() {
+  TemporaryDirectory temp_dir;
+  const auto server_path = temp_dir.path() / "adapter.py";
+  WriteFile(server_path, std::string(MockAdapterSource()));
+  microide::workspace::WorkspaceContext context;
+  context.current_project_state.root = temp_dir.path();
+  microide::workspace::DebugService service;
+  service.Configure(context, microide::workspace::DebugService::Operations{});
+  DapManager& manager = service.CurrentDapManager();
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(),
+                          MockAdapterCommand(server_path, "ignores_goodbye"));
+  LaunchConfig config;
+  config.type = "mock";
+  config.request = "launch";
+  Expect(service.StartDebugging(config), "the session starts");
+  Expect(PollUntil(manager,
+                   [&]() { return manager.ActiveSession()->CurrentState() == DebugSession::State::Running; }),
+         "and runs");
+
+  service.RetireCurrentProjectSessions();
+  Expect(manager.SessionCount() == 0, "the project has no session left");
+  Expect(service.RetiringSessionCount() == 1, "its adapter is still ending, and nobody waited for it");
+  Await(
+      [&] {
+        service.ConsumeDapCallbacks();
+        return service.RetiringSessionCount() == 0;
+      },
+      "and is let go once it has ended");
+}
+
 void TestDebugSessionPausesAThreadAnnouncedByEvent() {
   TemporaryDirectory temp_dir;
   const auto server_path = temp_dir.path() / "adapter.py";
@@ -4154,6 +4184,13 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
           TestAStopTheAdapterDoesNotAnswerEndsTheSession);
   AddTest(tests, "DebugService/TeardownEndsALaunchedDebuggeeAndSparesAnAttachedOne",
           TestTeardownEndsALaunchedDebuggeeAndSparesAnAttachedOne);
+  AddTest(tests, "DebugService/LeavingAProjectDoesNotWaitForItsDebugger",
+          TestLeavingAProjectDoesNotWaitForItsDebugger);
+  AddTest(tests, "DebugService/AStoppedAttachLeavesItsProcess", TestAStoppedAttachLeavesItsProcess);
+  AddTest(tests, "DebugService/OnlyAStopHasADeadline", TestOnlyAStopHasADeadline);
+  AddTest(tests, "DebugService/AnAdapterRunsUnderTheLimitsOfItsHost", TestAnAdapterRunsUnderTheLimitsOfItsHost);
+  AddTest(tests, "DebugService/ThreadsAnsweredBeforeTheStackAreShown", TestThreadsAnsweredBeforeTheStackAreShown);
+  AddTest(tests, "DebugService/ARefusedExpressionSaysWhy", TestARefusedExpressionSaysWhy);
   AddTest(tests, "DebugService/ConsoleOutlivesItsSessionUntilTheNext",
           TestDebugConsoleOutlivesItsSessionUntilTheNext);
   AddTest(tests, "DebugService/AnAdapterThatIgnoresPagesHasNothingMoreToShow",

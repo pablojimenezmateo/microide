@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -64,6 +65,9 @@ class DebugService {
   bool StartDebugging(const LaunchConfig& config, const std::string& cwd = {});
   void StopDebugging();
   void StopAllDebugging();
+  void RetireCurrentProjectSessions();
+  void WaitForRetiredSessions() { retiring_sessions_.clear(); }
+  std::size_t RetiringSessionCount() const { return retiring_sessions_.size(); }
 
   void ResendBreakpointsForFile(const std::filesystem::path& path);
 
@@ -172,6 +176,7 @@ class DebugService {
   Operations operations_{};
   Uint32 wake_event_type_ = 0;
   std::vector<int> ended_console_ids_;
+  std::vector<std::unique_ptr<DebugSession>> retiring_sessions_;
   int next_session_id_ = 1;
   std::unordered_map<std::string, std::uint64_t> breakpoints_followed_revision_;
   util::Generation frame_generation_;

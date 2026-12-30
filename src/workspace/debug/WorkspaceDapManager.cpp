@@ -244,17 +244,31 @@ void DapManager::StopActiveSession() {
   }
 }
 
+std::unique_ptr<DebugSession> DapManager::Retired(SessionEntry entry) {
+  entry.session->RequestStop();
+  entry.session->Client().BeginShutdown();
+  return std::move(entry.session);
+}
+
 void DapManager::RetireActiveEntry() {
   const std::size_t index = ActiveIndex();
   if (index >= sessions_.size()) {
     return;
   }
-  sessions_[index].session->RequestStop();
-  std::unique_ptr<DebugSession> retired = std::move(sessions_[index].session);
+  SessionEntry entry = std::move(sessions_[index]);
   sessions_.erase(sessions_.begin() + static_cast<std::ptrdiff_t>(index));
   active_session_id_ = sessions_.empty() ? 0 : sessions_.back().id;
-  retired->Client().BeginShutdown();
-  retiring_.push_back(std::move(retired));
+  retiring_.push_back(Retired(std::move(entry)));
+}
+
+std::vector<std::unique_ptr<DebugSession>> DapManager::RetireAll() {
+  pending_replacement_.reset();
+  active_session_id_ = 0;
+  for (SessionEntry& entry : std::exchange(sessions_, {})) {
+    entry.session->SetCallbacks({});
+    retiring_.push_back(Retired(std::move(entry)));
+  }
+  return std::exchange(retiring_, {});
 }
 
 

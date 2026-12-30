@@ -1,6 +1,8 @@
 #include "workspace/debug/DebugService.h"
 
+#include <algorithm>
 #include <cstdint>
+#include <iterator>
 #include <string>
 #include <utility>
 #include <vector>
@@ -49,7 +51,14 @@ const DapManager& DebugService::CurrentDapManager() const {
   return const_cast<DebugService*>(this)->CurrentDapManager();
 }
 
+void DebugService::RetireCurrentProjectSessions() {
+  if (ProjectWorkspaceState& state = CurrentProjectState(); state.dap_manager != nullptr) {
+    std::ranges::move(state.dap_manager->RetireAll(), std::back_inserter(retiring_sessions_));
+  }
+}
+
 void DebugService::ConsumeDapCallbacks() {
+  std::erase_if(retiring_sessions_, [](const auto& session) { return session->Client().IsShutdownComplete(); });
   DapManager& manager = CurrentDapManager();
   const int active_before = manager.ActiveSessionId();
   manager.DrainCallbacks();
