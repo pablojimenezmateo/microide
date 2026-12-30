@@ -69,6 +69,12 @@ class RemoteServer {
     std::atomic<bool> active{false};
     std::map<std::uint64_t, std::string> uploads;
     std::size_t upload_bytes = 0;
+    util::SerialWorkQueue fetches{util::SerialWorkQueue::StartMode::kLazy, {}, {}, "srv-fetch"};
+
+    void Stop() {
+      peer.Stop();
+      fetches.Shutdown();
+    }
   };
   static constexpr std::size_t kMaxUploadBytes = 512u * 1024 * 1024;
   enum class WatchMode { None, Native, Polling };

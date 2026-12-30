@@ -142,6 +142,11 @@ void TestTreeFilesRead() {
       root, "big.bin", 1 << 20, [&](std::string_view chunk) { received.append(chunk); });
   Expect(read.ok() && read.current == HashContent(content) && received == content,
          "a read streams the bytes and hashes exactly them");
+  std::size_t taken = 0;
+  const FileOpResult stopped = project::remote::ReadTreeFile(
+      root, "big.bin", 1 << 20, [&](std::string_view chunk) { taken += chunk.size(); }, [&] { return taken > 0; });
+  Expect(stopped.status == FileOpResult::Status::Error && taken > 0 && taken < content.size(),
+         "a read nobody takes any more ends without reading the rest");
   Expect(project::remote::ReadTreeFile(root, "big.bin", 1024, {}).status == FileOpResult::Status::Error,
          "a file over the limit is refused");
   Expect(project::remote::ReadTreeFile(root, "missing", 1024, {}).status ==

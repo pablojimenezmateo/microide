@@ -827,14 +827,14 @@ void RemoteServer::HandleObjectFetch(Connection& connection, std::uint64_t id,
                     : kMaxObjectBytes;
   const remote::Lane lane = params["bulk"].AsBool(false) ? remote::Lane::Bulk
                                                          : remote::Lane::Interactive;
-  ServedTree* tree = served.get();
   const std::uint64_t connection_id = connection.id;
-  tree->io_queue.Post([this, tree, connection_id, id, paths = std::move(paths),
-                       bases = std::move(bases), max_bytes, lane]() {
+  connection.fetches.Post([this, tree = served, connection_id, id, paths = std::move(paths),
+                           bases = std::move(bases), max_bytes, lane]() {
     util::JsonArray results;
     std::uint64_t sent_bytes = 0;
+    bool receiver_gone = false;
     for (std::size_t index = 0; index < paths.size(); ++index) {
-      if (tree->closing.load() || !RequestLive(connection_id, id)) {
+      if (!RequestLive(connection_id, id)) {
         WithPeer(connection_id, [&](remote::RemotePeer& peer) {
           peer.ReplyError(id, remote::kErrorCancelled, "cancelled");
         });
@@ -842,7 +842,8 @@ void RemoteServer::HandleObjectFetch(Connection& connection, std::uint64_t id,
       }
       const auto send = [&](std::string_view frame) {
         sent_bytes += frame.size();
-        if (!AwaitSendRoom(connection_id, id)) {
+        if (receiver_gone || !AwaitSendRoom(connection_id, id)) {
+          receiver_gone = true;
           return;
         }
         WithPeer(connection_id, [&](remote::RemotePeer& peer) {
@@ -892,7 +893,7 @@ void RemoteServer::HandleObjectFetch(Connection& connection, std::uint64_t id,
         }
       }
       results.push_back(StreamObject(index, send, [&](const std::function<void(std::string_view)>& sink) {
-        return remote::ReadTreeFile(tree->tree.root(), paths[index], max_bytes, sink);
+        return remote::ReadTreeFile(tree->tree.root(), paths[index], max_bytes, sink, [&] { return receiver_gone; });
       }));
     }
     util::JsonObject reply;
@@ -901,7 +902,7 @@ void RemoteServer::HandleObjectFetch(Connection& connection, std::uint64_t id,
       peer.Reply(id, util::JsonValue(std::move(reply)), lane);
     });
     tree->served_since_trim.fetch_add(sent_bytes);
-    tree->io_queue.PostLatest("heap-trim", [tree]() {
+    tree->io_queue.PostLatest("heap-trim", [tree = tree.get()]() {
       if (tree->served_since_trim.load() >= kTrimAfterServedBytes) {
         tree->served_since_trim.store(0);
         util::ReleaseFreedHeap();

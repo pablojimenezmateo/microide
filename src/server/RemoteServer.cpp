@@ -204,7 +204,7 @@ RemoteServer::~RemoteServer() {
   }
   for (auto& connection : connections) {
     (void)connection->peer.FlushForTeardown();
-    connection->peer.Stop();
+    connection->Stop();
   }
   std::unique_ptr<PeriodicSampler> samplers[2];
   {
@@ -1095,7 +1095,7 @@ bool RemoteServer::ReapClosed() {
     open = !connections_.empty();
   }
   for (auto& connection : dead) {
-    connection->peer.Stop();
+    connection->Stop();
   }
   return open;
 }
@@ -1158,7 +1158,7 @@ int RemoteServer::ServeOne(int read_fd, int write_fd) {
     wake_.Drain();
   }
   (void)connection.peer.FlushForTeardown();
-  connection.peer.Stop();
+  connection.Stop();
   return 0;
 }
 

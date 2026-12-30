@@ -405,6 +405,48 @@ void TestAFileLargerThanTheSendQueueStreamsAtTheLinksPace() {
   Expect(std::filesystem::exists(dir.scratch() / "pull.part"), "and the first fetch keeps its file");
 }
 
+void TestAFrozenLinkHoldsUpNoOtherClientOfTheProject() {
+  ShortServerDir dir;
+  StartServer(dir);
+  const std::filesystem::path root = dir.scratch() / "host";
+  WriteFile(root / "huge.bin", "");
+  std::filesystem::resize_file(root / "huge.bin", 320ull * 1024 * 1024);
+  WriteFile(root / "small.txt", "small\n");
+  const auto connect = [&](int fd) {
+    auto client = remote::RemoteServerClient::Create();
+    std::string error;
+    Expect(client->ConnectFds(fd, fd, remote::HelloRequest{.release = "test", .root = root.string()}, &error),
+           "the client connects: " + error);
+    return client;
+  };
+  DelayRelay relay(platform::ConnectUnixSocket(remote::ServerSocketPath(dir.path())),
+                   std::chrono::milliseconds(2), 16ull * 1024 * 1024);
+  Expect(relay.ok(), "the relay is up");
+  const auto frozen = connect(relay.TakeClientFd());
+  remote::RemoteWorkspace pulling(std::make_shared<remote::RemoteConnection>(frozen));
+  const std::filesystem::path part = dir.scratch() / "pull.part";
+  (void)pulling.FetchObjectToFile("huge.bin", part, remote::Lane::Bulk,
+                                  [](remote::RemoteWorkspace::FetchedObject, std::string) {});
+  Await([&] {
+    std::error_code ignored;
+    return std::filesystem::exists(part, ignored) && std::filesystem::file_size(part, ignored) > 0;
+  }, "the pull is under way");
+  relay.SetServerStalled(true);
+
+  const auto live = connect(platform::ConnectUnixSocket(remote::ServerSocketPath(dir.path())));
+  remote::RemoteWorkspace workspace(std::make_shared<remote::RemoteConnection>(live));
+  std::string error;
+  const auto fetched = workspace.FetchObjectsSync({"small.txt"}, remote::Lane::Bulk, &error, std::chrono::seconds(20));
+  Expect(fetched.has_value() && fetched->size() == 1 && fetched->front().content == "small\n",
+         "a client on a working link reads while another's pull waits for a link that hangs: " + error);
+  const auto written = workspace.WriteFileSync("small.txt", "saved\n",
+                                               remote::Precondition::Of(util::HashContent("small\n")), std::nullopt,
+                                               std::chrono::seconds(20));
+  Expect(written.status == remote::RemoteWorkspace::WriteResult::Status::Ok &&
+             ReadFile(root / "small.txt") == "saved\n",
+         "and saves: " + written.error);
+}
+
 void TestAStreamedFetchThatFailsLeavesNoFile() {
   TemporaryDirectory temp;
   const std::filesystem::path root = temp.path() / "host";
@@ -440,6 +482,8 @@ void RegisterRemoteWorkspaceTests(std::vector<TestCase>& tests) {
           TestAnObjectStreamedPastItsLimitFailsTheConnection);
   AddTest(tests, "RemoteWorkspace/AFileLargerThanTheSendQueueStreamsAtTheLinksPace",
           TestAFileLargerThanTheSendQueueStreamsAtTheLinksPace);
+  AddTest(tests, "RemoteWorkspace/AFrozenLinkHoldsUpNoOtherClientOfTheProject",
+          TestAFrozenLinkHoldsUpNoOtherClientOfTheProject);
   AddTest(tests, "RemoteWorkspace/AStreamedFetchThatFailsLeavesNoFile", TestAStreamedFetchThatFailsLeavesNoFile);
   AddTest(tests, "RemoteWorkspace/AChangedFileIsADeltaWithoutKeepingTheFirstSync",
           TestAChangedFileIsADeltaWithoutKeepingTheFirstSync);

@@ -27,7 +27,8 @@ struct FileOpResult {
 
 FileOpResult ReadTreeFile(const std::filesystem::path& root, std::string_view path,
                                std::uint64_t max_bytes,
-                               const std::function<void(std::string_view chunk)>& sink);
+                               const std::function<void(std::string_view chunk)>& sink,
+                               const std::function<bool()>& stopped = {});
 
 FileOpResult ReadHostFile(std::string_view path, std::uint64_t max_bytes,
                           const std::function<void(std::string_view chunk)>& sink);

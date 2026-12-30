@@ -77,11 +77,16 @@ ContentHash HashContent(std::string_view bytes) {
 }
 
 std::optional<ContentHash> HashFileDescriptor(int fd, std::uint64_t* size_out,
-                                              const std::function<void(std::string_view)>& sink) {
+                                              const std::function<void(std::string_view)>& sink,
+                                              const std::function<bool()>& stopped) {
   ContentHasher hasher;
   std::uint64_t total = 0;
   char buffer[64 * 1024];
   for (;;) {
+    if (stopped && stopped()) {
+      errno = ECANCELED;
+      return std::nullopt;
+    }
     const ssize_t got = ::read(fd, buffer, sizeof(buffer));
     if (got > 0) {
       const std::string_view chunk(buffer, static_cast<std::size_t>(got));

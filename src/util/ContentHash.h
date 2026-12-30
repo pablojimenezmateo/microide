@@ -48,7 +48,8 @@ class ContentHasher {
 ContentHash HashContent(std::string_view bytes);
 
 std::optional<ContentHash> HashFileDescriptor(int fd, std::uint64_t* size_out = nullptr,
-                                              const std::function<void(std::string_view)>& sink = {});
+                                              const std::function<void(std::string_view)>& sink = {},
+                                              const std::function<bool()>& stopped = {});
 
 std::optional<ContentHash> HashFileContent(const std::filesystem::path& path,
                                            std::uint64_t* size_out = nullptr);

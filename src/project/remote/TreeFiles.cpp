@@ -268,7 +268,8 @@ bool WriteTemporaryIsAbandoned(std::string_view name) {
 
 FileOpResult ReadTreeFile(const std::filesystem::path& root, std::string_view path,
                                std::uint64_t max_bytes,
-                               const std::function<void(std::string_view chunk)>& sink) {
+                               const std::function<void(std::string_view chunk)>& sink,
+                               const std::function<bool()>& stopped) {
   std::string error;
   std::optional<Parent> parent = OpenParent(root, path, false, &error);
   if (!parent.has_value()) {
@@ -293,7 +294,7 @@ FileOpResult ReadTreeFile(const std::filesystem::path& root, std::string_view pa
     return Error(std::string(path) + " is " + std::to_string(info.st_size) +
                  " bytes, over the " + std::to_string(max_bytes) + "-byte limit");
   }
-  const auto hash = util::HashFileDescriptor(fd.Get(), nullptr, sink);
+  const auto hash = util::HashFileDescriptor(fd.Get(), nullptr, sink, stopped);
   if (!hash.has_value()) {
     return Error(Errno("cannot read " + std::string(path)));
   }
