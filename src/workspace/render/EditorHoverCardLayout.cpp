@@ -23,9 +23,9 @@ constexpr float kEditorHoverPopupMinWidth = 280.0f;
 constexpr float kSidePadding = kEditorHoverPopupPadding * 2.0f;
 
 float ClampPopupWidth(float preferred_width, float minimum_width, float max_width) {
-  const float clamped_max = std::max(1.0f, max_width);
-  const float clamped_min = std::min(minimum_width, clamped_max);
-  return std::max(clamped_min, std::min(preferred_width, clamped_max));
+  const float clamped_max = std::max(1.0f, std::floor(max_width));
+  const float clamped_min = std::min(std::ceil(minimum_width), clamped_max);
+  return std::max(clamped_min, std::min(std::ceil(preferred_width), clamped_max));
 }
 
 float MaxCardWidth(const HoverCardSpace& space) {
@@ -59,7 +59,7 @@ float TwoBlockHeight(const HoverCardSpace& space, std::string_view title, std::s
 }
 
 SDL_FRect PlaceAbove(const HoverCardSpace& space, const SDL_FRect& anchor, float width, float height) {
-  return PlacePopup(anchor, width, height, space.editor_surface, PopupSide::Above).rect;
+  return PlacePopup(anchor, width, std::ceil(height), space.editor_surface, PopupSide::Above).rect;
 }
 
 SDL_FRect BottomLeftButton(const HoverCardSpace& space, const SDL_FRect& card, float width) {
@@ -164,7 +164,7 @@ std::optional<EditorHoverPopupLayout> LayOutPluginHoverPopup(const HoverCardSpac
   if (target.markdown != nullptr) {
     const SDL_FPoint size = MeasureMarkdownHoverCard(*target.markdown, HoverCardFonts{.ui = space.ui, .code = space.code},
                                                      MaxCardWidth(space));
-    card = PlaceAbove(space, target.anchor_rect, std::ceil(size.x), std::ceil(size.y));
+    card = PlaceAbove(space, target.anchor_rect, std::ceil(size.x), size.y);
   } else {
     card = TwoBlockCardRect(space, target.anchor_rect, target.plugin_hover->title, target.plugin_hover->content);
   }

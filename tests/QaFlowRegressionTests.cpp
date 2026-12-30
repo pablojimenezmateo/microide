@@ -42,6 +42,8 @@
 #include "editor/TextViewport.h"
 #include "util/JsonValue.h"
 #include "workspace/HoverTextWrap.h"
+#include "workspace/render/EditorHoverCardLayout.h"
+#include "workspace/render/HoverCardLimits.h"
 #include "workspace/MergeWrapRows.h"
 #include "workspace/ProjectSearchPanelLayout.h"
 #include "workspace/UiMetrics.h"
@@ -70,6 +72,40 @@ std::function<void()> PinCaretOf(WorkspaceShell& shell) {
   return [&shell]() { TestAccess::HoldCaretLit(shell); };
 }
 
+
+void TestAHoverCardHoldsEveryLineItsTextWrapsTo() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(64, 64);
+  for (const float scale : {1.0f, 1.1f, 1.3f, 1.75f}) {
+    render::TextRenderer text;
+    text.EnsureInitialized(canvas.renderer(), scale, scale);
+    for (const float surface_width : {290.0f, 300.7f, 900.3f}) {
+      for (std::size_t words = 6; words < 24; ++words) {
+        workspace::EditorHoverTarget target{.kind = workspace::EditorHoverTarget::Kind::Plugin,
+                                            .anchor_rect = SDL_FRect{20.0f, 200.0f, 40.0f, 18.0f}};
+        target.plugin_hover.emplace();
+        for (std::size_t word = 0; word < words; ++word) {
+          target.plugin_hover->content += word == 0 ? "word" : " word";
+        }
+        const auto popup = workspace::LayOutPluginHoverPopup(
+            workspace::HoverCardSpace{
+                .ui = text, .code = text, .editor_surface = SDL_FRect{0.0f, 0.0f, surface_width, 600.0f}},
+            target);
+        Expect(popup.has_value(), "the hover has a card");
+        const float padding = workspace::kEditorHoverPopupPadding * 2.0f;
+        const float lines = static_cast<float>(
+            workspace::WrapEditorHoverPopupText(text, target.plugin_hover->content, popup->rect.w - padding,
+                                                workspace::kEditorHoverPopupMaxPluginContentLines)
+                .size());
+        const float needed =
+            padding + lines * text.LineHeight() + (lines - 1.0f) * workspace::kEditorHoverPopupLineGap;
+        Expect(popup->rect.h >= needed, "at " + std::to_string(scale) + ", " + std::to_string(words) + " words in " +
+                                            std::to_string(surface_width) + " take " + std::to_string(needed) +
+                                            " and the card is " + std::to_string(popup->rect.h) + " high");
+      }
+    }
+  }
+}
 
 void TestLeavingAProblemsRowRepaintsItsHover() {
 #if !MICROIDE_HAS_SDL3_TTF
@@ -14703,6 +14739,7 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/RedoAfterASaveInASplitKeepsBothPanesFresh",
           TestRedoAfterASaveInASplitKeepsBothPanesFresh);
   AddTest(tests, "QaFlowRegression/LeavingAProblemsRowRepaintsItsHover", TestLeavingAProblemsRowRepaintsItsHover);
+  AddTest(tests, "QaFlow/AHoverCardHoldsEveryLineItsTextWrapsTo", TestAHoverCardHoldsEveryLineItsTextWrapsTo);
   AddTest(tests, "QaFlowRegression/AnEditThatOpensABlockCommentRepaintsTheLinesBelow",
           TestAnEditThatOpensABlockCommentRepaintsTheLinesBelow);
   AddTest(tests, "QaFlowRegression/AFocusedPaneShortenedFromAnotherGroupShowsItsReconciledCaret",
