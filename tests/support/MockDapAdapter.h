@@ -18,7 +18,13 @@ supports_config_done = mode in ("config_done", "stop", "pause", "pause_silent_th
                                 "restart", "threads", "exception", "die", "thread_event",
                                 "function", "reverse", "reverse_late", "stale_stack",
                                 "relocate", "partial_continue", "stop_no_thread", "reject_resume",
-                                "gdb15_wedged", "no_code", "debugpy", "last_words", "refuse_config_done")
+                                "gdb15_wedged", "no_code", "debugpy", "last_words", "refuse_config_done",
+                                "threads_first", "limits", "ignores_goodbye")
+# `ignores_goodbye`: neither `terminate` nor `disconnect` is answered.
+ignores_goodbye = (mode == "ignores_goodbye")
+# `threads_first`: two threads; `stackTrace` is answered only after `threads`, as an
+# adapter that computes stacks on another thread does.
+threads_first = (mode == "threads_first")
 # `last_words`: says it is ready once configured; asked to evaluate, it leaves the
 # request unanswered, writes its last output, announces the end and exits at once.
 last_words = (mode == "last_words")
@@ -34,7 +40,7 @@ supports_evaluate = (mode == "evaluate")
 supports_restart = (mode == "restart")
 supports_step_back = (mode == "reverse")  # advertise supportsStepBack (reverse execution)
 supports_function = (mode == "function")  # advertise supportsFunctionBreakpoints
-multi_thread = (mode == "threads")     # `threads` returns two threads + per-thread frames
+multi_thread = mode in ("threads", "threads_first")     # `threads` returns two threads + per-thread frames
 exception_mode = (mode == "exception")  # advertise exceptionBreakpointFilters (+ filter options)
 # `relocate`: setBreakpoints returns an EXTRA non-requested result + an async
 # `breakpoint` event that relocates the first breakpoint (E3 consistency).
@@ -57,12 +63,12 @@ reverse_late = (mode == "reverse_late")
 stop_on_config = mode in ("stop", "variables", "evaluate", "restart", "threads", "exception",
                           "thread_event", "function", "reverse", "reverse_late", "stale_stack",
                           "partial_continue", "stop_no_thread", "reject_resume", "relocate",
-                          "no_code")
+                          "no_code", "threads_first")
 # `stale_stack`: hold the first stackTrace response until a resume arrives, then
 # flush it late so the host must drop the stale stopped view (session Running).
 stale_stack = (mode == "stale_stack")
 deferred_stack_req = None
-running_no_stop = mode in ("pause", "pause_silent_threads", "silent_terminate", "die", "last_words")
+running_no_stop = mode in ("pause", "pause_silent_threads", "silent_terminate", "die", "last_words", "ignores_goodbye")
 # `silent_terminate`: a wedged adapter -- `terminate` is never answered (gdb under
 # load stopped answering everything after launch). The host's stop must still end it.
 silent_terminate = (mode == "silent_terminate")
@@ -144,6 +150,14 @@ def event(name, body=None):
     write_message(msg)
 
 received = []
+
+def record(line):
+    # MOCK_DAP_RECORD names a file for what the host asked at teardown (no event survives it).
+    import os
+    path = os.environ.get("MOCK_DAP_RECORD")
+    if path:
+        with open(path, "a") as handle:
+            handle.write(line + "\n")
 
 def finish_launch():
     # Emit the command order so tests can assert setBreakpoints precedes
@@ -265,6 +279,10 @@ while True:
                 # intact (not fire on_resumed / flip to Running).
                 event("continued", {"threadId": 2, "allThreadsContinued": False})
                 event("output", {"category": "stdout", "output": "partial-continue-sent\n"})
+        elif mode == "limits":
+            import resource
+            event("output", {"category": "stdout",
+                             "output": "address-space:" + str(resource.getrlimit(resource.RLIMIT_AS)[0]) + "\n"})
         elif die_after_launch:
             # Now Running (the whole handshake answered); exit abruptly with NO
             # terminated event, simulating a crash / external kill / RLIMIT_AS cap.
@@ -286,6 +304,8 @@ while True:
     elif command == "stackTrace":
         if stale_stack and deferred_stack_req is None:
             # Hold the first stack request; it is flushed (stale) after the resume.
+            deferred_stack_req = msg
+        elif threads_first and "threads" not in received:
             deferred_stack_req = msg
         else:
             if stop_no_thread:
@@ -355,6 +375,9 @@ while True:
         args = msg.get("arguments", {})
         # Echo the expression + frame so the test can assert both reached the wire.
         expr = args.get("expression", "")
+        if expr == "refused":
+            respond(msg, success=False, message="No symbol \"refused\" in current context.")
+            continue
         # Surface gdb value-formatting limit commands (and whether a frameId rode
         # along) so a test can assert they were sent with the safe values and with
         # no frameId (a present frameId:0 pre-launch makes gdb error).
@@ -377,6 +400,9 @@ while True:
     elif command == "threads":
         if multi_thread:
             respond(msg, {"threads": [{"id": 1, "name": "main"}, {"id": 2, "name": "worker"}]})
+            if threads_first and deferred_stack_req is not None:
+                send_stack(deferred_stack_req)
+                deferred_stack_req = None
         elif thread_event_mode and not thread_started:
             # First fetch (from the stop): only main exists. A worker then spawns,
             # announced via a `thread` event so the host refreshes the list again.
@@ -414,18 +440,13 @@ while True:
     elif command == "terminate" and silent_terminate:
         pass  # wedged: never answered
     elif command == "terminate":
+        record("terminate")
         if wedged_child is not None and wedged_child.poll() is None:
             wedged_child.kill()
         respond(msg, {})
         event("terminated")
     elif command == "disconnect":
-        # MOCK_DAP_RECORD names a file the disconnect's arguments are appended to:
-        # what the host asked for the debuggee at teardown (no event survives it).
-        import os
-        record = os.environ.get("MOCK_DAP_RECORD")
-        if record:
-            with open(record, "a") as handle:
-                handle.write("disconnect " + json.dumps(msg.get("arguments", {}), sort_keys=True) + "\n")
+        record("disconnect " + json.dumps(msg.get("arguments", {}), sort_keys=True))
         respond(msg, {})
         break
     else:

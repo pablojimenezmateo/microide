@@ -39,17 +39,6 @@ namespace microide::workspace {
 
 namespace {
 
-constexpr std::chrono::milliseconds kStartupRequestTimeout{30000};
-constexpr std::chrono::milliseconds kInteractiveRequestTimeout{6000};
-
-inline std::chrono::milliseconds RequestTimeoutFor(const std::string& command) {
-  if (command == "launch" || command == "attach" || command == "initialize" ||
-      command == "configurationDone" || command == "restart") {
-    return kStartupRequestTimeout;
-  }
-  return kInteractiveRequestTimeout;
-}
-
 inline bool DapResponseSeqInRange(const util::JsonValue& seq_value, int* out) {
   if (!protocol_numeric::IsIntegralJsonNumber(seq_value)) {
     return false;
@@ -214,7 +203,7 @@ struct DapClient::Impl : StdioJsonRpcClientTransport<DapClient::Impl> {
   }
 
   int RegisterPendingRequest(std::function<void(util::JsonValue)> cb,
-                             std::chrono::milliseconds timeout) {
+                             std::optional<std::chrono::milliseconds> timeout) {
     std::lock_guard lock(mutex);
     const int seq = next_seq++;
     pending_requests.Add(seq, std::move(cb), timeout);
@@ -248,7 +237,7 @@ struct DapClient::Impl : StdioJsonRpcClientTransport<DapClient::Impl> {
       return DispatchRequestStub(command, std::move(arguments), std::move(response_handler),
                                  std::move(on_send_failure));
     }
-    const int seq = RegisterPendingRequest(std::move(response_handler), RequestTimeoutFor(command));
+    const int seq = RegisterPendingRequest(std::move(response_handler), dap_protocol::RequestDeadline(command));
     if (!SendMessageAfterInitialize(
             dap_protocol::MakeRequest(seq, command, std::move(arguments)))) {
       if (RemovePendingRequest(seq)) {

@@ -17,6 +17,7 @@
 #include "workspace/debug/DebugViewModel.h"
 #include "workspace/debug/DebugWatchModel.h"
 #include "workspace/debug/LaunchConfig.h"
+#include "workspace/PendingRequestTable.h"
 #include "workspace/WorkspaceContext.h"
 #include "workspace/debug/WorkspaceDapManager.h"
 
@@ -29,6 +30,7 @@
 #include <map>
 #include <mutex>
 #include <signal.h>
+#include <sys/resource.h>
 #include <string>
 #include <thread>
 #include <vector>
@@ -1080,6 +1082,111 @@ void TestTeardownEndsALaunchedDebuggeeAndSparesAnAttachedOne() {
                (request == "launch" ? "ends the launched debuggee" : "leaves the attached process") + " (" +
                sent + ")");
   }
+}
+
+void TestAStoppedAttachLeavesItsProcess() {
+  TemporaryDirectory temp_dir;
+  const auto server_path = temp_dir.path() / "adapter.py";
+  WriteFile(server_path, std::string(MockAdapterSource()));
+  const auto record = temp_dir.path() / "asked.txt";
+  ScopedEnvVar record_env("MOCK_DAP_RECORD", record.string());
+  for (const std::string request : {"launch", "attach"}) {
+    std::filesystem::remove(record);
+    DapManager manager;
+    manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "pause"));
+    CapturedSession captured;
+    LaunchConfig config;
+    config.type = "mock";
+    config.request = request;
+    Expect(manager.StartSession(config, MakeCallbacks(captured)), request + ": the session starts");
+    Expect(PollUntil(manager, [&]() { return SawState(captured, DebugSession::State::Running); }), request + ": runs");
+    manager.StopActiveSession();
+    Expect(PollUntil(manager, [&]() { return captured.got_terminated_callback; }), request + ": and stops");
+    manager.ShutdownAll();
+    const std::string asked = ReadFile(record);
+    Expect((asked.find("terminate\n") != std::string::npos) == (request == "launch"),
+           request + ": only a launched program is asked to end (" + asked + ")");
+  }
+}
+
+void TestOnlyAStopHasADeadline() {
+  using Table = microide::workspace::PendingRequestTable<std::function<void()>>;
+  Table table;
+  int id = 0;
+  for (const char* command : {"launch", "attach", "configurationDone", "stackTrace", "variables", "evaluate"}) {
+    table.Add(++id, [] {}, codec::RequestDeadline(command));
+  }
+  const auto much_later = Table::Clock::now() + std::chrono::hours(1);
+  Expect(table.Sweep(true, much_later, [](int, Table::Entry) {}) == 0, "an adapter may take as long as its work takes");
+  table.Add(++id, [] {}, codec::RequestDeadline("terminate"));
+  Expect(table.Sweep(true, much_later, [](int, Table::Entry) {}) == 1, "a stop it ignores is given up on");
+}
+
+void TestAnAdapterRunsUnderTheLimitsOfItsHost() {
+  TemporaryDirectory temp_dir;
+  const auto server_path = temp_dir.path() / "adapter.py";
+  WriteFile(server_path, std::string(MockAdapterSource()));
+  DapManager manager;
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "limits"));
+  CapturedSession captured;
+  LaunchConfig config;
+  config.type = "mock";
+  config.request = "launch";
+  Expect(manager.StartSession(config, MakeCallbacks(captured)), "the session starts");
+  Expect(PollUntil(manager, [&]() { return captured.output.find("address-space:") != std::string::npos; }),
+         "the adapter says what it may map");
+  rlimit own{};
+  Expect(getrlimit(RLIMIT_AS, &own) == 0, "the host knows its own limit");
+  const std::string expected = own.rlim_cur == RLIM_INFINITY ? "-1" : std::to_string(own.rlim_cur);
+  Expect(captured.output == "address-space:" + expected + "\n", "it is the host's own: " + captured.output);
+  manager.ShutdownAll();
+}
+
+void TestThreadsAnsweredBeforeTheStackAreShown() {
+  TemporaryDirectory temp_dir;
+  const auto server_path = temp_dir.path() / "adapter.py";
+  WriteFile(server_path, std::string(MockAdapterSource()));
+  microide::workspace::WorkspaceContext context;
+  context.current_project_state.root = temp_dir.path();
+  microide::workspace::DebugService service;
+  service.Configure(context, microide::workspace::DebugService::Operations{});
+  DapManager& manager = service.CurrentDapManager();
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(),
+                          MockAdapterCommand(server_path, "threads_first"));
+  LaunchConfig config;
+  config.type = "mock";
+  config.request = "launch";
+  Expect(service.StartDebugging(config), "the session starts");
+  const auto& execution = context.current_project_state.debug_execution;
+  Expect(PollUntil(manager, [&]() { return execution.stopped; }), "the program stops");
+  Expect(execution.threads.size() == 2, "both threads are listed");
+  service.StopAllDebugging();
+}
+
+void TestARefusedExpressionSaysWhy() {
+  TemporaryDirectory temp_dir;
+  const auto server_path = temp_dir.path() / "adapter.py";
+  WriteFile(server_path, std::string(MockAdapterSource()));
+  microide::workspace::WorkspaceContext context;
+  context.current_project_state.root = temp_dir.path();
+  microide::workspace::DebugService service;
+  std::string console;
+  service.Configure(context, microide::workspace::DebugService::Operations{
+                                 .append_console_output = [&](int, const std::string&, const codec::DapOutputEvent& event) {
+                                   console += event.output;
+                                 }});
+  DapManager& manager = service.CurrentDapManager();
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "evaluate"));
+  LaunchConfig config;
+  config.type = "mock";
+  config.request = "launch";
+  Expect(service.StartDebugging(config), "the session starts");
+  Expect(PollUntil(manager, [&]() { return context.current_project_state.debug_execution.stopped; }), "and stops");
+  Expect(service.EvaluateRepl("refused"), "an expression is typed");
+  Expect(PollUntil(manager, [&]() { return console.find("error: ") != std::string::npos; }), "it is refused");
+  Expect(console.find("error: No symbol \"refused\" in current context.\n") != std::string::npos,
+         "in the adapter's words: " + console);
+  service.StopAllDebugging();
 }
 
 void TestAStopTheAdapterDoesNotAnswerEndsTheSession() {

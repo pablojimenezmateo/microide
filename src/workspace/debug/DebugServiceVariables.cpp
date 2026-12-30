@@ -114,7 +114,9 @@ bool DebugService::EvaluateRepl(const std::string& expression) {
       expression, FocusedFrameId(), "repl",
       [this, session_id, label](bool ok, dap_protocol::DapEvaluateResult result) {
         if (!ok) {
-          AppendConsoleLine(session_id, label, "error: could not evaluate expression");
+          AppendConsoleLine(session_id, label,
+                            "error: " + (result.refusal.value_or("").empty() ? "could not evaluate expression"
+                                                                             : *result.refusal));
           util::InvokeIfSet(operations_.request_frame);
           return;
         }

@@ -632,8 +632,9 @@ Key decisions (locked):
 
   * **gdb 17.x** *rejects a `configurationDone` that arrives with no launch
     pending* — its DAP raises `"launch or attach not specified"` and then never
-    answers the late launch, so the session hangs until the request deadline fires
-    `"debug adapter did not respond"`. Launch must therefore precede
+    answers the late launch, so the session hangs until the user stops it (only
+    `terminate` has a deadline: a launch may build or load symbols for minutes).
+    Launch must therefore precede
     `configurationDone`.
   * **gdb 15.1** (the Ubuntu 24.04 LTS default, so not a historical footnote)
     starts the debuggee *during* `launch` rather than deferring to
@@ -1464,8 +1465,7 @@ surfaced a class of real bugs; this pass fixed them.
   current-store index, so toggling another breakpoint in the same file while a
   `setBreakpoints` is in flight no longer mis-marks neighbouring lines.
 - **No more zombie sessions.** An adapter that exits *without* a DAP
-  `terminated`/`exited` event (crash, external kill, or the host's own RLIMIT_AS
-  cap) is reconciled to a terminal state by `DapManager::ReapExitedSessions()`
+  `terminated`/`exited` event (a crash or an external kill) is reconciled to a terminal state by `DapManager::ReapExitedSessions()`
   (called each frame in `ConsumeDapCallbacks` before the prune) and then pruned,
   instead of lingering forever as a "running" row that swallows execution control.
   A clean stop-requested exit reports `Terminated`; an unexpected one reports

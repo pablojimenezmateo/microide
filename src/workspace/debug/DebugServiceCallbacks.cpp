@@ -157,7 +157,7 @@ DebugSession::Callbacks DebugService::BuildSessionCallbacks(int session_id, std:
   callbacks.on_threads = [this, session_id](
                              const std::vector<dap_protocol::DapThread>& threads) {
     ProjectWorkspaceState& state = CurrentProjectState();
-    if (!IsActiveSession(session_id) || !state.debug_execution.stopped) {
+    if (!IsActiveSession(session_id)) {
       return;
     }
     state.debug_execution.threads = BuildThreadViews(threads);

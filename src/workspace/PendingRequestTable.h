@@ -18,9 +18,11 @@ class PendingRequestTable {
     Clock::time_point sent_at;
   };
 
-  void Add(int id, Callback callback, std::chrono::milliseconds timeout) {
+  void Add(int id, Callback callback, std::optional<std::chrono::milliseconds> timeout) {
     const Clock::time_point now = Clock::now();
-    entries_[id] = Entry{.callback = std::move(callback), .deadline = now + timeout, .sent_at = now};
+    entries_[id] = Entry{.callback = std::move(callback),
+                         .deadline = timeout.has_value() ? now + *timeout : Clock::time_point::max(),
+                         .sent_at = now};
   }
 
   std::optional<Entry> Take(int id) {

@@ -427,6 +427,10 @@ DapOutputEvent ParseOutputEvent(const JsonValue& body) {
   return event;
 }
 
+std::optional<std::chrono::milliseconds> RequestDeadline(std::string_view command) {
+  return command == "terminate" ? std::optional(std::chrono::milliseconds(6000)) : std::nullopt;
+}
+
 DapEvaluateResult ParseEvaluateResult(const JsonValue& body) {
   DapEvaluateResult result;
   result.result = AsString(body["result"]);

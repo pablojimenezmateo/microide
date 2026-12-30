@@ -276,7 +276,7 @@ void DebugSession::RequestStop() {
     }
     return;
   }
-  if (!already_asked && client_->Capabilities().supports_terminate_request) {
+  if (!already_asked && !config_.IsAttach() && client_->Capabilities().supports_terminate_request) {
     (void)InterruptGdbStillStartingProgram();
     client_->SendRequestAsync("terminate", util::JsonValue(nullptr),
                               [this](const dap_protocol::DapResponse& response) {
@@ -445,9 +445,15 @@ void DebugSession::RequestEvaluate(
         if (!callback) {
           return;
         }
-        callback(response.success, response.success
-                                       ? dap_protocol::ParseEvaluateResult(response.body)
-                                       : dap_protocol::DapEvaluateResult{});
+        if (response.success) {
+          callback(true, dap_protocol::ParseEvaluateResult(response.body));
+          return;
+        }
+        dap_protocol::DapEvaluateResult refused;
+        if (response.answered) {
+          refused.refusal = response.message;
+        }
+        callback(false, std::move(refused));
       });
 }
 

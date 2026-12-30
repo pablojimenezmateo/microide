@@ -654,8 +654,7 @@ active session broadcasts; a background-session stop does not emit either phase.
 
 **`terminated` fires for every end.** A session broadcasts `terminated` on *any*
 terminal transition — a clean DAP `terminated`/`exited`, a launch/attach rejection,
-or the adapter process dying with no DAP event (crash / external kill / RLIMIT_AS
-cap). A non-clean end carries a `reason`; a clean exit omits it. This is driven off
+or the adapter process dying with no DAP event (crash / external kill). A non-clean end carries a `reason`; a clean exit omits it. This is driven off
 the `DebugSession::on_terminated` callback (fired once via the absorbing terminal
 guard), so an observer is never stranded waiting on a `terminated` that a crashing
 adapter never sent. The `sessionId` is the real session id.

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -119,6 +120,7 @@ struct DapOutputEvent {
 };
 
 struct DapEvaluateResult {
+  std::optional<std::string> refusal = std::nullopt;
   std::string result;
   std::string type;
   int variables_reference = 0;
@@ -215,6 +217,8 @@ std::vector<DapBreakpoint> ParseBreakpoints(const util::JsonValue& body);
 DapStoppedEvent ParseStoppedEvent(const util::JsonValue& body);
 DapContinuedEvent ParseContinuedEvent(const util::JsonValue& body);
 DapOutputEvent ParseOutputEvent(const util::JsonValue& body);
+std::optional<std::chrono::milliseconds> RequestDeadline(std::string_view command);
+
 DapEvaluateResult ParseEvaluateResult(const util::JsonValue& body);
 DapSetVariableResult ParseSetVariableResult(const util::JsonValue& body);
 

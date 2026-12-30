@@ -7,12 +7,6 @@
 
 namespace microide::workspace {
 
-namespace {
-
-constexpr long kDefaultAdapterAddressSpaceBytes = 3L * 1024 * 1024 * 1024 / 2;
-
-}
-
 DapManager::DapManager() = default;
 
 DapManager::~DapManager() {
@@ -102,11 +96,7 @@ int DapManager::StartSession(const LaunchConfig& config,
   sessions_.push_back(std::move(session_entry));
   const int previously_active = std::exchange(active_session_id_, id);
   DebugSession& session = *sessions_.back().session;
-  platform::SubprocessSandbox spawn_sandbox = entry.sandbox;
-  if (spawn_sandbox.limits.address_space_bytes <= 0) {
-    spawn_sandbox.limits.address_space_bytes = kDefaultAdapterAddressSpaceBytes;
-  }
-  if (!session.Start(entry.launcher, entry.command, config, cwd, spawn_sandbox)) {
+  if (!session.Start(entry.launcher, entry.command, config, cwd, entry.sandbox)) {
     last_error_ = session.LastError();
     if (last_error_.empty()) {
       last_error_ = "debug adapter failed to start";
