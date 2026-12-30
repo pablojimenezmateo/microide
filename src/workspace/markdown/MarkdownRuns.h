@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -85,9 +86,27 @@ class MarkdownInlineRenderer {
   void Render(std::string_view text, MarkdownStyle style, MarkdownText& out, Options options);
 
  private:
+  struct EmphasisOpener {
+    std::uint32_t at = 0;
+    std::uint32_t length = 0;
+    std::uint32_t remaining = 0;
+    bool can_close = false;
+  };
+  using SearchedBefore = std::array<std::uint32_t, 12>;
+  struct LinkScope {
+    std::size_t text_end = 0;
+    std::size_t resume = 0;
+    std::size_t outer_openers = 0;
+    SearchedBefore outer_searched{};
+  };
+
   void MatchDelimiters();
+  void MatchEmphasis();
+  std::uint32_t CloseEmphasis(std::size_t at, std::uint32_t length, bool can_open, std::size_t first_opener);
+  std::size_t LinkTargetClose(std::size_t text_close) const;
   std::size_t MatchIn(std::string_view text, std::size_t at) const;
-  std::size_t EmphasisClose(std::string_view text, std::size_t from, char marker, std::size_t length) const;
+  bool IsStrong(std::string_view text, std::size_t at) const;
+  std::size_t StrikeClose(std::string_view text, std::size_t from, std::size_t length) const;
   void RenderSpan(std::string_view text, MarkdownStyle style, bool strike, std::uint32_t link, int depth);
   std::uint32_t AddLink(std::string_view destination, bool image);
   void Append(std::string_view text, MarkdownStyle style, bool strike, std::uint32_t link);
@@ -98,6 +117,9 @@ class MarkdownInlineRenderer {
   std::vector<std::uint32_t> matches_;
   std::vector<std::uint32_t> open_brackets_;
   std::vector<std::uint32_t> open_parens_;
+  std::vector<EmphasisOpener> openers_;
+  std::vector<LinkScope> link_scopes_;
+  SearchedBefore searched_before_{};
 };
 
 void AppendMarkdownRun(MarkdownText& out, std::string_view text, MarkdownStyle style,

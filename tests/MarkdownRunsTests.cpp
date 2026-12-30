@@ -118,6 +118,27 @@ void TestEmphasis() {
          "a code span inside strong stays code");
 }
 
+void TestEmphasisThatEndsInsideAnotherEndsBoth() {
+  const auto styled = [](std::string_view markdown) {
+    const MarkdownText out = Render(markdown);
+    return StyledRuns(out, out.lines[0]);
+  };
+  Expect(styled("**Note *x*** and **bold**") ==
+             std::vector<StyledText>{{"Note ", MarkdownStyle::Strong},
+                                     {"x", MarkdownStyle::StrongEmphasis},
+                                     {" and ", MarkdownStyle::Text},
+                                     {"bold", MarkdownStyle::Strong}},
+         "one run of asterisks closes the emphasis and the strong around it");
+  Expect(styled("***bold** it*") == std::vector<StyledText>{{"bold", MarkdownStyle::StrongEmphasis},
+                                                            {" it", MarkdownStyle::Emphasis}},
+         "one run opens both, and they close apart");
+  Expect(styled("**a") == std::vector<StyledText>{{"**a", MarkdownStyle::Text}} &&
+             styled("**a*") == std::vector<StyledText>{{"*", MarkdownStyle::Text}, {"a", MarkdownStyle::Emphasis}},
+         "what closes nothing stays as written");
+  Expect(styled("*a [b*](c) d*") == std::vector<StyledText>{{"a b* d", MarkdownStyle::Emphasis}},
+         "a delimiter inside a link closes nothing outside it");
+}
+
 void TestLinksRenderAsText() {
   const MarkdownText out =
       Render("See [the *docs*](https://example.com/a_(b)) or <https://x.io/p_q>, "
@@ -456,6 +477,7 @@ void RegisterMarkdownRunsTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MarkdownRuns/EscapedUnderscoresRenderPlainly", TestEscapedUnderscoresRenderPlainly);
   AddTest(tests, "MarkdownRuns/CodeSpans", TestCodeSpans);
   AddTest(tests, "MarkdownRuns/Emphasis", TestEmphasis);
+  AddTest(tests, "MarkdownRuns/EmphasisThatEndsInsideAnotherEndsBoth", TestEmphasisThatEndsInsideAnotherEndsBoth);
   AddTest(tests, "MarkdownRuns/LinksRenderAsText", TestLinksRenderAsText);
   AddTest(tests, "MarkdownRuns/EntitiesUnescape", TestEntitiesUnescape);
   AddTest(tests, "MarkdownRuns/FencesAreHighlightedWithTheEditorTokenizer",

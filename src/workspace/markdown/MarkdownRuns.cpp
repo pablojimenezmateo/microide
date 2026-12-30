@@ -22,6 +22,7 @@ constexpr std::size_t kMaxFenceLanguages = 16;
 constexpr std::size_t kMaxCodeSpanTicks = 32;
 constexpr int kMaxInlineDepth = 16;
 constexpr std::uint32_t kNoMatch = std::numeric_limits<std::uint32_t>::max();
+constexpr std::uint32_t kStrongMatch = std::uint32_t{1} << 31;
 
 std::size_t RunLength(std::string_view text, std::size_t at) {
   std::size_t length = 0;
@@ -132,9 +133,9 @@ std::optional<DecodedEntity> DecodeEntity(std::string_view text, std::size_t at)
 }
 
 MarkdownStyle Combine(MarkdownStyle base, std::size_t delimiters) {
-  const bool emphasis = delimiters != 2 || base == MarkdownStyle::Emphasis ||
+  const bool emphasis = delimiters == 1 || base == MarkdownStyle::Emphasis ||
                         base == MarkdownStyle::StrongEmphasis;
-  const bool strong = delimiters >= 2 || base == MarkdownStyle::Strong ||
+  const bool strong = delimiters == 2 || base == MarkdownStyle::Strong ||
                       base == MarkdownStyle::StrongEmphasis;
   if (emphasis && strong) {
     return MarkdownStyle::StrongEmphasis;
@@ -271,6 +272,7 @@ void MarkdownInlineRenderer::Render(std::string_view text, MarkdownStyle style, 
   options_ = options;
   source_ = text;
   MatchDelimiters();
+  MatchEmphasis();
   RenderSpan(text, style, false, 0, 0);
   out_ = nullptr;
   source_ = {};
@@ -319,15 +321,117 @@ void MarkdownInlineRenderer::MatchDelimiters() {
 
 std::size_t MarkdownInlineRenderer::MatchIn(std::string_view text, std::size_t at) const {
   const auto base = static_cast<std::size_t>(text.data() - source_.data());
-  const std::uint32_t close = matches_[base + at];
-  if (close == kNoMatch || close <= base + at || close - base >= text.size()) {
+  if (matches_[base + at] == kNoMatch) {
+    return std::string_view::npos;
+  }
+  const std::uint32_t close = matches_[base + at] & ~kStrongMatch;
+  if (close <= base + at || close - base >= text.size()) {
     return std::string_view::npos;
   }
   return close - base;
 }
 
-std::size_t MarkdownInlineRenderer::EmphasisClose(std::string_view text, std::size_t from, char marker,
-                                                  std::size_t length) const {
+bool MarkdownInlineRenderer::IsStrong(std::string_view text, std::size_t at) const {
+  return (matches_[static_cast<std::size_t>(text.data() - source_.data()) + at] & kStrongMatch) != 0;
+}
+
+std::size_t MarkdownInlineRenderer::LinkTargetClose(std::size_t text_close) const {
+  const std::size_t target = text_close + 1;
+  if (target >= source_.size() || (source_[target] != '(' && source_[target] != '[') || matches_[target] == kNoMatch) {
+    return std::string_view::npos;
+  }
+  return matches_[target];
+}
+
+std::uint32_t MarkdownInlineRenderer::CloseEmphasis(std::size_t at, std::uint32_t length, bool can_open,
+                                                    std::size_t first_opener) {
+  std::uint32_t remaining = length;
+  std::uint32_t& searched =
+      searched_before_[(source_[at] == '*' ? 0U : 6U) + (can_open ? 3U : 0U) + length % 3U];
+  while (remaining > 0) {
+    std::size_t found = openers_.size();
+    while (found > first_opener && openers_[found - 1].at >= searched) {
+      const EmphasisOpener& opener = openers_[found - 1];
+      const bool ambiguous = (can_open || opener.can_close) && (opener.length + length) % 3 == 0 &&
+                             (opener.length % 3 != 0 || length % 3 != 0);
+      if (source_[opener.at] == source_[at] && !ambiguous) {
+        break;
+      }
+      --found;
+    }
+    if (found == first_opener || openers_[found - 1].at < searched) {
+      searched = static_cast<std::uint32_t>(at);
+      break;
+    }
+    openers_.resize(found);
+    EmphasisOpener& opener = openers_.back();
+    const std::uint32_t used = opener.remaining >= 2 && remaining >= 2 ? 2 : 1;
+    opener.remaining -= used;
+    const auto close = static_cast<std::uint32_t>(at + length - remaining);
+    matches_[opener.at + opener.remaining] = used == 2 ? close | kStrongMatch : close;
+    remaining -= used;
+    if (opener.remaining == 0) {
+      openers_.pop_back();
+    }
+  }
+  return remaining;
+}
+
+void MarkdownInlineRenderer::MatchEmphasis() {
+  const std::string_view text = source_;
+  openers_.clear();
+  link_scopes_.clear();
+  searched_before_.fill(0);
+  for (std::size_t i = 0; i < text.size();) {
+    const char c = text[i];
+    if (!link_scopes_.empty() && i == link_scopes_.back().text_end) {
+      openers_.resize(link_scopes_.back().outer_openers);
+      searched_before_ = link_scopes_.back().outer_searched;
+      i = link_scopes_.back().resume;
+      link_scopes_.pop_back();
+      continue;
+    }
+    if (c == '\\' && i + 1 < text.size()) {
+      i += 2;
+      continue;
+    }
+    if (c == '`') {
+      const std::size_t close = MatchIn(text, i);
+      i = close == std::string_view::npos ? i + RunLength(text, i) : close + RunLength(text, close);
+      continue;
+    }
+    if (c == '[') {
+      const std::size_t close = MatchIn(text, i);
+      const std::size_t target_close = close == std::string_view::npos ? close : LinkTargetClose(close);
+      if (target_close != std::string_view::npos) {
+        link_scopes_.push_back(LinkScope{.text_end = close,
+                                         .resume = target_close + 1,
+                                         .outer_openers = openers_.size(),
+                                         .outer_searched = searched_before_});
+      }
+      ++i;
+      continue;
+    }
+    if (c != '*' && c != '_') {
+      ++i;
+      continue;
+    }
+    const auto length = static_cast<std::uint32_t>(RunLength(text, i));
+    const bool can_open = CanOpen(text, i, length);
+    const bool can_close = CanClose(text, i, length);
+    const std::size_t first_opener = link_scopes_.empty() ? 0 : link_scopes_.back().outer_openers;
+    const std::uint32_t left = can_close ? CloseEmphasis(i, length, can_open, first_opener) : length;
+    if (can_open && left > 0) {
+      openers_.push_back(EmphasisOpener{.at = static_cast<std::uint32_t>(i) + length - left,
+                                        .length = length,
+                                        .remaining = left,
+                                        .can_close = can_close});
+    }
+    i += length;
+  }
+}
+
+std::size_t MarkdownInlineRenderer::StrikeClose(std::string_view text, std::size_t from, std::size_t length) const {
   for (std::size_t i = from; i < text.size();) {
     const char c = text[i];
     if (c == '\\' && i + 1 < text.size()) {
@@ -339,7 +443,7 @@ std::size_t MarkdownInlineRenderer::EmphasisClose(std::string_view text, std::si
       i = close == std::string_view::npos ? i + RunLength(text, i) : close + RunLength(text, close);
       continue;
     }
-    if (c != marker) {
+    if (c != '~') {
       ++i;
       continue;
     }
@@ -373,7 +477,6 @@ void MarkdownInlineRenderer::RenderSpan(std::string_view text, MarkdownStyle sty
     Append(text, style, strike, link);
     return;
   }
-  std::array<bool, 6> unclosed_emphasis{};
   std::array<bool, 2> unclosed_strike{};
   bool closing_angle_ahead = true;
   std::size_t literal_begin = 0;
@@ -464,7 +567,7 @@ void MarkdownInlineRenderer::RenderSpan(std::string_view text, MarkdownStyle sty
     if (c == '~') {
       const std::size_t length = RunLength(text, i);
       if (length <= 2 && !unclosed_strike[length - 1] && CanOpen(text, i, length)) {
-        const std::size_t close = EmphasisClose(text, i + length, c, length);
+        const std::size_t close = StrikeClose(text, i + length, length);
         if (close != std::string_view::npos) {
           flush_literal(i);
           RenderSpan(text.substr(i + length, close - i - length), style, true, link, depth + 1);
@@ -478,20 +581,16 @@ void MarkdownInlineRenderer::RenderSpan(std::string_view text, MarkdownStyle sty
       continue;
     }
     if (c == '*' || c == '_') {
-      const std::size_t length = RunLength(text, i);
-      const std::size_t slot = (c == '*' ? 0 : 3) + length - 1;
-      if (length <= 3 && !unclosed_emphasis[slot] && CanOpen(text, i, length)) {
-        const std::size_t close = EmphasisClose(text, i + length, c, length);
-        if (close != std::string_view::npos) {
-          flush_literal(i);
-          RenderSpan(text.substr(i + length, close - i - length), Combine(style, length), strike, link, depth + 1);
-          i = close + length;
-          literal_begin = i;
-          continue;
-        }
-        unclosed_emphasis[slot] = true;
+      const std::size_t close = MatchIn(text, i);
+      if (close == std::string_view::npos) {
+        ++i;
+        continue;
       }
-      i += length;
+      const std::size_t length = IsStrong(text, i) ? 2 : 1;
+      flush_literal(i);
+      RenderSpan(text.substr(i + length, close - i - length), Combine(style, length), strike, link, depth + 1);
+      i = close + length;
+      literal_begin = i;
       continue;
     }
     ++i;
