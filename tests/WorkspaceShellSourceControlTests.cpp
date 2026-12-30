@@ -1,4 +1,5 @@
 #include "TestSupport.h"
+#include "support/CurrentGitBranch.h"
 #include "TestSupportSdl.h"
 #include "support/RetainedRedraw.h"
 
@@ -1794,16 +1795,6 @@ bool SettleGitOperation(WorkspaceShell& shell) {
   return WaitUntil([&shell]() { return !WorkspaceShellTestAccess::GitOperationBusy(shell); },
                    std::chrono::seconds(10), std::chrono::milliseconds(5),
                    [&shell]() { WorkspaceShellTestAccess::DrainGitOperationCompletions(shell); });
-}
-
-std::string CurrentGitBranch(const std::filesystem::path& root) {
-  for (const auto& branch : microide::project::CollectGitBranches(root,
-                                                                  platform::LocalProcessLauncher())) {
-    if (branch.is_head) {
-      return branch.label;
-    }
-  }
-  return {};
 }
 
 void TestWorkspaceShellGitBranchActionsSwitchHead() {

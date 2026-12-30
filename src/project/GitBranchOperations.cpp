@@ -161,7 +161,23 @@ GitOperationReport SwitchGitBranch(const std::filesystem::path& repository_root,
   if (branch.empty()) {
     return MakeReport(GitOperationOutcome::BadRef, "switch", {});
   }
-  return RunOperation(repository_root, launcher, {"switch", "--", std::string(branch)}, "switch");
+  const GitRepository repo(repository_root, launcher);
+  const auto exists = [&repo](std::string_view kind, std::string_view name) {
+    return repo.RefExists("refs/" + std::string(kind) + "/" + std::string(name));
+  };
+  std::vector<std::string> arguments{"switch"};
+  std::string_view local = branch;
+  if (const std::size_t slash = branch.find('/');
+      slash != std::string_view::npos && !exists("heads", branch) && exists("remotes", branch)) {
+    local = branch.substr(slash + 1);
+    if (!exists("heads", local)) {
+      arguments.emplace_back("--track");
+      local = branch;
+    }
+  }
+  arguments.emplace_back("--end-of-options");
+  arguments.emplace_back(local);
+  return RunOperation(repository_root, launcher, std::move(arguments), "switch");
 }
 
 GitOperationReport CreateGitBranch(const std::filesystem::path& repository_root,

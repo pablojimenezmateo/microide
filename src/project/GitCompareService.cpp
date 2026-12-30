@@ -50,13 +50,6 @@ std::optional<std::string> ReadTrimmedGitValue(const GitRepository& repo,
   return value;
 }
 
-bool GitRefExists(const GitRepository& repo, std::string_view ref) {
-  if (ref.empty()) {
-    return false;
-  }
-  return repo.ExecuteSucceeds({"show-ref", "--verify", "--quiet", std::string(ref)});
-}
-
 std::optional<GitBranchReference> ResolveNamedBranchReference(const GitRepository& repo,
                                                               std::string_view branch_name,
                                                               std::string_view remote_name) {
@@ -67,7 +60,7 @@ std::optional<GitBranchReference> ResolveNamedBranchReference(const GitRepositor
   if (!remote_name.empty()) {
     const std::string remote_ref =
         "refs/remotes/" + std::string(remote_name) + "/" + std::string(branch_name);
-    if (GitRefExists(repo, remote_ref)) {
+    if (repo.RefExists(remote_ref)) {
       return GitBranchReference{
           .ref = remote_ref,
           .label = ShortRefLabel(remote_ref),
@@ -76,7 +69,7 @@ std::optional<GitBranchReference> ResolveNamedBranchReference(const GitRepositor
   }
 
   const std::string origin_ref = "refs/remotes/origin/" + std::string(branch_name);
-  if (GitRefExists(repo, origin_ref)) {
+  if (repo.RefExists(origin_ref)) {
     return GitBranchReference{
         .ref = origin_ref,
         .label = ShortRefLabel(origin_ref),
@@ -84,14 +77,14 @@ std::optional<GitBranchReference> ResolveNamedBranchReference(const GitRepositor
   }
 
   const std::string local_ref = std::string(internal::kBranchRefPrefix) + std::string(branch_name);
-  if (GitRefExists(repo, local_ref)) {
+  if (repo.RefExists(local_ref)) {
     return GitBranchReference{
         .ref = local_ref,
         .label = std::string(branch_name),
     };
   }
 
-  if (GitRefExists(repo, branch_name)) {
+  if (repo.RefExists(branch_name)) {
     return GitBranchReference{
         .ref = std::string(branch_name),
         .label = ShortRefLabel(branch_name),

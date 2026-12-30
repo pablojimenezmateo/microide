@@ -1,4 +1,5 @@
 #include "TestSupport.h"
+#include "support/CurrentGitBranch.h"
 
 #include "project/GitBranchOperations.h"
 #include "project/GitCommandUtil.h"
@@ -208,6 +209,41 @@ void TestGitStashRoundTrip() {
   Expect(ReadFile(root / "a.txt") == "stashed edit\n", "popping should restore the edit");
 }
 
+void TestSwitchingToARemoteBranchTracksIt() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path origin = temp_dir.path() / "origin";
+  WriteFile(origin / "a.txt", "one\n");
+  InitializeGitRepo(origin);
+  CommitAll(origin, "initial", "remote fixture");
+  const std::string first = CurrentGitBranch(origin);
+  RequireGitCommandSuccess(origin, {"branch", "team/topic"}, "a branch on the remote");
+  const std::filesystem::path root = temp_dir.path() / "clone";
+  RequireGitCommandSuccess(temp_dir.path(), {"clone", "-q", origin.string(), root.string()}, "clone it");
+
+  const auto switched = SwitchGitBranch(root, Local(), "origin/team/topic");
+  Expect(switched.success(), "a branch only the remote has can be picked: " + switched.output);
+  Expect(CurrentGitBranch(root) == "team/topic", "its local branch is made and checked out");
+  Expect(SwitchGitBranch(root, Local(), "origin/" + first).success(), "so can one that is here already");
+  Expect(CurrentGitBranch(root) == first, "which is the local branch");
+}
+
+void TestAStashedUntrackedFileComesBack() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  WriteFile(root / "a.txt", "one\n");
+  InitializeGitRepo(root);
+  CommitAll(root, "initial", "stash fixture");
+  WriteFile(root / "a.txt", "edited\n");
+  WriteFile(root / "new.txt", "new\n");
+
+  Expect(StashGitChanges(root, Local(), "", true).success(), "both are stashed");
+  Expect(ReadFile(root / "a.txt") == "one\n" && !std::filesystem::exists(root / "new.txt"),
+         "and neither is left in the folder");
+  const auto popped = PopGitStash(root, Local());
+  Expect(popped.success(), "the stash is popped: " + popped.output);
+  Expect(ReadFile(root / "a.txt") == "edited\n" && ReadFile(root / "new.txt") == "new\n", "both are back");
+}
+
 void TestGitRemoteOperationsWithoutRemoteAreClassified() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "repo";
@@ -290,6 +326,8 @@ void RegisterGitBranchOperationsTests(std::vector<TestCase>& tests) {
   AddTest(tests, "GitBranchOperations/BranchListingAndSwitch", TestGitBranchListingAndSwitch);
   AddTest(tests, "GitBranchOperations/SwitchRefusesToOverwriteLocalChanges",
           TestGitSwitchRefusesToOverwriteLocalChanges);
+  AddTest(tests, "GitBranchOperations/SwitchingToARemoteBranchTracksIt", TestSwitchingToARemoteBranchTracksIt);
+  AddTest(tests, "GitBranchOperations/AStashedUntrackedFileComesBack", TestAStashedUntrackedFileComesBack);
   AddTest(tests, "GitBranchOperations/StashRoundTrip", TestGitStashRoundTrip);
   AddTest(tests, "GitBranchOperations/ResolveConflictWithSide", TestGitResolveConflictWithSide);
   AddTest(tests, "GitBranchOperations/RemoteOperationsWithoutRemote",

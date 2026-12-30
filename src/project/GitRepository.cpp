@@ -158,6 +158,10 @@ GitFileHistoryResult GitRepository::GetFileHistory(
   return history;
 }
 
+bool GitRepository::RefExists(std::string_view ref) const {
+  return !ref.empty() && ExecuteSucceeds({"show-ref", "--verify", "--quiet", std::string(ref)});
+}
+
 bool GitRepository::FileExistsAtRevision(const std::filesystem::path& relative_path,
                                          std::string_view revision) const {
   return ExecuteSucceeds({"cat-file", "-e", "--end-of-options",

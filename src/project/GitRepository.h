@@ -46,6 +46,7 @@ class GitRepository {
 
   std::optional<std::vector<GitWorkingTreeEntry>> GetWorkingTreeEntries() const;
   GitFileHistoryResult GetFileHistory(const std::filesystem::path& relative_path) const;
+  bool RefExists(std::string_view ref) const;
   bool FileExistsAtRevision(const std::filesystem::path& relative_path,
                             std::string_view revision = "HEAD") const;
 
