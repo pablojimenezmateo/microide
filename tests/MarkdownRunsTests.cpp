@@ -132,9 +132,10 @@ void TestEmphasisThatEndsInsideAnotherEndsBoth() {
   Expect(styled("***bold** it*") == std::vector<StyledText>{{"bold", MarkdownStyle::StrongEmphasis},
                                                             {" it", MarkdownStyle::Emphasis}},
          "one run opens both, and they close apart");
-  Expect(styled("**a") == std::vector<StyledText>{{"**a", MarkdownStyle::Text}} &&
-             styled("**a*") == std::vector<StyledText>{{"*", MarkdownStyle::Text}, {"a", MarkdownStyle::Emphasis}},
+  Expect(styled("**a") == std::vector<StyledText>{{"**a", MarkdownStyle::Text}},
          "what closes nothing stays as written");
+  Expect(styled("**a*") == std::vector<StyledText>{{"*", MarkdownStyle::Text}, {"a", MarkdownStyle::Emphasis}},
+         "and so does the part of a run that closes nothing");
   Expect(styled("*a [b*](c) d*") == std::vector<StyledText>{{"a b* d", MarkdownStyle::Emphasis}},
          "a delimiter inside a link closes nothing outside it");
 }
