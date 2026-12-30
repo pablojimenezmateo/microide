@@ -31,6 +31,10 @@ return ide.plugin({
   capabilities = { process = { exec = true } },
   setup = function(ctx)
     ctx.lsp.add({ id = "md.server", language_id = "markdown", command = { "md-lsp-server" } })
+    ctx.commands.add("md.edit_first", function()
+      ctx.editor.apply_edits({ path = "first.md",
+        edits = { { start_line = 1, start_col = 1, end_line = 1, end_col = 1, text = "x" } } })
+    end)
   end
 })
 )");
@@ -88,6 +92,25 @@ void TestTheTabInFrontIsOpenedOnTheServerAfterItsFrame() {
   Access::OnFramePresented(project.shell);
   Expect(!server.HasOpenDocument(second), "the closed tab is closed on the server");
   Expect(server.HasOpenDocument(third), "the tab that a close brought to the front is opened too");
+}
+
+void TestAPluginsEditOfABackgroundTabReachesTheServer() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  MarkdownServerProject project;
+  const std::string first = workspace::FileUriForPath(project.Write("first.md", "one\n"));
+  project.Write("second.md", "two\n");
+  project.Open();
+  workspace::LspClient& server = project.StartServer();
+  for (const char* name : {"first.md", "second.md"}) {
+    Access::OpenFile(project.shell, project.root() / name);
+    Access::OnFramePresented(project.shell);
+  }
+  const std::optional<int> before = server.TrackedDocumentVersion(first);
+  Expect(before.has_value(), "both files are open on the server");
+  Expect(Access::ExecuteCommandLine(project.shell, "md.edit_first"), "the plugin edits the file behind");
+  Expect(server.TrackedDocumentVersion(first) == *before + 1, "and the server is told its new text");
 }
 
 void TestAFileIsOpenedOnTheServerOnlyOnceItIsLoaded() {
@@ -194,6 +217,8 @@ void TestAServerEditOfAFileOpenInADiffChangesItsBufferOnly() {
 void RegisterLspOpenDocumentsTests(std::vector<TestCase>& tests) {
   AddTest(tests, "LspOpenDocuments/TheTabInFrontIsOpenedOnTheServerAfterItsFrame",
           TestTheTabInFrontIsOpenedOnTheServerAfterItsFrame);
+  AddTest(tests, "LspOpenDocuments/APluginsEditOfABackgroundTabReachesTheServer",
+          TestAPluginsEditOfABackgroundTabReachesTheServer);
   AddTest(tests, "LspOpenDocuments/AFileIsOpenedOnTheServerOnlyOnceItIsLoaded",
           TestAFileIsOpenedOnTheServerOnlyOnceItIsLoaded);
   AddTest(tests, "LspOpenDocuments/HighlightsTurnedOnAgainAreAskedForAgain",

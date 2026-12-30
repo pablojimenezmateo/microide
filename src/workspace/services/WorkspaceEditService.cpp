@@ -81,6 +81,12 @@ void WorkspaceEditService::MarkFoldsDirty(const editor::TextViewport& edited) {
   }
 }
 
+void WorkspaceEditService::FollowBufferEdit(const editor::TextViewport& edited, std::size_t before_line_count,
+                                            std::size_t first_changed_line) {
+  MarkFoldsDirty(edited);
+  lsp_->SyncLspForBufferChange(edited, {before_line_count, first_changed_line});
+}
+
 bool WorkspaceEditService::ApplyPluginEdit(const plugin::PluginHost::WorkspaceEditRequest& request) {
   editor::TextViewport* viewport = ResolveOpenViewport(request.path);
   if (viewport == nullptr) {
@@ -107,14 +113,21 @@ bool WorkspaceEditService::ApplyPluginEdit(const plugin::PluginHost::WorkspaceEd
 
   EditBatch batch;
   batch.reserve(request.edits.size());
+  std::size_t first_changed_line = viewport->line_count();
   for (const auto& edit : request.edits) {
     const editor::TextPosition start = clamp_position(edit.start_line, edit.start_column);
     const editor::TextPosition end =
         edit.end_line >= 1 ? clamp_position(edit.end_line, edit.end_column) : start;
+    first_changed_line = std::min({first_changed_line, start.line, end.line});
     batch.emplace_back(editor::SelectionRange{start, end}, edit.text);
   }
+  const std::size_t before_line_count = viewport->line_count();
+  const std::uint64_t before_revision = viewport->content_revision();
   if (!ApplyBatch(*viewport, batch, true, operations_.follow_applied_edit)) {
     return false;
+  }
+  if (viewport->content_revision() != before_revision) {
+    FollowBufferEdit(*viewport, before_line_count, first_changed_line);
   }
 
   if (request.has_selection) {
@@ -238,10 +251,7 @@ bool WorkspaceEditService::ApplyOpenBufferEdits(const std::vector<CodeActionEdit
     if (!bucket.applied) {
       continue;
     }
-    MarkFoldsDirty(*bucket.viewport);
-    lsp_->SyncLspForBufferChange(
-        *bucket.viewport,
-        LspService::BufferChangeDelta{bucket.before_line_count, bucket.first_changed_line});
+    FollowBufferEdit(*bucket.viewport, bucket.before_line_count, bucket.first_changed_line);
     if (bucket.viewport != active_viewport) {
       continue;
     }

@@ -89,6 +89,8 @@ class WorkspaceEditService {
                          bool record_undo = true,
                          const std::function<void(const editor::TextViewport&)>& follow = {});
   void MarkFoldsDirty(const editor::TextViewport& edited);
+  void FollowBufferEdit(const editor::TextViewport& edited, std::size_t before_line_count,
+                        std::size_t first_changed_line);
   bool MayEditForServer(std::string_view uri) const;
   bool IsOpen(const std::filesystem::path& normalized) const;
   std::vector<ClosedFileEditBucket> PrepareClosedFileBuckets(const std::vector<CodeActionEdit>& edits) const;
