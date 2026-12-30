@@ -13,10 +13,17 @@ namespace microide::workspace {
 
 namespace remote = project::remote;
 
+std::vector<RemoteHostService::TerminalEdit>::iterator RemoteHostService::FindTerminalEdit(
+    const std::uint64_t token, const std::string& epoch) {
+  return std::ranges::find_if(terminal_edits_, [&](const TerminalEdit& candidate) {
+    return candidate.token == token && candidate.epoch == epoch;
+  });
+}
+
 void RemoteHostService::BeginTerminalEdit(const std::filesystem::path& root, std::string epoch,
                                           terminal::TerminalHostEdit edit) {
   const auto project = projects_.find(root);
-  if (project == projects_.end()) {
+  if (project == projects_.end() || FindTerminalEdit(edit.token, epoch) != terminal_edits_.end()) {
     return;
   }
   std::string name = std::filesystem::path(edit.path).filename().string();
@@ -74,9 +81,7 @@ void RemoteHostService::SendTerminalEdit(TerminalEdit& edit) {
 
 void RemoteHostService::OnTerminalEditAnswered(std::uint64_t token, const std::string& epoch,
                                                std::optional<bool> delivered) {
-  const auto edit = std::ranges::find_if(terminal_edits_, [&](const TerminalEdit& candidate) {
-    return candidate.token == token && candidate.epoch == epoch;
-  });
+  const auto edit = FindTerminalEdit(token, epoch);
   if (edit == terminal_edits_.end()) {
     return;
   }

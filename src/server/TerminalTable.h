@@ -89,7 +89,7 @@ class TerminalTable {
   void Detach(std::uint64_t connection);
   void Detach(std::uint64_t connection, std::uint64_t handle, bool end_if_last);
   bool RequestOpenUrl(std::uint64_t handle, std::string url);
-  std::uint64_t RequestEdit(std::uint64_t handle, terminal::TerminalHostEdit edit);
+  std::uint64_t RequestEdit(std::uint64_t handle, terminal::TerminalHostEdit edit, std::uint64_t attached_since = 0);
   void SetShellEnvironment(std::vector<std::string> environment);
 
   std::size_t LiveCount() const;
@@ -142,7 +142,7 @@ class TerminalTable {
     std::atomic<std::uint64_t> output_generation{1};
 
     Client* FindClient(std::uint64_t connection);
-    Client* LastTypedIn();
+    Client* LastTypedIn(std::uint64_t attached_since = 0);
   };
 
   void ApplySharedSizeLocked(Terminal& terminal);

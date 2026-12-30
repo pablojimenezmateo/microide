@@ -1699,9 +1699,50 @@ void TestAResizeDuringTheAttachIsTheSizeTheHostKeeps() {
   client.reset();
   server.Stop();
 }
+
+void TestAnEditorRequestFollowsItsTerminalToTheNextConnection() {
+  ShortServerDir dir;
+  StartServer(dir);
+  const std::filesystem::path root = dir.scratch() / "project";
+  std::filesystem::create_directories(root);
+  WriteFile(root / "note.txt", "text\n");
+  const auto identity = [](const std::filesystem::path& path) { return path; };
+  std::uint64_t handle = 0;
+  std::uint64_t token = 0;
+  {
+    auto first = Connect(dir);
+    TerminalSession session;
+    TerminalSessionTestAccess::Reset(session, 24, 80);
+    auto channel = remote::RemoteTerminalChannel::Open(
+        first, terminal::HostTerminalSource::OpenRequest{.working_directory = root, .shell = {"sh"}}, session, identity);
+    TerminalSessionTestAccess::EnterHostMode(session, channel);
+    TypeLine(session, "\"$EDITOR\" note.txt; echo EDITED=$?");
+    const auto edit = WaitForEdit(session);
+    Expect(edit.has_value(), "the first connection is asked");
+    token = edit.has_value() ? edit->token : 0;
+    handle = channel->handle();
+    first->peer().Fail("link dropped");
+    TerminalSessionTestAccess::EnterHostMode(session, nullptr);
+  }
+  auto second = Connect(dir);
+  TerminalSession session;
+  TerminalSessionTestAccess::Reset(session, 24, 80);
+  auto channel = remote::RemoteTerminalChannel::Attach(second, handle, session, identity);
+  TerminalSessionTestAccess::EnterHostMode(session, channel);
+  const auto again = WaitForEdit(session);
+  Expect(again.has_value() && again->token == token && again->text == "text\n",
+         "the next connection is asked for the same edit");
+  Expect(AnswerEdit(*second, token, "changed\n"), "and its answer reaches the program");
+  Expect(WaitForText(session, "EDITED=0"), "which goes on");
+  Expect(ReadFile(root / "note.txt") == "changed\n", "with the file as it was saved");
+  session.Stop();
+}
+
 }
 
 void RegisterRemoteTerminalTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "RemoteTerminal/AnEditorRequestFollowsItsTerminalToTheNextConnection",
+          TestAnEditorRequestFollowsItsTerminalToTheNextConnection);
   AddTest(tests, "RemoteTerminal/RequestsOfOneTerminalMadeTogetherAllReachItsClient",
           TestRequestsOfOneTerminalMadeTogetherAllReachItsClient);
   AddTest(tests, "RemoteTerminal/ServerStatusListsTerminalsAcrossRoots",

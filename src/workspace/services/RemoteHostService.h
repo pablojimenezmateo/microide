@@ -297,6 +297,7 @@ class RemoteHostService {
     bool closed = false;
     bool sending = false;
   };
+  std::vector<TerminalEdit>::iterator FindTerminalEdit(std::uint64_t token, const std::string& epoch);
   std::vector<TerminalEdit> terminal_edits_;
   void SendTerminalEdit(TerminalEdit& edit);
   void OnTerminalEditAnswered(std::uint64_t token, const std::string& epoch, std::optional<bool> delivered);

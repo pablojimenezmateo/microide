@@ -162,6 +162,27 @@ void RemoteServer::InstallTerminalForwarders() {
   terminals_->SetShellEnvironment(std::move(environment));
 }
 
+bool RemoteServer::HandEditToTheClient(PendingEdit asked) {
+  std::lock_guard lock(edits_mutex_);
+  asked.edit.token = next_edit_token_++;
+  asked.client = terminals_->RequestEdit(asked.handle, asked.edit);
+  if (asked.client == 0) {
+    return false;
+  }
+  const std::uint64_t token = asked.edit.token;
+  pending_edits_[token] = std::move(asked);
+  return true;
+}
+
+void RemoteServer::HandEditsToANewClient(const std::uint64_t handle, const std::uint64_t connection) {
+  std::lock_guard lock(edits_mutex_);
+  for (auto& [token, waiting] : pending_edits_) {
+    if (waiting.handle == handle && waiting.client == 0) {
+      waiting.client = terminals_->RequestEdit(handle, waiting.edit, connection);
+    }
+  }
+}
+
 void RemoteServer::AbandonEdits(std::uint64_t client, std::uint64_t handle) {
   std::vector<PendingEdit> abandoned;
   {
@@ -425,6 +446,11 @@ void RemoteServer::InstallHandlers(Connection& connection) {
     {
       std::lock_guard lock(edits_mutex_);
       std::erase_if(pending_edits_, [&](const auto& edit) { return edit.second.connection == connection.id; });
+      for (auto& [token, waiting] : pending_edits_) {
+        if (waiting.client == connection.id) {
+          waiting.client = terminals_->RequestEdit(waiting.handle, waiting.edit, connection.id);
+        }
+      }
     }
     connection.closed = true;
     wake_.Wake();
@@ -592,19 +618,11 @@ void RemoteServer::InstallTerminalHandlers(Connection& connection) {
                                                 "not a terminal and an absolute path with at most 1 MiB of text");
                      return;
                    }
-                   {
-                     std::lock_guard lock(edits_mutex_);
-                     edit.token = next_edit_token_++;
-                     const std::uint64_t token = edit.token;
-                     const std::uint64_t client =
-                         terminals_->RequestEdit(static_cast<std::uint64_t>(handle), std::move(edit));
-                     if (client != 0) {
-                       pending_edits_[token] = PendingEdit{.connection = connection.id,
-                                                           .request = id,
-                                                           .client = client,
-                                                           .handle = static_cast<std::uint64_t>(handle)};
-                       return;
-                     }
+                   if (HandEditToTheClient(PendingEdit{.connection = connection.id,
+                                                       .request = id,
+                                                       .handle = static_cast<std::uint64_t>(handle),
+                                                       .edit = std::move(edit)})) {
+                     return;
                    }
                    util::JsonObject result;
                    result["delivered"] = util::JsonValue(false);
@@ -668,6 +686,7 @@ void RemoteServer::InstallTerminalHandlers(Connection& connection) {
                    }
                    connection.peer.Reply(id, util::JsonValue(util::JsonObject{
                                                  {"credit_bytes", util::JsonValue(static_cast<std::int64_t>(*credit))}}));
+                   HandEditsToANewClient(static_cast<std::uint64_t>(handle), connection.id);
                  });
   const auto handle_of = [](const util::JsonValue& params) -> std::uint64_t {
     const std::int64_t handle = params["handle"].AsInt(0);

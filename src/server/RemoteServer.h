@@ -183,7 +183,10 @@ class RemoteServer {
     std::uint64_t request = 0;
     std::uint64_t client = 0;
     std::uint64_t handle = 0;
+    terminal::TerminalHostEdit edit;
   };
+  [[nodiscard]] bool HandEditToTheClient(PendingEdit asked);
+  void HandEditsToANewClient(std::uint64_t handle, std::uint64_t connection);
   void AbandonEdits(std::uint64_t client, std::uint64_t handle);
   std::mutex edits_mutex_;
   std::uint64_t next_edit_token_ = 1;

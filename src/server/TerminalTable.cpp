@@ -131,9 +131,14 @@ std::optional<TerminalTable::OpenRequest> TerminalTable::ParseOpen(const util::J
   return request;
 }
 
-TerminalTable::Client* TerminalTable::Terminal::LastTypedIn() {
-  const auto last = std::ranges::max_element(clients, {}, &Client::written_at);
-  return last == clients.end() ? nullptr : &*last;
+TerminalTable::Client* TerminalTable::Terminal::LastTypedIn(const std::uint64_t attached_since) {
+  Client* last = nullptr;
+  for (Client& client : clients) {
+    if (client.connection >= attached_since && (last == nullptr || client.written_at > last->written_at)) {
+      last = &client;
+    }
+  }
+  return last;
 }
 
 TerminalTable::Client* TerminalTable::Terminal::FindClient(std::uint64_t connection) {
@@ -239,15 +244,16 @@ bool TerminalTable::RequestOpenUrl(std::uint64_t handle, std::string url) {
   return true;
 }
 
-std::uint64_t TerminalTable::RequestEdit(std::uint64_t handle, terminal::TerminalHostEdit edit) {
+std::uint64_t TerminalTable::RequestEdit(std::uint64_t handle, terminal::TerminalHostEdit edit,
+                                         const std::uint64_t attached_since) {
   std::uint64_t connection = 0;
   {
     std::lock_guard lock(mutex_);
     const auto it = terminals_.find(handle);
-    if (it == terminals_.end() || it->second->clients.empty()) {
+    if (it == terminals_.end() || it->second->LastTypedIn(attached_since) == nullptr) {
       return 0;
     }
-    Client& target = *it->second->LastTypedIn();
+    Client& target = *it->second->LastTypedIn(attached_since);
     if (target.edits.size() >= limits_.max_pending_requests) {
       return 0;
     }
