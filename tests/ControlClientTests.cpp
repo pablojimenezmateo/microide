@@ -417,9 +417,19 @@ void TestSendLineRejectsOversizeLine() {
          "an over-cap outbound line must be rejected before framing");
 }
 
+void TestEverythingAfterADoubleDashIsTheCommand() {
+  const ControlSendOptions options =
+      ParseControlSendArgs({"--wait", "stopped", "--", "debug-run", "./app", "--timeout", "5", "--json"});
+  Expect(options.valid && options.wait_event == "stopped", "the flags before it are control-send's: " + options.error);
+  const std::optional<util::JsonValue> request = RequestObject(options);
+  Expect(request.has_value() && (*request)["command"].AsString() == "debug-run ./app --timeout 5 --json",
+         "the ones after it are the program's");
+}
+
 }
 
 void RegisterControlClientTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "ControlClient/EverythingAfterADoubleDashIsTheCommand", TestEverythingAfterADoubleDashIsTheCommand);
   AddTest(tests, "ControlClient/ParseRawCommand", TestParseRawCommand);
   AddTest(tests, "ControlClient/ParseCommandKeepsTrailingFlags", TestParseCommandKeepsTrailingFlags);
   AddTest(tests, "ControlClient/ParseConsumesControlFlagsAnywhere",

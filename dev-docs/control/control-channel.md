@@ -735,6 +735,9 @@ microide control-send --json '{"command":"debug-start"}' # sent verbatim
 microide control-send debug-run ./build/app --wait stopped  # block until it stops
 ```
 
+A bare `--` ends the options: everything after it is the command, so `control-send --wait stopped -- debug-run ./app
+--timeout 5` gives `--timeout` to the program.
+
 Options: `--pid <n>` / `--socket <path>` (target), `--timeout <secs>` (default 5),
 `--wait <event>` (block until that event; `stopped` waits for the resolved frame),
 `--id <n>`. Exit codes: `0` reply ok, `1` reply not ok, `2` usage/discovery/

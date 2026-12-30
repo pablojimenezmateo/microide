@@ -45,6 +45,11 @@ ControlSendOptions ParseControlSendArgs(const std::vector<std::string>& args) {
   ControlSendOptions options;
   for (std::size_t i = 0; i < args.size(); ++i) {
     const std::string& token = args[i];
+    if (token == "--") {
+      options.command_tokens.insert(options.command_tokens.end(), args.begin() + static_cast<std::ptrdiff_t>(i) + 1,
+                                    args.end());
+      break;
+    }
     if (token == "--pid") {
       const auto value = TakeValue(args, &i, "--pid", &options.error);
       if (!value) return options;

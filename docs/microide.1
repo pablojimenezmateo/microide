@@ -127,7 +127,7 @@ from a script -- it keeps the connection open until the reply arrives.
   microide control-send <command...>          # {"command":"<joined args>"}
   microide control-send --query <verb> [--args <json>]
   microide control-send --json '<object>'     # sent verbatim
-  options: --pid <n> | --socket <path> | --timeout <secs> | --wait <event> | --id <n>
+  options: --pid <n> | --socket <path> | --timeout <secs> | --wait <event> | --id <n>; after a bare --, all is the command
 Exit codes: 0 reply ok, 1 reply not ok, 2 usage/discovery/connect, 3 --wait timeout.
 
 Protocol (newline-delimited JSON; one object per line)

@@ -214,7 +214,7 @@ std::string ControlChannelHelpText() {
       "  microide control-send <command...>          # {\"command\":\"<joined args>\"}\n"
       "  microide control-send --query <verb> [--args <json>]\n"
       "  microide control-send --json '<object>'     # sent verbatim\n"
-      "  options: --pid <n> | --socket <path> | --timeout <secs> | --wait <event> | --id <n>\n"
+      "  options: --pid <n> | --socket <path> | --timeout <secs> | --wait <event> | --id <n>; after a bare --, all is the command\n"
       "Exit codes: 0 reply ok, 1 reply not ok, 2 usage/discovery/connect, 3 --wait timeout.\n"
       "\n"
       "Protocol (newline-delimited JSON; one object per line)\n"
