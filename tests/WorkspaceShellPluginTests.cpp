@@ -7914,6 +7914,10 @@ return ide.plugin({
       path = "other.txt",
       edits = { { start_line = 1, start_col = 1, end_line = 1, end_col = 1, text = ">" } },
     })
+    ctx.editor.apply_edits({
+      path = "other.txt",
+      edits = { { start_line = 1, start_col = 2, end_line = 1, end_col = 2, text = ">" } },
+    })
     ctx.log("asked")
   end,
 })
@@ -7950,7 +7954,7 @@ return ide.plugin({
 
   move_caret_and_call_the_hook(2);
   land_the_edit_of_call(1);
-  Expect(other_line() == ">other", "the edit reaches the open file it names, got: " + other_line());
+  Expect(other_line() == ">>other", "both edits of the call reach the open file they name, got: " + other_line());
 
   move_caret_and_call_the_hook(4);
   WorkspaceShellTestAccess::ActivateTab(shell, 0);
@@ -7959,6 +7963,9 @@ return ide.plugin({
   const std::string typed = other_line();
   land_the_edit_of_call(2);
   Expect(other_line() == typed, "an edit for text that changed since does not apply, got: " + other_line());
+  Expect(std::ranges::count_if(WorkspaceShellTestAccess::PluginMessages(shell),
+                               [](const std::string& message) { return message.starts_with("pair: an edit of other.txt"); }) == 2,
+         "and the log says that both were not");
 }
 
 void TestWorkspaceShellPluginApplyEditsMultiEditAtomicUndo() {
@@ -8533,6 +8540,23 @@ void TestPluginEditorEventTrackerBufferSwitchDoesNotEmit() {
   tracker.Sample("b.txt", 9, 1, 1, false, 0, 0, 0, 0, 110, 150);
   Expect(!tracker.NextDelayMs(110).has_value(), "switching buffers must not arm an event");
   Expect(!tracker.TakeDue(1000).any(), "switching buffers must not emit");
+}
+
+void TestPluginEditorEventTrackerKeepsAChangeWithItsFile() {
+  using microide::workspace::PluginEditorEventTracker;
+  PluginEditorEventTracker tracker;
+  tracker.SetInterest({.buffer_change = true, .cursor_move = true});
+  tracker.Sample("a.txt", 5, 4, 2, false, 0, 0, 0, 0, 100, 150);
+  tracker.Sample("a.txt", 6, 4, 3, false, 0, 0, 0, 0, 110, 150);
+  tracker.Sample("b.txt", 9, 1, 1, false, 0, 0, 0, 0, 120, 150);
+  tracker.Sample("b.txt", 10, 2, 1, false, 0, 0, 0, 0, 130, 150);
+  Expect(tracker.NextDelayMs(130) == 0U, "the file left behind has nothing more to wait for");
+  const auto left = tracker.TakeDue(130);
+  Expect(left.path == "a.txt" && left.change && left.change_start_line == 4 && !left.cursor,
+         "its change is reported for it, and its caret, which is gone, for no file");
+  Expect(!tracker.TakeDue(130).any(), "the file switched to still waits for its typing to settle");
+  const auto due = tracker.TakeDue(300);
+  Expect(due.path == "b.txt" && due.change && due.change_start_line == 2 && due.cursor, "and is reported by itself");
 }
 
 void TestPluginEditorEventTrackerSeparatesCursorAndSelection() {
@@ -9191,6 +9215,8 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
           TestPluginEditorEventTrackerZeroCostWhenUnsubscribed);
   AddTest(tests, "WorkspaceShell/PluginEditorEventTrackerBufferSwitchDoesNotEmit",
           TestPluginEditorEventTrackerBufferSwitchDoesNotEmit);
+  AddTest(tests, "WorkspaceShell/PluginEditorEventTrackerKeepsAChangeWithItsFile",
+          TestPluginEditorEventTrackerKeepsAChangeWithItsFile);
   AddTest(tests, "WorkspaceShell/PluginEditorEventTrackerSeparatesCursorAndSelection",
           TestPluginEditorEventTrackerSeparatesCursorAndSelection);
   AddTest(tests, "WorkspaceShell/PluginReceivesBufferChangeEvent",

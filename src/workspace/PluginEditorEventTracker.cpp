@@ -1,6 +1,7 @@
 #include "workspace/PluginEditorEventTracker.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace microide::workspace {
 
@@ -11,7 +12,21 @@ void PluginEditorEventTracker::SetInterest(plugin::PluginHost::EditorEventIntere
 void PluginEditorEventTracker::Reset() {
   has_baseline_ = false;
   path_.clear();
+  changes_left_behind_.clear();
   change_dirty_ = false;
+  cursor_dirty_ = false;
+  selection_dirty_ = false;
+}
+
+PluginEditorEventTracker::DueEvents PluginEditorEventTracker::TakeChange() {
+  change_dirty_ = false;
+  return {.path = path_, .change = true, .change_start_line = change_start_line_, .change_end_line = change_end_line_};
+}
+
+void PluginEditorEventTracker::LeaveFile() {
+  if (change_dirty_) {
+    changes_left_behind_.push_back(TakeChange());
+  }
   cursor_dirty_ = false;
   selection_dirty_ = false;
 }
@@ -45,6 +60,7 @@ void PluginEditorEventTracker::Sample(const std::filesystem::path& path,
   };
 
   if (!has_baseline_ || path_ != path) {
+    LeaveFile();
     adopt_baseline();
     return;
   }
@@ -92,6 +108,9 @@ void PluginEditorEventTracker::Sample(const std::filesystem::path& path,
 }
 
 std::optional<std::uint32_t> PluginEditorEventTracker::NextDelayMs(std::uint64_t now_ms) const {
+  if (!changes_left_behind_.empty()) {
+    return 0U;
+  }
   std::optional<std::uint32_t> best;
   const auto consider = [&](bool dirty, std::uint64_t deadline) {
     if (!dirty) {
@@ -110,13 +129,14 @@ std::optional<std::uint32_t> PluginEditorEventTracker::NextDelayMs(std::uint64_t
 }
 
 PluginEditorEventTracker::DueEvents PluginEditorEventTracker::TakeDue(std::uint64_t now_ms) {
-  DueEvents due;
-  due.path = path_;
+  if (!changes_left_behind_.empty()) {
+    DueEvents left = std::move(changes_left_behind_.front());
+    changes_left_behind_.erase(changes_left_behind_.begin());
+    return left;
+  }
+  DueEvents due{.path = path_};
   if (change_dirty_ && change_deadline_ <= now_ms) {
-    due.change = true;
-    due.change_start_line = change_start_line_;
-    due.change_end_line = change_end_line_;
-    change_dirty_ = false;
+    due = TakeChange();
   }
   if (cursor_dirty_ && cursor_deadline_ <= now_ms) {
     due.cursor = true;

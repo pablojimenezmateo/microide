@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <vector>
 
 #include "plugin/PluginHost.h"
 
@@ -49,6 +50,9 @@ class PluginEditorEventTracker {
   DueEvents TakeDue(std::uint64_t now_ms);
 
  private:
+  DueEvents TakeChange();
+  void LeaveFile();
+
   plugin::PluginHost::EditorEventInterest interest_;
 
   bool has_baseline_ = false;
@@ -61,6 +65,8 @@ class PluginEditorEventTracker {
   std::size_t last_selection_start_column_ = 0;
   std::size_t last_selection_end_line_ = 0;
   std::size_t last_selection_end_column_ = 0;
+
+  std::vector<DueEvents> changes_left_behind_;
 
   bool change_dirty_ = false;
   std::uint64_t change_deadline_ = 0;
