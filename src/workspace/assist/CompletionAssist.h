@@ -40,8 +40,15 @@ class CompletionAssist {
     std::vector<CompletionSessionItem> plugin_items;
     std::uint64_t generation = 0;
     bool lsp_incomplete = false;
+    std::size_t request_line = 0;
     std::size_t request_column = 0;
+    std::string request_text;
     bool listed = false;
+  };
+  struct AskedWord {
+    std::filesystem::path path;
+    editor::TextPosition start;
+    bool operator==(const AskedWord&) const = default;
   };
 
   CompletionSessionState& ResetSession(const editor::TextViewport& viewport, bool automatic,
@@ -49,12 +56,13 @@ class CompletionAssist {
   std::vector<CompletionSessionItem> TransformPluginCompletions(
       std::vector<plugin::PluginHost::CompletionCandidate>&& items) const;
   std::vector<CompletionSessionItem> TransformLspCompletions(
-      std::vector<LspClient::CompletionItem>&& items,
+      std::vector<LspClient::CompletionItem>&& items, const Merge& request,
       lsp_encoding::PositionEncoding encoding) const;
   void RequestCompletions(editor::TextViewport& viewport, bool refresh,
                           LspClient::CompletionTrigger trigger = LspClient::CompletionTrigger::kInvoked,
                           char trigger_character = '\0');
-  void StartAutomaticCompletion(editor::TextViewport& viewport, char trigger_character);
+  void StartAutomaticCompletion(editor::TextViewport& viewport, LspClient::CompletionTrigger trigger,
+                                char trigger_character);
   bool RefilterCompletion(CompletionSessionState& session, const editor::TextViewport& viewport,
                           bool keep_selection = false);
   void PublishMerge(const std::shared_ptr<Merge>& merge, const std::filesystem::path& request_path);
@@ -63,7 +71,7 @@ class CompletionAssist {
   Port port_;
   std::uint64_t request_generation_ = 0;
   std::vector<std::pair<int, std::uint32_t>> rank_scratch_;
-  std::optional<editor::TextPosition> auto_anchor_;
+  std::optional<AskedWord> asked_word_;
 };
 
 }

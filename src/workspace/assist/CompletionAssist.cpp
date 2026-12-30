@@ -157,12 +157,11 @@ bool CompletionAssist::ShowCompletionOverlay(std::string* error_message) {
 }
 
 void CompletionAssist::StartAutomaticCompletion(editor::TextViewport& viewport,
+                                                LspClient::CompletionTrigger trigger,
                                                 char trigger_character) {
-  auto_anchor_ = ResetSession(viewport, true, "lsp").replacement_range.start;
-  RequestCompletions(viewport, false,
-                     trigger_character != '\0' ? LspClient::CompletionTrigger::kTriggerCharacter
-                                                : LspClient::CompletionTrigger::kInvoked,
-                     trigger_character);
+  asked_word_ = AskedWord{.path = viewport.path(),
+                          .start = ResetSession(viewport, true, "lsp").replacement_range.start};
+  RequestCompletions(viewport, false, trigger, trigger_character);
 }
 
 void CompletionAssist::AfterTyping(std::string_view typed) {
@@ -198,7 +197,10 @@ void CompletionAssist::AfterTyping(std::string_view typed) {
     if (list_up) {
       ops.dismiss_overlay(true);
     }
-    StartAutomaticCompletion(*viewport, server_trigger ? c : '\0');
+    StartAutomaticCompletion(*viewport,
+                             server_trigger ? LspClient::CompletionTrigger::kTriggerCharacter
+                                            : LspClient::CompletionTrigger::kInvoked,
+                             c);
     return;
   }
   if (list_up) {
@@ -210,12 +212,12 @@ void CompletionAssist::AfterTyping(std::string_view typed) {
                           true)) {
     return;
   }
-  const editor::SelectionRange word = assist::CompletionReplacementRange(*viewport);
-  if (auto_anchor_.has_value() && auto_anchor_->line == word.start.line &&
-      auto_anchor_->column == word.start.column) {
+  const editor::TextPosition word = assist::CompletionReplacementRange(*viewport).start;
+  const bool begins_the_word = viewport->cursor_column() == word.column + 1;
+  if (!begins_the_word && asked_word_ == AskedWord{.path = viewport->path(), .start = word}) {
     return;
   }
-  StartAutomaticCompletion(*viewport, '\0');
+  StartAutomaticCompletion(*viewport, LspClient::CompletionTrigger::kInvoked, '\0');
 }
 
 void CompletionAssist::RequestCompletions(editor::TextViewport& viewport, bool refresh,
@@ -227,6 +229,7 @@ void CompletionAssist::RequestCompletions(editor::TextViewport& viewport, bool r
   auto merge = std::make_shared<Merge>();
   merge->language_id = language_id;
   merge->generation = ++request_generation_;
+  merge->request_line = viewport.cursor_line();
   merge->request_column = viewport.cursor_column();
   merge->listed = refresh;
 
@@ -236,10 +239,10 @@ void CompletionAssist::RequestCompletions(editor::TextViewport& viewport, bool r
   if (client != nullptr) {
     ops.ensure_lsp_document_open(viewport, *client, language_id);
     const lsp_encoding::PositionEncoding encoding = LspEncodingForClient(*client);
-    const std::size_t request_line = viewport.cursor_line();
+    merge->request_text = assist::LineViewAt(viewport, merge->request_line);
     client->RequestCompletionAsync(
         FileUriForPath(request_path),
-        ByteColumnToLspPosition(viewport, request_line, viewport.cursor_column(), encoding),
+        ByteColumnToLspPosition(viewport, merge->request_line, viewport.cursor_column(), encoding),
         [this, request_path, encoding, merge, ticket = host_.ops().begin_tracked_lsp_request()](
             LspResult<LspClient::CompletionList> list) {
           merge->sources.lsp_pending = false;
@@ -248,19 +251,20 @@ void CompletionAssist::RequestCompletions(editor::TextViewport& viewport, bool r
             return;
           }
           if (list.has_value()) {
-            merge->lsp_items = TransformLspCompletions(std::move(list->items), encoding);
+            merge->lsp_items = TransformLspCompletions(std::move(list->items), *merge, encoding);
             merge->lsp_incomplete = list->is_incomplete;
           }
           PublishMerge(merge, request_path);
         },
         refresh ? LspClient::CompletionTrigger::kIncomplete : trigger,
-        refresh ? '\0' : trigger_character);
+        trigger == LspClient::CompletionTrigger::kTriggerCharacter ? trigger_character : '\0');
   } else {
     merge->sources.lsp_pending = false;
   }
 
   host_.plugins().Host().QueryCompletionsAsync(
-      language_id, request_path, viewport.cursor_line() + 1, viewport.cursor_column() + 1, {},
+      language_id, request_path, viewport.cursor_line() + 1, viewport.cursor_column() + 1,
+      trigger_character == '\0' ? std::string() : std::string(1, trigger_character),
       [this, request_path, merge](std::vector<plugin::PluginHost::CompletionCandidate> items,
                                   std::string ) {
         merge->sources.plugin_pending = false;
@@ -338,15 +342,23 @@ std::vector<CompletionSessionItem> CompletionAssist::TransformPluginCompletions(
 }
 
 std::vector<CompletionSessionItem> CompletionAssist::TransformLspCompletions(
-    std::vector<LspClient::CompletionItem>&& items,
+    std::vector<LspClient::CompletionItem>&& items, const Merge& request,
     lsp_encoding::PositionEncoding encoding) const {
   std::vector<CompletionSessionItem> result;
   const bool snippets_on = host_.SnippetsEnabled();
   editor::TextViewport* apply_viewport = host_.ops().active_editable_viewport();
   std::optional<std::pair<LspClient::Range, editor::SelectionRange>> last_range;
+  const auto position_when_asked = [&](const LspClient::Position& position) {
+    const std::size_t line = static_cast<std::size_t>(std::max(0, position.line));
+    const std::string_view text =
+        line == request.request_line ? std::string_view(request.request_text) : LspLineView(*apply_viewport, line);
+    return editor::TextPosition{line, lsp_encoding::LspCharacterToByteColumn(
+                                          text, static_cast<std::size_t>(std::max(0, position.character)), encoding)};
+  };
   const auto convert = [&](const LspClient::Range& range) {
     if (!last_range.has_value() || last_range->first != range) {
-      last_range.emplace(range, LspRangeToEditorRange(*apply_viewport, range, encoding));
+      last_range.emplace(range, editor::SelectionRange{.start = position_when_asked(range.start),
+                                                       .end = position_when_asked(range.end)});
     }
     return last_range->second;
   };

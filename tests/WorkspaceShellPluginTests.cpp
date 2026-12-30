@@ -3815,6 +3815,56 @@ void TestWorkspaceShellQuickSuggestionsWithNothingToOfferStayHidden() {
       });
 }
 
+void TestWorkspaceShellAWordTypedWhereAnotherWasIsAskedAbout() {
+  int requests = 0;
+  WithMarkdownCompletionServer(
+      "\n", 0, 0,
+      [&requests](std::string, workspace::LspClient::Position, workspace::LspClient::CompletionCallback cb) {
+        ++requests;
+        cb(workspace::LspClient::CompletionList{});
+      },
+      [&](WorkspaceShell& shell, editor::TextViewport& editor) {
+        WorkspaceShellTestAccess::SetFocusEditor(shell);
+        const auto type = [&](std::string_view text) {
+          Expect(WorkspaceShellTestAccess::HandleTextInput(shell, text), "type");
+          WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+        };
+        type("z");
+        (void)DispatchEvents(shell, {KeyDownEvent(SDLK_BACKSPACE)});
+        type("y");
+        Expect(requests == 2, "a word begun where a deleted one was asks again; requests=" + std::to_string(requests));
+        const std::filesystem::path other = editor.path().parent_path() / "other.md";
+        WriteFile(other, "wor\n");
+        WorkspaceShellTestAccess::OpenFile(shell, other);
+        WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 3);
+        type("d");
+        Expect(requests == 3, "and so does a word at the same place of another file; requests=" + std::to_string(requests));
+      });
+}
+
+void TestWorkspaceShellACompletionAnsweredAfterABackspaceReplacesTheWholeWord() {
+  std::vector<workspace::LspClient::CompletionCallback> asked;
+  WithMarkdownCompletionServer(
+      "foobar\n", 0, 6,
+      [&asked](std::string, workspace::LspClient::Position, workspace::LspClient::CompletionCallback cb) {
+        asked.push_back(std::move(cb));
+      },
+      [&](WorkspaceShell& shell, editor::TextViewport& editor) {
+        WorkspaceShellTestAccess::SetFocusEditor(shell);
+        Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "completion"), "completion should run");
+        (void)DispatchEvents(shell, {KeyDownEvent(SDLK_BACKSPACE)});
+        workspace::LspClient::CompletionItem item = PlainCompletionItem("foobaz");
+        item.replace_range = workspace::LspClient::Range{{0, 0}, {0, 6}};
+        WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+        asked.at(0)(workspace::LspClient::CompletionList{{item}, false});
+        WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+        Expect(CompletionListUp(shell), "the answer opens the list for the shorter word");
+        (void)DispatchEvents(shell, {KeyDownEvent(SDLK_TAB)});
+        Expect(editor.lines()[0] == "foobaz",
+               "the range meant the whole word, got: " + std::string(editor.lines()[0]));
+      });
+}
+
 void TestWorkspaceShellTriggerCharacterOpensCompletionAtTheCaret() {
   std::vector<workspace::LspClient::Position> positions;
   WithMarkdownCompletionServer(
@@ -4751,8 +4801,8 @@ return ide.plugin({
       id = "members",
       language_id = "markdown",
       trigger_characters = ":",
-      provide = function(_, _)
-        return { { label = "member", insert_text = "member" } }
+      provide = function(_, _, trigger)
+        return { { label = "member" .. trigger, insert_text = "member" } }
       end
     })
   end
@@ -4793,6 +4843,8 @@ return ide.plugin({
          "`)` closes a plugin provider's hints");
   type(":");
   Expect(CompletionListUp(shell), "the completion provider's trigger character opens the list");
+  Expect(WorkspaceShellTestAccess::CompletionSession(shell).VisibleItem(0).label == "member:",
+         "and the provider is told which character asked");
 }
 
 void TestWorkspaceShellInlayHintsPublishMidLineDecorations() {
@@ -5781,6 +5833,21 @@ return ide.plugin({
   Expect(std::ranges::any_of(WorkspaceShellTestAccess::ActiveNotifications(shell),
                              [](const auto& toast) { return toast.message == "You cannot rename this element"; }),
          "and say why it went");
+
+  WriteFile(md_file, "alpha beta\n");
+  WorkspaceShellTestAccess::OpenFile(shell, md_file);
+  std::vector<workspace::LspClient::PrepareRenameCallback> asked;
+  stub_raw->SetTestPrepareRenameHandler(
+      [&asked](std::string, workspace::LspClient::Position, workspace::LspClient::PrepareRenameCallback cb) {
+        asked.push_back(std::move(cb));
+      });
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "rename-symbol"), "a rename is asked for");
+  (void)DispatchEvents(shell, {KeyDownEvent(SDLK_ESCAPE)});
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "rename-symbol"), "and another after the first was left");
+  WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+  asked.at(0)(workspace::LspClient::PrepareRename{});
+  WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+  Expect(WorkspaceShellTestAccess::PromptSurfaceVisible(shell), "the first one's late answer does not close the second");
 }
 
 void TestWorkspaceShellServerApplyEditEditsOpenAndClosedFiles() {
@@ -9316,6 +9383,10 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellQuickSuggestionsAskOncePerWord);
   AddTest(tests, "WorkspaceShell/QuickSuggestionsWithNothingToOfferStayHidden",
           TestWorkspaceShellQuickSuggestionsWithNothingToOfferStayHidden);
+  AddTest(tests, "WorkspaceShell/AWordTypedWhereAnotherWasIsAskedAbout",
+          TestWorkspaceShellAWordTypedWhereAnotherWasIsAskedAbout);
+  AddTest(tests, "WorkspaceShell/ACompletionAnsweredAfterABackspaceReplacesTheWholeWord",
+          TestWorkspaceShellACompletionAnsweredAfterABackspaceReplacesTheWholeWord);
   AddTest(tests, "WorkspaceShell/TriggerCharacterOpensCompletionAtTheCaret",
           TestWorkspaceShellTriggerCharacterOpensCompletionAtTheCaret);
   AddTest(tests, "WorkspaceShell/SignatureHelpFollowsTheCallBeingTyped",

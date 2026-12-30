@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <string>
@@ -40,9 +41,11 @@ class RefactorAssist {
                          const LspClient& client, std::uint64_t revision,
                          LspResult<LspClient::WorkspaceEdit> edit);
   void RequestRenameReach(LspClient& client, const std::filesystem::path& request_path, LspClient::Position position,
+                          std::uint64_t prompt,
                           std::function<void(RenameReach)> reached);
 
   AssistHost& host_;
+  std::uint64_t rename_prompts_ = 0;
 };
 
 }

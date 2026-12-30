@@ -119,6 +119,7 @@ void RefactorAssist::PrepareRenameForCursor(std::function<void(bool, std::string
   if (!prepared) {
     return;
   }
+  const std::uint64_t prompt = ++rename_prompts_;
   const AssistHost::Operations& ops = host_.ops();
   editor::TextViewport* viewport = ops.active_editable_viewport();
   if (viewport == nullptr || viewport->path().empty()) {
@@ -135,27 +136,26 @@ void RefactorAssist::PrepareRenameForCursor(std::function<void(bool, std::string
   ops.ensure_lsp_document_open(*viewport, *client, viewport->language_id());
   client->RequestPrepareRenameAsync(
       FileUriForPath(request_path), position,
-      [this, client, request_path, position, prepared = std::move(prepared), reached = std::move(reached)](
+      [this, client, request_path, position, prompt, prepared = std::move(prepared), reached = std::move(reached)](
           LspResult<LspClient::PrepareRename> result) mutable {
-        if (host_.IsStale(request_path)) {
-          return;
-        }
-        if (!result.has_value()) {
+        if (host_.IsStale(request_path) || prompt != rename_prompts_ || !result.has_value()) {
           return;
         }
         prepared(result->can_rename, result->placeholder);
         if (result->can_rename && reached) {
-          RequestRenameReach(*client, request_path, position, std::move(reached));
+          RequestRenameReach(*client, request_path, position, prompt, std::move(reached));
         }
       });
 }
 
 void RefactorAssist::RequestRenameReach(LspClient& client, const std::filesystem::path& request_path,
-                                        LspClient::Position position, std::function<void(RenameReach)> reached) {
+                                        LspClient::Position position, std::uint64_t prompt,
+                                        std::function<void(RenameReach)> reached) {
   client.RequestFindReferencesAsync(
       FileUriForPath(request_path), position, true,
-      [this, request_path, reached = std::move(reached)](LspResult<std::vector<LspClient::Location>> locations) {
-        if (host_.IsStale(request_path) || !locations.has_value() || locations->empty()) {
+      [this, request_path, prompt,
+       reached = std::move(reached)](LspResult<std::vector<LspClient::Location>> locations) {
+        if (host_.IsStale(request_path) || prompt != rename_prompts_ || !locations.has_value() || locations->empty()) {
           return;
         }
         std::vector<std::string_view> uris;
