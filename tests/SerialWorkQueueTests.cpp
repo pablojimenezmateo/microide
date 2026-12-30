@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <future>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -238,6 +239,35 @@ void TestDurableJobSurvivesCancelNotDrain() {
   Expect(writes.load() == 1, "Drain drops even a durable job (it reaches idle by cancelling)");
 }
 
+void TestFinishingWaitsForDurableJobsOnlyAndNoLongerThanItsDeadline() {
+  std::promise<void> refresh_started;
+  std::promise<void> release_refresh;
+  std::promise<void> release_write;
+  std::atomic<int> refreshes{0};
+  std::atomic<int> writes{0};
+  SerialWorkQueue queue(SerialWorkQueue::StartMode::kEager);
+  queue.Post([&] {
+    refresh_started.set_value();
+    release_refresh.get_future().wait();
+  });
+  refresh_started.get_future().wait();
+  queue.PostLatest("refresh", [&refreshes] { refreshes.fetch_add(1); });
+  const auto never = std::chrono::steady_clock::time_point::max();
+  Expect(queue.FinishDurable(never), "with no durable job there is nothing to wait for, whatever runs");
+
+  queue.PostDurable([&] {
+    release_write.get_future().wait();
+    writes.fetch_add(1);
+  });
+  Expect(!queue.FinishDurable(std::chrono::steady_clock::now()), "a durable job behind a running one is waited for");
+  release_refresh.set_value();
+  Expect(!queue.FinishDurable(std::chrono::steady_clock::now()), "and so is a durable job that cannot end");
+  release_write.set_value();
+  Expect(queue.FinishDurable(std::chrono::steady_clock::now() + std::chrono::hours(1)), "until it has run");
+  Expect(writes.load() == 1, "its work is done when the wait returns");
+  Expect(refreshes.load() == 0, "and what is not durable was dropped");
+}
+
 void TestHookBalanceAcrossAllPaths() {
   std::atomic<int> enqueued{0};
   std::atomic<int> completed{0};
@@ -465,6 +495,8 @@ void RegisterSerialWorkQueueTests(std::vector<TestCase>& tests) {
   AddTest(tests, "SerialWorkQueue/PostLatestCollapsesQueued",
           TestPostLatestCollapsesQueuedButNotStarted);
   AddTest(tests, "SerialWorkQueue/PostFrontJumpsTheQueue", TestPostFrontJumpsTheQueue);
+  AddTest(tests, "SerialWorkQueue/FinishingWaitsForDurableJobsOnlyAndNoLongerThanItsDeadline",
+          TestFinishingWaitsForDurableJobsOnlyAndNoLongerThanItsDeadline);
   AddTest(tests, "SerialWorkQueue/DurableJobSurvivesCancelNotDrain", TestDurableJobSurvivesCancelNotDrain);
   AddTest(tests, "SerialWorkQueue/CancelSkipsQueuedJobs", TestCancelSkipsQueuedJobs);
   AddTest(tests, "SerialWorkQueue/HookBalanceAcrossAllPaths", TestHookBalanceAcrossAllPaths);

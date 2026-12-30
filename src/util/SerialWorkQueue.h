@@ -47,6 +47,8 @@ class SerialWorkQueue {
 
   void Cancel();
 
+  [[nodiscard]] bool FinishDurable(std::chrono::steady_clock::time_point deadline);
+
   void Drain();
 
   void Flush();
@@ -80,6 +82,7 @@ class SerialWorkQueue {
   std::condition_variable cv_;
   std::condition_variable key_settled_;
   std::string running_key_;
+  bool running_durable_ = false;
   std::list<Job> queue_;
   std::unordered_map<std::string, JobIter> keyed_index_;
   std::thread worker_;

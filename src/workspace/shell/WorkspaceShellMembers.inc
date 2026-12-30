@@ -83,7 +83,7 @@
   void ApplyControlSpec(const ControlSpec& spec);
   void ForceStartControlChannel();
   void ApplyStartupSettingOverrides();
-  void Shutdown();
+  void Shutdown(std::chrono::milliseconds background_work_budget = std::chrono::seconds(2));
   void SetRenderBackendInfo(std::string driver_name, bool is_gpu) {
     context_.render_driver_name = std::move(driver_name);
     context_.render_is_gpu = is_gpu;

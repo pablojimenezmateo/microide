@@ -1,6 +1,7 @@
 #include "util/SerialWorkQueue.h"
 #include "util/ThreadName.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdio>
 #include <exception>
@@ -136,6 +137,14 @@ void SerialWorkQueue::Cancel() {
   key_settled_.notify_all();
 }
 
+bool SerialWorkQueue::FinishDurable(const std::chrono::steady_clock::time_point deadline) {
+  Cancel();
+  std::unique_lock lock(mutex_);
+  return key_settled_.wait_until(lock, deadline, [this] {
+    return !running_durable_ && std::none_of(queue_.begin(), queue_.end(), [](const Job& job) { return job.durable; });
+  });
+}
+
 void SerialWorkQueue::Drain() {
   std::promise<void> barrier;
   std::future<void> drained = barrier.get_future();
@@ -247,6 +256,7 @@ void SerialWorkQueue::WorkerMain() {
       job = std::move(*front);
       queue_.pop_front();
       running_key_ = job.key;
+      running_durable_ = job.durable;
     }
     if (job.task && (!job.cancelled || job.run_even_if_cancelled)) {
       try {
@@ -260,6 +270,7 @@ void SerialWorkQueue::WorkerMain() {
     {
       std::lock_guard lock(mutex_);
       running_key_.clear();
+      running_durable_ = false;
     }
     key_settled_.notify_all();
     util::InvokeIfSet(hooks_.on_complete);

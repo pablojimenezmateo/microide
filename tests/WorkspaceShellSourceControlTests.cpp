@@ -286,6 +286,26 @@ void TestWorkspaceShellGitSidebarContextMenuActionsActOnSelectedEntry() {
          "the discard context-menu action should open a confirmation prompt");
 }
 
+void TestWorkspaceShellAQuitWaitsForTheGitWorkItWasAskedFor() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  const std::filesystem::path source = root / "stashed.txt";
+  WriteFile(source, "one\n");
+  InitializeGitRepo(root);
+  CommitAll(root, "quit fixture", "quit fixture");
+  WriteFile(source, "two\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::ShowGitSidebar(shell);
+  Expect(WaitForGitSidebarEntryCount(shell, 1), "the change is listed");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "git-stash"), "the stash is accepted");
+  shell.Shutdown(std::chrono::hours(1));
+  Expect(ReadFile(source) == "one\n" && RunGitCommand(root, {"rev-parse", "--verify", "--quiet", "refs/stash"}) == 0,
+         "the change is stashed once the quit has settled");
+}
+
 void TestWorkspaceShellAFailedStageSaysWhatGitSaidOnce() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "repo";
@@ -2546,6 +2566,8 @@ void RegisterWorkspaceShellSourceControlTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellADiffTabIsMarkedAndItsTooltipNamesBothSides);
   AddTest(tests, "WorkspaceShell/GitSidebarContextMenuActionsActOnSelectedEntry",
           TestWorkspaceShellGitSidebarContextMenuActionsActOnSelectedEntry);
+  AddTest(tests, "WorkspaceShell/AQuitWaitsForTheGitWorkItWasAskedFor",
+          TestWorkspaceShellAQuitWaitsForTheGitWorkItWasAskedFor);
   AddTest(tests, "WorkspaceShell/AFailedStageSaysWhatGitSaidOnce", TestWorkspaceShellAFailedStageSaysWhatGitSaidOnce);
   AddTest(tests, "WorkspaceShell/OpeningGitSidebarEntryAlsoInvalidatesSidebarSelection",
           TestWorkspaceShellOpeningGitSidebarEntryAlsoInvalidatesSidebarSelection);

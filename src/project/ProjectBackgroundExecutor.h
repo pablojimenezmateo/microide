@@ -24,6 +24,10 @@ class ProjectBackgroundExecutor {
 
   void Cancel() { queue_.Cancel(); }
 
+  [[nodiscard]] bool FinishPosted(std::chrono::steady_clock::time_point deadline) {
+    return queue_.FinishDurable(deadline);
+  }
+
   void Drain() { queue_.Drain(); }
 
   void Shutdown(std::chrono::milliseconds deadline = std::chrono::milliseconds(2000)) {

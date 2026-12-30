@@ -400,11 +400,12 @@ bool WorkspaceShell::Initialize(const std::filesystem::path& project_root) {
   return MakeLifecycleCoordinator().Initialize(project_root);
 }
 
-void WorkspaceShell::Shutdown() {
+void WorkspaceShell::Shutdown(const std::chrono::milliseconds background_work_budget) {
   file_io_.gathers.CancelAll();
   file_io_.reads.CancelAllAndFlush();
   file_io_.compare_builds.CancelAllAndFlush();
   file_io_.writes.Flush();
+  (void)project_background_executor_.FinishPosted(std::chrono::steady_clock::now() + background_work_budget);
   if (glue_->notes_sync != nullptr) {
     glue_->notes_sync->Quit();
   }
