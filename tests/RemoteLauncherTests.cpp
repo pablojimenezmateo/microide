@@ -1,6 +1,7 @@
 #include "TestSupport.h"
 
 #include "platform/AsyncSubprocess.h"
+#include "platform/RunCancellation.h"
 #include "project/GitRepository.h"
 #include "project/GitStatusRefresh.h"
 #include "project/ProjectSearchService.h"
@@ -17,6 +18,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <thread>
@@ -351,6 +353,26 @@ void TestRunMapsCwdAndReportsLikeALocalRun() {
   Expect(session.launcher->spawn_count() == 6, "one host process per Run");
 }
 
+void TestACancelledRunEndsItsHostProcess() {
+  Session session;
+  const std::filesystem::path pid_file = session.host / "pid";
+  platform::RunCancellation cancellation;
+  const auto host_pid = [&pid_file] {
+    pid_t pid = 0;
+    std::ifstream(pid_file) >> pid;
+    return pid;
+  };
+  const std::jthread canceller([&] {
+    Await([&] { return host_pid() > 0; }, "the host process runs");
+    cancellation.Cancel();
+  });
+  const auto cancelled =
+      session.launcher->Run({"sh", "-c", "echo $$ > pid; exec sleep 5"},
+                            platform::SubprocessOptions{.cwd = session.local, .cancellation = &cancellation});
+  Expect(cancelled.cancelled && !cancelled.timed_out && !cancelled.success(), "a cancelled run ends and says so");
+  Await([&] { return ::kill(host_pid(), 0) != 0; }, "its host process ends too");
+}
+
 void TestStartAsyncAdoptsAHostProcess() {
   Session session;
   platform::AsyncSubprocess echo;
@@ -665,6 +687,7 @@ void TestRunReturnsWhenTheLinkDrops() {
 void RegisterRemoteLauncherTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteLauncher/PathMapReRootsUnderARootWithATrailingSeparator",
           TestPathMapReRootsUnderARootWithATrailingSeparator);
+  AddTest(tests, "RemoteLauncher/ACancelledRunEndsItsHostProcess", TestACancelledRunEndsItsHostProcess);
   AddTest(tests, "RemoteLauncher/RunMapsCwdAndReportsLikeALocalRun",
           TestRunMapsCwdAndReportsLikeALocalRun);
   AddTest(tests, "RemoteLauncher/OutputOfAProgramBeingRegisteredKeepsItsOrder",
