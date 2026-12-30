@@ -190,7 +190,11 @@ std::optional<TabEntry> PersistenceCoordinator::RestoreMergeTab(
   }
   merge_state.left_divider_fraction = persisted_tab.merge_left_divider_fraction;
   merge_state.right_divider_fraction = persisted_tab.merge_right_divider_fraction;
-  operations_.refresh_merge_tab_derived_state(merge_state);
+  const bool the_output_file_is_the_result =
+      !persisted_tab.dirty_snapshot && merge_state.persisted_output_baseline.has_value();
+  if (!the_output_file_is_the_result) {
+    operations_.refresh_merge_tab_derived_state(merge_state);
+  }
   if (persisted_tab.dirty_snapshot) {
     RestoreTypedMergeResult(persisted_tab, merge_output, merge_state);
   }

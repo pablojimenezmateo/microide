@@ -5360,6 +5360,41 @@ void TestWorkspaceShellRestoreSessionPreservesMergeNavigationState() {
          "merge session restore should preserve the committed conflict choice metadata");
 }
 
+void TestWorkspaceShellRestoreSessionKeepsASavedMergeResult() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  WriteFile(root / "base.txt", "alpha\nshared\n");
+  WriteFile(root / "incoming.txt", "incoming\nshared\n");
+  WriteFile(root / "current.txt", "current\nshared\n");
+  WriteFile(root / "result.txt", "alpha\nshared\n");
+  const std::filesystem::path home = temp_dir.path() / "home";
+  std::filesystem::create_directories(home);
+  ScopedEnvVar scoped_home("HOME", home.string());
+  ScopedAppHomes scoped_app_homes(temp_dir.path() / "xdg-state-home", temp_dir.path() / "xdg-config-home");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  Expect(WorkspaceShellTestAccess::OpenMergeEditor(shell, root / "base.txt", root / "incoming.txt",
+                                                   root / "current.txt", root / "result.txt"),
+         "the merge opens");
+  auto& result = WorkspaceShellTestAccess::ActiveMerge(shell).result_viewport;
+  result.MoveCursorTo(0, 0);
+  result.InsertText("typed by hand ");
+  const std::string typed = result.SerializeDocumentText();
+  Expect(WorkspaceShellTestAccess::SaveTab(shell, 0) && ReadFile(root / "result.txt") == typed && !result.dirty(),
+         "the merge's result is saved");
+  WorkspaceShellTestAccess::SaveSessionState(shell);
+
+  WorkspaceShell restored;
+  WorkspaceShellTestAccess::SetProjectRoot(restored, root);
+  Expect(WorkspaceShellTestAccess::RestoreSessionState(restored), "the session is restored");
+  const auto& reopened = WorkspaceShellTestAccess::ActiveMerge(restored).result_viewport;
+  Expect(reopened.SerializeDocumentText() == typed,
+         "a saved result comes back as its file has it, not rebuilt from the choices: '" +
+             reopened.SerializeDocumentText() + "'");
+  Expect(!reopened.dirty(), "and has nothing to save");
+}
+
 void TestWorkspaceShellRestoreSessionRoundTripsMultiHunkMergeChoices() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -6243,6 +6278,8 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellRestoreSessionKeepsEveryTabItCouldOpen);
   AddTest(tests, "WorkspaceShell/RestoreSessionPreservesMergeNavigationState",
           TestWorkspaceShellRestoreSessionPreservesMergeNavigationState);
+  AddTest(tests, "WorkspaceShell/RestoreSessionKeepsASavedMergeResult",
+          TestWorkspaceShellRestoreSessionKeepsASavedMergeResult);
   AddTest(tests, "WorkspaceShell/RestoreSessionRoundTripsMultiHunkMergeChoices",
           TestWorkspaceShellRestoreSessionRoundTripsMultiHunkMergeChoices);
   AddTest(tests, "WorkspaceShell/RestoreSessionDefersInactiveCleanEditorTabs",
