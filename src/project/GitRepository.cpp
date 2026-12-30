@@ -371,7 +371,7 @@ GitChange GitRepository::Unstage(const std::filesystem::path& relative_path,
       return Mutate({"restore", "--staged", "--", rename_source->generic_string(), relative_path.generic_string()});
     }
   }
-  if (FileExistsAtRevision(relative_path)) {
+  if (HasHeadCommit()) {
     return Mutate({"restore", "--staged", "--", relative_path.generic_string()});
   }
   return Mutate({"rm", "--cached", "--", relative_path.generic_string()});
@@ -410,11 +410,15 @@ GitChange GitRepository::StageAll() const {
 }
 
 GitChange GitRepository::DiscardAll(bool remove_untracked) const {
-  const std::vector<std::vector<std::string>> steps =
-      HasHeadCommit()
-          ? std::vector<std::vector<std::string>>{{"reset", "--quiet", "HEAD", "--", "."},
-                                                  {"restore", "--source=HEAD", "--worktree", "--", "."}}
-          : std::vector<std::vector<std::string>>{{"rm", "-r", "-f", "--cached", "--ignore-unmatch", "--", "."}};
+  std::vector<std::vector<std::string>> steps;
+  if (HasHeadCommit()) {
+    steps.push_back({"reset", "--quiet", "HEAD", "--", "."});
+    if (!Execute({"ls-tree", "--name-only", "HEAD"}).output.empty()) {
+      steps.push_back({"restore", "--source=HEAD", "--worktree", "--", "."});
+    }
+  } else {
+    steps.push_back({"rm", "-r", "-f", "--cached", "--ignore-unmatch", "--", "."});
+  }
   for (const std::vector<std::string>& step : steps) {
     if (GitChange done = Mutate(step); !done.ok) {
       return done;

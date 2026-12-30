@@ -555,6 +555,40 @@ void TestGitUnstageStagedRenameResetsBothSides() {
          "unstage keeps the renamed file in the working tree");
 }
 
+void TestUnstagingASubmoduleLeavesItInTheIndex() {
+  TemporaryDirectory temp_dir;
+  const auto library = temp_dir.path() / "library";
+  InitializeGitRepo(library);
+  WriteFile(library / "a.txt", "one\n");
+  CommitAll(library, "one", "library commit");
+  const auto repo_path = temp_dir.path() / "repo";
+  InitializeGitRepo(repo_path);
+  RequireGitCommandSuccess(repo_path, {"-c", "protocol.file.allow=always", "submodule", "add", library.string(), "sub"},
+                           "add the submodule");
+  CommitAll(repo_path, "base", "base");
+  WriteFile(repo_path / "sub/a.txt", "two\n");
+  CommitAll(repo_path / "sub", "two", "commit in the submodule");
+  RequireGitCommandSuccess(repo_path, {"add", "sub"}, "stage the bump");
+
+  GitRepository repo(repo_path, microide::platform::LocalProcessLauncher());
+  Expect(repo.Unstage("sub").ok, "the bump is unstaged");
+  const auto entries = RequireWorkingTreeEntries(repo_path);
+  Expect(entries.size() == 1 && !entries.front().staged, "the submodule is changed, and nothing is staged");
+}
+
+void TestDiscardingEverythingAfterAnEmptyFirstCommit() {
+  TemporaryDirectory temp_dir;
+  const auto repo_path = temp_dir.path() / "repo";
+  InitializeGitRepo(repo_path);
+  RequireGitCommandSuccess(repo_path, {"commit", "--allow-empty", "-m", "start"}, "an empty first commit");
+  WriteFile(repo_path / "a.txt", "one\n");
+  RequireGitCommandSuccess(repo_path, {"add", "a.txt"}, "stage a file");
+  GitRepository repo(repo_path, microide::platform::LocalProcessLauncher());
+  const auto done = repo.DiscardAll(true);
+  Expect(done.ok, "everything is discarded: " + done.reason);
+  Expect(RequireWorkingTreeEntries(repo_path).empty(), "nothing is left");
+}
+
 void TestGitDiscardRefusesAnUnstattableTarget() {
   if (::geteuid() == 0) {
     std::fprintf(stderr,
@@ -1386,6 +1420,8 @@ void RegisterGitServiceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "Git/StageHonorsLiteralPathspecs", TestGitStageHonorsLiteralPathspecs);
   AddTest(tests, "Git/DiscardStagedRenameRestoresSource", TestGitDiscardStagedRenameRestoresSource);
   AddTest(tests, "Git/DiscardStagedNewFileDeletedOnDisk", TestGitDiscardStagedNewFileDeletedOnDisk);
+  AddTest(tests, "Git/UnstagingASubmoduleLeavesItInTheIndex", TestUnstagingASubmoduleLeavesItInTheIndex);
+  AddTest(tests, "Git/DiscardingEverythingAfterAnEmptyFirstCommit", TestDiscardingEverythingAfterAnEmptyFirstCommit);
   AddTest(tests, "Git/UnstageStagedRenameResetsBothSides", TestGitUnstageStagedRenameResetsBothSides);
   AddTest(tests, "Git/DiscardRefusesAnUnstattableTarget",
           TestGitDiscardRefusesAnUnstattableTarget);
