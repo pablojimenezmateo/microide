@@ -623,7 +623,7 @@ bool TerminalSession::ApplyHostFrame(TerminalHostFrame frame) {
         replaying && host_.mirrored ? ScreenFingerprint(lines_, host_, cursor_row_, cursor_column_) : 0;
     if (frame.has(TerminalHostFrame::kReset)) {
       prediction_.Clear();
-      ForgetHostRows(lines_, scrollback_trim_total_, host_, frame.previous_top);
+      ForgetHostRows(lines_, scrollback_trims_.total, host_, frame.previous_top);
       rows_id_ = NextTerminalRowsId();
     }
     if (alternate != host_.alternate) {
@@ -653,7 +653,7 @@ bool TerminalSession::ApplyHostFrame(TerminalHostFrame frame) {
         consistent = false;
       }
       if (frame.screen_top < frame.previous_top) {
-        TakeBackHostRows(lines_, host_.history, scrollback_trim_total_, frame.previous_top - frame.screen_top);
+        TakeBackHostRows(lines_, host_.history, scrollback_trims_.total, frame.previous_top - frame.screen_top);
       }
       std::uint64_t absolute = frame.previous_top;
       std::size_t next_line = 0;
@@ -670,11 +670,11 @@ bool TerminalSession::ApplyHostFrame(TerminalHostFrame frame) {
             }
             break;
           case TerminalHostRun::Kind::Gap:
-            host_.history.AddGap(scrollback_trim_total_ + lines_.size(), run.count);
+            host_.history.AddGap(scrollback_trims_.total + lines_.size(), run.count);
             lines_.push_back(MakeStatusLine(GapText(host_.history.gaps.back()), true));
             break;
           case TerminalHostRun::Kind::Dropped:
-            DropHostRows(lines_, scrollback_trim_total_, host_.history, lines_.size());
+            DropHostRows(lines_, scrollback_trims_.total, host_.history, lines_.size());
             host_.history.first_line += run.count;
             host_.history.exhausted = true;
             break;
@@ -705,12 +705,12 @@ bool TerminalSession::ApplyHostFrame(TerminalHostFrame frame) {
     rows_ = frame.rows;
     columns_ = frame.columns;
     if (!alternate) {
-      TrimHostScrollback(lines_, scrollback_trim_total_, host_, max_scrollback_lines_);
+      TrimHostScrollback(lines_, scrollback_trims_.total, host_, max_scrollback_lines_);
     }
     cursor_row_ = lines_.size() - host_.screen_lines + frame.cursor_row;
     cursor_column_ = frame.cursor_column;
     if (consistent) {
-      EndHostOutage(lines_, host_, scrollback_trim_total_, cursor_row_, std::chrono::steady_clock::now());
+      EndHostOutage(lines_, host_, scrollback_trims_.total, cursor_row_, std::chrono::steady_clock::now());
     }
     if (replaying) {
       host_.replay = TerminalHostReplay{.state = TerminalHostReplay::State::Applied,
@@ -720,7 +720,7 @@ bool TerminalSession::ApplyHostFrame(TerminalHostFrame frame) {
     if (host_.announce_reattach && frame.has(TerminalHostFrame::kReset)) {
       host_.announce_reattach = false;
       if (!alternate) {
-        InsertHostRule(lines_, host_, scrollback_trim_total_, cursor_row_,
+        InsertHostRule(lines_, host_, scrollback_trims_.total, cursor_row_,
                        MakeStatusLine("\xe2\x8b\xaf reattached \xe2\x8b\xaf", true));
       }
     }
@@ -793,14 +793,14 @@ void TerminalSession::HostEnded(HostEnd end, std::string_view reason,
       case HostEnd::OpenFailed:
         host_.link_down = true;
         host_.outage.reset();
-        InsertHostRule(lines_, host_, scrollback_trim_total_, cursor_row_,
+        InsertHostRule(lines_, host_, scrollback_trims_.total, cursor_row_,
                        MakeStatusLine("[" + std::string(reason) + "]", false));
         break;
       case HostEnd::TerminalGone:
-        EndHostOutage(lines_, host_, scrollback_trim_total_, cursor_row_, now);
+        EndHostOutage(lines_, host_, scrollback_trims_.total, cursor_row_, now);
         host_.link_down = false;
         program_status_.DropTransient();
-        EndHostScreen(lines_, host_, scrollback_trim_total_, cursor_row_, cursor_column_,
+        EndHostScreen(lines_, host_, scrollback_trims_.total, cursor_row_, cursor_column_,
                       MakeStatusLine("[" + std::string(reason) + ": the shell ended; Enter starts a new one]", false));
         break;
     }

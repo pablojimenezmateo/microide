@@ -35,7 +35,7 @@ struct TerminalSessionTestAccess {
     session.wake_channel_ = 0;
     session.wake_event_pending_ = false;
     session.backend_.reset();
-    session.scrollback_trim_total_ = 0;
+    session.scrollback_trims_.total = 0;
     session.rows_id_ = microide::terminal::NextTerminalRowsId();
     session.snapshot_generation_.Bump();
 #ifdef MICROIDE_TESTING

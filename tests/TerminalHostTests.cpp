@@ -369,6 +369,21 @@ void TestClientMirrorsClearsAndRewrites() {
   mirror.ExpectSame("after rewriting a row in place");
 }
 
+void ReattachFrom(Mirror& mirror, const std::optional<TerminalSession::HostResumePoint>& resume) {
+  mirror.client.ReattachHost(mirror.channel);
+  if (resume.has_value()) {
+    mirror.builder.Resume(resume->screen_top, resume->alternate);
+  } else {
+    mirror.builder.Reset();
+  }
+}
+
+void WriteNumberedLines(Mirror& mirror, int count) {
+  for (int i = 0; i < count; ++i) {
+    mirror.Write("line " + std::to_string(i) + "\r\n");
+  }
+}
+
 void TestClientMirrorsALogAboveAPinnedRow() {
   Mirror mirror(6, 20);
   mirror.Write("\x1b[1;5r\x1b[6;1Hprogress\x1b[1;1H");
@@ -383,6 +398,27 @@ void TestClientMirrorsALogAboveAPinnedRow() {
   Expect(mirror.Sync(), "the last frame applies");
   mirror.ExpectSame("at the end");
   Expect(LineText(mirror.client.SnapshotLines().front()) == "package 0", "the whole log can be scrolled back to");
+}
+
+void TestClearingTheScrollbackClearsTheClientsToo() {
+  Mirror mirror(4, 20);
+  WriteNumberedLines(mirror, 30);
+  mirror.Write("$ clear");
+  Expect(mirror.Sync(), "the first frame applies");
+  for (const char* since : {"", "after 1\r\nafter 2\r\nafter 3\r\nafter 4\r\nafter 5\r\n"}) {
+    WriteNumberedLines(mirror, 30);
+    Expect(mirror.Sync(), "more text is mirrored");
+    mirror.Write(std::string("\x1b[H\x1b[2J\x1b[3J") + since);
+    Expect(mirror.Sync(), "the cleared screen applies");
+    mirror.ExpectSame("after a clear");
+    Expect(mirror.client.LineCount() == mirror.host.LineCount(), "nothing older can be scrolled back to");
+  }
+  WriteNumberedLines(mirror, 30);
+  Expect(mirror.Sync(), "text after the clear is mirrored");
+  const std::size_t kept = mirror.client.LineCount();
+  ReattachFrom(mirror, mirror.client.host_resume_point());
+  Expect(mirror.Sync(), "the terminal is attached again");
+  Expect(mirror.client.LineCount() == kept, "a clear already seen clears nothing again");
 }
 
 void TestClientMirrorsTheAlternateScreen() {
@@ -993,21 +1029,6 @@ void LoseTheLinkPastTheGraceAndType(Mirror& mirror) {
   mirror.client.PasteText("typed");
 }
 
-void ReattachFrom(Mirror& mirror, const std::optional<TerminalSession::HostResumePoint>& resume) {
-  mirror.client.ReattachHost(mirror.channel);
-  if (resume.has_value()) {
-    mirror.builder.Resume(resume->screen_top, resume->alternate);
-  } else {
-    mirror.builder.Reset();
-  }
-}
-
-void WriteNumberedLines(Mirror& mirror, int count) {
-  for (int i = 0; i < count; ++i) {
-    mirror.Write("line " + std::to_string(i) + "\r\n");
-  }
-}
-
 void TestAnOutageLineOutlivesTheWholeScreenSentToAViewThatHadNone() {
   Mirror mirror(4, 100);
   WriteNumberedLines(mirror, 2);
@@ -1275,6 +1296,8 @@ void RegisterTerminalHostTests(std::vector<TestCase>& tests) {
   AddTest(tests, "TerminalHost/ClientMirrorsReverseVideo", TestClientMirrorsReverseVideo);
   AddTest(tests, "TerminalHost/ClientMirrorsThePointerShape", TestClientMirrorsThePointerShape);
   AddTest(tests, "TerminalHost/ClientMirrorsClearsAndRewrites", TestClientMirrorsClearsAndRewrites);
+  AddTest(tests, "TerminalHost/ClearingTheScrollbackClearsTheClientsToo",
+          TestClearingTheScrollbackClearsTheClientsToo);
   AddTest(tests, "TerminalHost/ClientMirrorsALogAboveAPinnedRow", TestClientMirrorsALogAboveAPinnedRow);
   AddTest(tests, "TerminalHost/ClientMirrorsTheAlternateScreen", TestClientMirrorsTheAlternateScreen);
   AddTest(tests, "TerminalHost/ClientMirrorsAResize", TestClientMirrorsAResize);

@@ -57,13 +57,13 @@ void TerminalSession::PrependHostHistory(std::uint64_t first, HostHistoryPage pa
       return;
     }
     if (use_alternate_screen_ || first + lines.size() != host_.history.first_line ||
-        lines.size() > scrollback_trim_total_) {
+        lines.size() > scrollback_trims_.total) {
       return;
     }
     const std::size_t count = lines.size();
     lines_.insert(lines_.begin(), std::make_move_iterator(lines.begin()),
                   std::make_move_iterator(lines.end()));
-    scrollback_trim_total_ -= count;
+    scrollback_trims_.total -= count;
     cursor_row_ += count;
     host_.history.first_line = first;
     AdvanceSnapshotGenerationLocked();
@@ -82,7 +82,7 @@ void TerminalSession::RequestHostGapFill(std::size_t first_row, std::size_t rows
     if (host_.channel == nullptr || !host_.mirrored || use_alternate_screen_) {
       return;
     }
-    const std::uint64_t first = scrollback_trim_total_ + first_row;
+    const std::uint64_t first = scrollback_trims_.total + first_row;
     const std::uint64_t end = first + rows;
     for (TerminalHostHistory::Gap& gap : host_.history.gaps) {
       if (gap.row >= end) {
@@ -94,7 +94,7 @@ void TerminalSession::RequestHostGapFill(std::size_t first_row, std::size_t rows
       if (gap.fill_in_flight) {
         return;
       }
-      before = host_.history.HostIndexOfRow(gap.row, scrollback_trim_total_) + gap.count;
+      before = host_.history.HostIndexOfRow(gap.row, scrollback_trims_.total) + gap.count;
       count = static_cast<std::size_t>(std::min<std::uint64_t>(gap.count, kPageLines));
       gap.fill_in_flight = true;
       gap_id = gap.id;
@@ -138,19 +138,19 @@ void TerminalSession::FillHostGap(std::uint64_t gap_id, std::uint64_t before, st
       gap_it->unfillable = true;
       std::deque<TerminalLine>& primary =
           host_.alternate && host_.primary_stash.has_value() ? *host_.primary_stash : lines_;
-      const std::uint64_t row = gap_it->row - scrollback_trim_total_;
+      const std::uint64_t row = gap_it->row - scrollback_trims_.total;
       if (row < primary.size()) {
         primary[static_cast<std::size_t>(row)] = MakeStatusLine(GapText(*gap_it), true);
         AdvanceSnapshotGenerationLocked();
       }
     } else {
       const std::uint64_t gap_end =
-          host_.history.HostIndexOfRow(gap_it->row, scrollback_trim_total_) + gap_it->count;
+          host_.history.HostIndexOfRow(gap_it->row, scrollback_trims_.total) + gap_it->count;
       if (use_alternate_screen_ || before != gap_end || first + lines.size() != gap_end ||
           lines.size() > gap_it->count) {
         return;
       }
-      const std::size_t at = static_cast<std::size_t>(gap_it->row - scrollback_trim_total_);
+      const std::size_t at = static_cast<std::size_t>(gap_it->row - scrollback_trims_.total);
       const std::uint64_t gap_row = gap_it->row;
       const std::size_t count = lines.size();
       std::uint64_t added = 0;
@@ -175,7 +175,7 @@ void TerminalSession::FillHostGap(std::uint64_t gap_id, std::uint64_t before, st
       cursor_row_ += added;
       host_.history.RecordRowShift(gap_row, added);
       const std::size_t before_trim = lines_.size();
-      TrimHostScrollback(lines_, scrollback_trim_total_, host_, max_scrollback_lines_);
+      TrimHostScrollback(lines_, scrollback_trims_.total, host_, max_scrollback_lines_);
       cursor_row_ -= before_trim - lines_.size();
       AdvanceSnapshotGenerationLocked();
     }
@@ -207,16 +207,16 @@ std::uint64_t TerminalSession::CaptureHostHistory(std::uint64_t before, std::siz
   std::scoped_lock lock(mutex_);
   out.clear();
   const std::deque<TerminalLine>& primary = use_alternate_screen_ ? primary_screen_.lines : lines_;
-  const std::uint64_t held_end = scrollback_trim_total_ + primary.size();
+  const std::uint64_t held_end = scrollback_trims_.total + primary.size();
   const std::uint64_t end = std::min(before, held_end);
-  if (end <= scrollback_trim_total_) {
+  if (end <= scrollback_trims_.total) {
     return end;
   }
   const std::uint64_t first =
-      std::max<std::uint64_t>(scrollback_trim_total_, end > count ? end - count : 0);
+      std::max<std::uint64_t>(scrollback_trims_.total, end > count ? end - count : 0);
   out.reserve(static_cast<std::size_t>(end - first));
   for (std::uint64_t absolute = first; absolute < end; ++absolute) {
-    TerminalLine& line = out.emplace_back(primary[static_cast<std::size_t>(absolute - scrollback_trim_total_)]);
+    TerminalLine& line = out.emplace_back(primary[static_cast<std::size_t>(absolute - scrollback_trims_.total)]);
     for (TerminalCell& cell : line.cells) {
       cell.extra = 0;
     }
@@ -251,7 +251,7 @@ void TerminalSession::CaptureForHost(std::uint64_t from, std::size_t max_lines_b
   header.cursor_shape = cursor_shape_;
 
   const std::size_t screen_row = PrimaryScreenTopLocked();
-  const std::uint64_t screen_top = use_alternate_screen_ ? 0 : scrollback_trim_total_ + screen_row;
+  const std::uint64_t screen_top = use_alternate_screen_ ? 0 : scrollback_trims_.total + screen_row;
   header.screen_top = screen_top;
   header.cursor_row = static_cast<std::uint32_t>(std::min<std::size_t>(
       cursor_row_ >= screen_row ? cursor_row_ - screen_row : 0, header.rows - 1));
@@ -270,14 +270,16 @@ void TerminalSession::CaptureForHost(std::uint64_t from, std::size_t max_lines_b
   }
   header.program_status = program_status_.ChangedSince(known_program_status_generation, out.program_status_generation);
 
-  std::uint64_t first = use_alternate_screen_ ? 0 : std::max(from, scrollback_trim_total_);
+  out.scrollback_clears = scrollback_trims_.clears;
+  out.scrollback_cleared_before = scrollback_trims_.cleared_before;
+  std::uint64_t first = use_alternate_screen_ ? 0 : std::max(from, scrollback_trims_.total);
   if (!use_alternate_screen_ && screen_top - std::min(first, screen_top) > max_lines_before_screen) {
     first = screen_top - max_lines_before_screen;
   }
   first = std::min(first, screen_top);
   const std::size_t begin = use_alternate_screen_
                                 ? 0
-                                : static_cast<std::size_t>(first - scrollback_trim_total_);
+                                : static_cast<std::size_t>(first - scrollback_trims_.total);
   out.first_line = first;
   out.lines.resize(lines_.size() - begin);
   for (std::size_t i = begin; i < lines_.size(); ++i) {

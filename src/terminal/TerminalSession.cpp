@@ -346,7 +346,7 @@ std::size_t TerminalSession::LineCount() const {
 
 std::uint64_t TerminalSession::ScrollbackTrimTotal() const {
   std::scoped_lock lock(mutex_);
-  return scrollback_trim_total_;
+  return scrollback_trims_.total;
 }
 
 std::vector<TerminalLine> TerminalSession::SnapshotLines() const {

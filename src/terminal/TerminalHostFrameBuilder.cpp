@@ -23,6 +23,7 @@ void TerminalHostFrameBuilder::Resume(std::uint64_t screen_top, bool alternate) 
   reset_ = false;
   primary_top_ = screen_top;
   alternate_ = alternate;
+  scrollback_clears_.reset();
 }
 
 std::size_t TerminalHostFrameBuilder::EstimateLineBytes(const TerminalLine& line) {
@@ -35,6 +36,11 @@ bool TerminalHostFrameBuilder::UpToDate(const TerminalSession::HostCapture& capt
          capture.header.title.value_or(std::string()) == title_ &&
          capture.header.working_directory.value_or(std::string()) == working_directory_ &&
          capture.header.exit_code.value_or(0) == exit_code_;
+}
+
+bool TerminalHostFrameBuilder::ClearedSinceLastFrame(const TerminalSession::HostCapture& capture) const {
+  return scrollback_clears_.has_value() ? capture.scrollback_clears != *scrollback_clears_
+                                        : capture.scrollback_cleared_before > primary_top_;
 }
 
 std::size_t TerminalHostFrameBuilder::Build(const TerminalSession::HostCapture& capture,
@@ -88,7 +94,13 @@ std::size_t TerminalHostFrameBuilder::Build(const TerminalSession::HostCapture& 
         frame.scrollback.push_back(TerminalHostRun{.kind = kind, .count = 1});
       }
     };
-    for (std::uint64_t absolute = previous; absolute < screen_top; ++absolute) {
+    std::uint64_t unsent = previous;
+    if (!reset_ && ClearedSinceLastFrame(capture)) {
+      unsent = std::max(previous, std::min(capture.scrollback_cleared_before, screen_top));
+      frame.scrollback.push_back(TerminalHostRun{.kind = TerminalHostRun::Kind::Dropped, .count = unsent - previous});
+    }
+    scrollback_clears_ = capture.scrollback_clears;
+    for (std::uint64_t absolute = unsent; absolute < screen_top; ++absolute) {
       if (absolute < first) {
         append(drops_past_scrollback_ ? TerminalHostRun::Kind::Dropped : TerminalHostRun::Kind::Gap);
         continue;

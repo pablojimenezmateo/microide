@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -32,6 +33,9 @@ class TerminalHostFrameBuilder {
 
  private:
   bool reset_ = true;
+  bool ClearedSinceLastFrame(const TerminalSession::HostCapture& capture) const;
+
+  std::optional<std::uint64_t> scrollback_clears_ = 0;
   bool drops_past_scrollback_ = false;
   bool alternate_ = false;
   std::uint64_t primary_top_ = 0;

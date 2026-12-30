@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <string_view>
 
@@ -18,6 +19,12 @@ struct TerminalCharsets {
 };
 
 std::string_view DecSpecialGraphicsGlyph(unsigned char byte);
+
+struct TerminalScrollbackTrims {
+  std::uint64_t total = 0;
+  std::uint64_t clears = 0;
+  std::uint64_t cleared_before = 0;
+};
 
 struct TerminalScreenState {
   std::deque<TerminalLine> lines = {TerminalLine{}};

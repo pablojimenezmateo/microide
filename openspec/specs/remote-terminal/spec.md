@@ -36,7 +36,7 @@ The host SHALL send `term/screen` deltas of the visible screen, coalesced to at 
 - **THEN** the client's Agents view lists it as a remote agent that needs the user, and an unchanged table is not sent again
 
 ### Requirement: A host program's editor is the client's
-The server SHALL give its shells an `EDITOR` that hands the file a program runs it on to the client attached to that terminal: `term/edit {handle, path, line, text}` from the helper, delivered as one frame's `edit` to the client that typed last among those whose wire version carries it, and left unanswered until that client's `term/edit-done {token, text?}`. The client SHALL open the text in an editor tab on a private copy named as the file is, and SHALL send what is saved there when the last view of the copy closes; the helper SHALL then write the host file in place only when the text differs, and exit 0. A save alone SHALL NOT release the program. The request SHALL survive a dropped link, the client answering on its next connect; it SHALL end with a failing helper when that client leaves the terminal deliberately (`term/detach`, `term/close`), and SHALL be withdrawn when the helper exits. Whatever the forwarder cannot serve -- no capable client attached, more than one file, an option it does not know, a file that is not UTF-8 text of at most 1 MiB -- SHALL run the terminal's own editor with the same arguments. The server SHALL set `EDITOR` only, so a shell profile's `EDITOR` or `VISUAL` wins.
+The server SHALL give its shells an `EDITOR` that hands the file a program runs it on to the client attached to that terminal: `term/edit {handle, path, line, text}` from the helper, delivered as one frame's `edit` to the client that typed last among those whose wire version carries it, and left unanswered until that client's `term/edit-done {token, text?}`. The client SHALL open the text in an editor tab on a private copy named as the file is, and SHALL send what is saved there when the last view of the copy closes; the helper SHALL then write the host file in place only when the text differs, and exit 0. A save alone SHALL NOT release the program. The request SHALL survive a dropped link: it is handed again, under its token, to the next connection that attaches the terminal, and a client that already has it open ignores the repeat and answers on its next connect; it SHALL end with a failing helper when that client leaves the terminal deliberately (`term/detach`, `term/close`), and SHALL be withdrawn when the helper exits. Whatever the forwarder cannot serve -- no capable client attached, more than one file, an option it does not know, a file that is not UTF-8 text of at most 1 MiB -- SHALL run the terminal's own editor with the same arguments. The server SHALL set `EDITOR` only, so a shell profile's `EDITOR` or `VISUAL` wins.
 
 #### Scenario: A commit message is written in a tab
 - **WHEN** `git commit` runs in a host terminal with a client attached
@@ -75,6 +75,10 @@ Each host terminal SHALL keep its scrollback on the host, sized by `terminal.scr
 #### Scenario: Reattach from a different machine shows history
 - **WHEN** a client with no local scrollback attaches to a terminal with 5,000 lines of history
 - **THEN** the screen and the last 500 lines paint within two round trips, and scrolling up fetches older pages without blocking the shell thread
+
+#### Scenario: Clearing the scrollback on the host clears the client's
+- **WHEN** `clear` ends with `CSI 3 J` in a host terminal
+- **THEN** the next frame tells the client to drop the history it holds, and scrolling up shows nothing from before it
 
 #### Scenario: A burst longer than the scrollback lands in one frame
 - **WHEN** `seq 1 5000` runs in a host terminal with 2,000 lines of scrollback and lands within one frame tick

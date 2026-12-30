@@ -301,7 +301,7 @@ class TerminalSession {
   std::size_t rows_ = 24;
   std::size_t columns_ = 80;
   std::size_t max_scrollback_lines_ = 2000;
-  std::uint64_t scrollback_trim_total_ = 0;
+  TerminalScrollbackTrims scrollback_trims_;
   std::uint64_t rows_id_ = NextTerminalRowsId();
   std::size_t cursor_row_ = 0;
   std::size_t cursor_column_ = 0;

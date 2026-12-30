@@ -22,16 +22,16 @@ TerminalSearchScan TerminalSession::FindMatches(const TerminalSearchQuery& query
   scan.line_count = lines_.size();
   scan.position = {.rows_id = rows_id_,
                    .row_shift_sequence = host_.history.row_shift_sequence,
-                   .trim_total = scrollback_trim_total_,
+                   .trim_total = scrollback_trims_.total,
                    .settled_row_end = PrimaryScreenTopLocked()};
   scan.full_rescan = scanned.rows_id != rows_id_ ||
                      scanned.row_shift_sequence != scan.position.row_shift_sequence ||
-                     scanned.trim_total > scrollback_trim_total_;
+                     scanned.trim_total > scrollback_trims_.total;
   std::size_t start_row = 0;
   if (scan.full_rescan) {
     matches.clear();
   } else {
-    scan.rows_trimmed = static_cast<std::size_t>(scrollback_trim_total_ - scanned.trim_total);
+    scan.rows_trimmed = static_cast<std::size_t>(scrollback_trims_.total - scanned.trim_total);
     const std::size_t settled = std::max(scanned.settled_row_end, scan.rows_trimmed) - scan.rows_trimmed;
     start_row = std::min(settled, scan.position.settled_row_end);
     std::erase_if(matches, [&](const TerminalSearchMatch& match) {

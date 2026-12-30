@@ -212,10 +212,10 @@ void TerminalSession::AdvanceCursorRowLocked(bool wrapped_from_previous) {
 std::uint64_t TerminalSession::VisitCompletedLines(std::uint64_t from, std::size_t at_most,
                                                    const std::function<void(const TerminalLine& line)>& visit) const {
   std::scoped_lock lock(mutex_);
-  const std::uint64_t end = scrollback_trim_total_ + std::min(cursor_row_, lines_.size());
-  const std::uint64_t first = std::max({from, scrollback_trim_total_, end - std::min<std::uint64_t>(end, at_most)});
+  const std::uint64_t end = scrollback_trims_.total + std::min(cursor_row_, lines_.size());
+  const std::uint64_t first = std::max({from, scrollback_trims_.total, end - std::min<std::uint64_t>(end, at_most)});
   for (std::uint64_t line = first; line < end; ++line) {
-    visit(lines_[static_cast<std::size_t>(line - scrollback_trim_total_)]);
+    visit(lines_[static_cast<std::size_t>(line - scrollback_trims_.total)]);
   }
   return end;
 }
@@ -472,6 +472,7 @@ void TerminalSession::EraseInDisplayLocked(int mode) {
       break;
     case 3: {
       if (!use_alternate_screen_) {
+        ++scrollback_trims_.clears;
         const std::size_t visible = std::max<std::size_t>(1, rows_);
         if (lines_.size() > visible) {
           const std::size_t trim_count = lines_.size() - visible;
@@ -480,8 +481,9 @@ void TerminalSession::EraseInDisplayLocked(int mode) {
           lines_.erase(lines_.begin(),
                        lines_.begin() + static_cast<std::ptrdiff_t>(trim_count));
           cursor_row_ = cursor_row_ > trim_count ? cursor_row_ - trim_count : 0;
-          scrollback_trim_total_ += static_cast<std::uint64_t>(trim_count);
+          scrollback_trims_.total += static_cast<std::uint64_t>(trim_count);
         }
+        scrollback_trims_.cleared_before = scrollback_trims_.total;
       }
       break;
     }
@@ -653,7 +655,7 @@ void TerminalSession::TrimScrollbackLocked() {
                                  lines_.begin() + static_cast<std::ptrdiff_t>(trim_count));
   lines_.erase(lines_.begin(), lines_.begin() + static_cast<std::ptrdiff_t>(trim_count));
   cursor_row_ = cursor_row_ > trim_count ? cursor_row_ - trim_count : 0;
-  scrollback_trim_total_ += static_cast<std::uint64_t>(trim_count);
+  scrollback_trims_.total += static_cast<std::uint64_t>(trim_count);
   if (lines_.empty()) {
     lines_.push_back(TerminalLine{});
   }
