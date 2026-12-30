@@ -378,6 +378,14 @@ std::optional<GitBranchReference> ResolveGitBaseReference(
   return std::nullopt;
 }
 
+std::string GitMergeBase(const std::filesystem::path& root, const platform::ProcessLauncher& launcher,
+                         std::string_view first, std::string_view second) {
+  GitRepository::CommandResult result =
+      GitRepository(root, launcher).Execute({"merge-base", "--end-of-options", first, second});
+  util::TrimTrailingLineEndings(&result.output);
+  return result.success() ? std::move(result.output) : std::string();
+}
+
 std::vector<GitBranchFileEntry> ParseGitBranchDiffNameStatusZ(std::string_view output) {
   std::vector<GitBranchFileEntry> entries;
   const std::vector<std::string_view> tokens =
@@ -392,8 +400,10 @@ std::vector<GitBranchFileEntry> ParseGitBranchDiffNameStatusZ(std::string_view o
     }
     const char code = status_token.front();
     std::string_view path_token = tokens[i++];
+    std::string_view old_path;
     if ((code == 'R' || code == 'C') && i < tokens.size()) {
       if (!tokens[i].empty()) {
+        old_path = path_token;
         path_token = tokens[i];
       }
       ++i;
@@ -403,6 +413,7 @@ std::vector<GitBranchFileEntry> ParseGitBranchDiffNameStatusZ(std::string_view o
     }
     entries.push_back(GitBranchFileEntry{
         .relative_path = std::filesystem::path(std::string(path_token)).lexically_normal(),
+        .old_path = std::filesystem::path(std::string(old_path)).lexically_normal(),
         .status = GitPorcelainParser::StatusFromDiffCode(code),
     });
   }
@@ -412,6 +423,30 @@ std::vector<GitBranchFileEntry> ParseGitBranchDiffNameStatusZ(std::string_view o
     return lhs.relative_path.native() < rhs.relative_path.native();
   });
   return entries;
+}
+
+std::optional<std::filesystem::path> GitRenameSource(const std::filesystem::path& root,
+                                                     const platform::ProcessLauncher& launcher,
+                                                     const std::filesystem::path& absolute_path,
+                                                     const std::string& from_ref,
+                                                     const std::optional<std::string>& to_ref) {
+  const GitRepository repo(root, launcher);
+  const auto relative = repo.ToRelative(absolute_path);
+  if (!relative.has_value()) {
+    return std::nullopt;
+  }
+  std::vector<std::string> arguments{"diff", "--name-status", "-z", "--find-renames", "--diff-filter=R",
+                                     "--end-of-options", from_ref};
+  if (to_ref.has_value()) {
+    arguments.push_back(*to_ref);
+  }
+  const auto result = repo.Execute(arguments);
+  if (!result.success()) {
+    return std::nullopt;
+  }
+  const std::vector<GitBranchFileEntry> renamed = ParseGitBranchDiffNameStatusZ(result.output);
+  const auto found = std::ranges::find(renamed, relative->lexically_normal(), &GitBranchFileEntry::relative_path);
+  return found == renamed.end() ? std::nullopt : std::optional(repo.root() / found->old_path);
 }
 
 std::optional<std::vector<GitBranchFileEntry>> CollectGitBranchOutgoingFiles(

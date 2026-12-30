@@ -405,6 +405,10 @@ GitChange GitRepository::Discard(const std::filesystem::path& relative_path,
   return Mutate({"clean", "-f", "--", relative_path.generic_string()});
 }
 
+GitChange GitRepository::DiscardUnstaged(const std::filesystem::path& relative_path) const {
+  return Mutate({"restore", "--worktree", "--", relative_path.generic_string()});
+}
+
 GitChange GitRepository::StageAll() const {
   return Mutate({"add", "-A", "--", "."});
 }

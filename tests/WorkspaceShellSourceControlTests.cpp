@@ -2593,6 +2593,131 @@ void TestWorkspaceShellAFolderOutsideGitSaysSoOnceAndOffersToInitialize() {
          "Changes follows the new repository");
 }
 
+std::optional<std::size_t> GitEntryIndex(WorkspaceShell& shell, const WorkspaceShell::GitSidebarEntry::Section section) {
+  const auto& entries = WorkspaceShellTestAccess::GitSidebarEntries(shell);
+  const auto found = std::ranges::find(entries, section, &WorkspaceShell::GitSidebarEntry::section);
+  return found == entries.end() ? std::nullopt : std::optional<std::size_t>(found - entries.begin());
+}
+
+void TestAPartlyStagedFileIsUnderStagedAndChanged() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  const std::filesystem::path file = root / "a.txt";
+  WriteFile(file, "one\n");
+  InitializeGitRepo(root);
+  CommitAll(root, "base", "base");
+  WriteFile(file, "two\n");
+  RequireGitCommandSuccess(root, {"add", "a.txt"}, "stage the first change");
+  WriteFile(file, "three\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::ShowGitSidebar(shell);
+  Expect(WaitForGitSidebarEntryCount(shell, 2), "the file has a row for each of its two changes");
+  const auto changed = GitEntryIndex(shell, WorkspaceShell::GitSidebarEntry::Section::Changed);
+  Expect(changed.has_value() && GitEntryIndex(shell, WorkspaceShell::GitSidebarEntry::Section::Staged).has_value(),
+         "one under Staged and one under Changed");
+  if (!changed.has_value()) {
+    return;
+  }
+  WorkspaceShellTestAccess::DiscardGitSidebarEntry(shell, *changed);
+  Expect(ReadFile(file) == "two\n", "discarding the unstaged change goes back to what is staged: " + ReadFile(file));
+}
+
+void TestDiscardAllTakesTheNewNameOfAStagedRename() {
+  TemporaryDirectory temp_dir;
+  ScopedEnvVar scoped_xdg_data_home("XDG_DATA_HOME", (temp_dir.path() / "data").string());
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  WriteFile(root / "old.txt", "one\ntwo\nthree\n");
+  InitializeGitRepo(root);
+  CommitAll(root, "base", "base");
+  RequireGitCommandSuccess(root, {"mv", "old.txt", "new.txt"}, "rename");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::ShowGitSidebar(shell);
+  Expect(WaitForGitSidebarEntryCount(shell, 1), "the rename is one row");
+  WorkspaceShellTestAccess::PrepareDiscardAllGitPrompt(shell);
+  WorkspaceShellTestAccess::ConfirmPromptSurface(shell);
+  WorkspaceShellTestAccess::SettleGitWork(shell);
+  Expect(std::filesystem::exists(root / "old.txt") && !std::filesystem::exists(root / "new.txt"),
+         "the file has its old name and no copy under the new one");
+}
+
+void TestPublishingADetachedHeadIsRefused() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  WriteFile(root / "a.txt", "one\n");
+  InitializeGitRepo(root);
+  CommitAll(root, "base", "base");
+  RequireGitCommandSuccess(root, {"checkout", "-q", "--detach"}, "detach");
+  WriteFile(root / "a.txt", "two\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::ShowGitSidebar(shell);
+  Expect(WaitForGitSidebarEntryCount(shell, 1), "the status is read");
+  (void)WorkspaceShellTestAccess::ExecuteCommandLine(shell, "git-publish-branch");
+  Expect(!WorkspaceShellTestAccess::GitOperationBusy(shell) &&
+             WorkspaceShellTestAccess::CommandFeedbackText(shell).find("No branch to publish") != std::string::npos,
+         "there is no branch to push: " + WorkspaceShellTestAccess::CommandFeedbackText(shell));
+}
+
+void TestARenamedFileIsComparedWithItsOldName() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  WriteFile(root / "old.txt", "one\ntwo\nthree\nfour\nfive\n");
+  InitializeGitRepo(root);
+  CommitAll(root, "base", "base");
+  RequireGitCommandSuccess(root, {"mv", "old.txt", "new.txt"}, "rename");
+  WriteFile(root / "new.txt", "one\ntwo\nthree\nfour\nFIVE\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  const auto shows_one_change = [&](const std::string& what) {
+    const auto& compare = WorkspaceShellTestAccess::ActiveCompare(shell);
+    Expect(!compare.model.left_absent && compare.model.hunks.size() == 1 && compare.left_path == root / "old.txt" &&
+               *compare.left_content == "one\ntwo\nthree\nfour\nfive\n",
+           what + " shows the changed line, not a new file");
+  };
+  Expect(WorkspaceShellTestAccess::OpenWorkingTreeComparison(shell, root / "new.txt", "HEAD", "HEAD"), "it opens");
+  shows_one_change("the working tree's diff");
+  CommitAll(root, "renamed", "renamed");
+  Expect(WorkspaceShellTestAccess::OpenBranchHeadComparison(shell, root / "new.txt", "HEAD~1", "base", "HEAD", "HEAD"),
+         "it opens");
+  shows_one_change("the branch's diff");
+}
+
+void TestAnOutgoingDiffStartsWhereTheBranchLeftItsBase() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  WriteFile(root / "a.txt", "one\ntwo\nthree\nfour\nfive\n");
+  InitializeGitRepo(root);
+  CommitAll(root, "base", "base");
+  const std::string base_branch = CurrentGitBranch(root);
+  RequireGitCommandSuccess(root, {"checkout", "-q", "-b", "feature"}, "a branch");
+  WriteFile(root / "a.txt", "ONE\ntwo\nthree\nfour\nfive\n");
+  CommitAll(root, "feature", "feature");
+  RequireGitCommandSuccess(root, {"checkout", "-q", base_branch}, "the base");
+  WriteFile(root / "a.txt", "one\ntwo\nthree\nfour\nFIVE\n");
+  CommitAll(root, "base moves on", "base moves on");
+  RequireGitCommandSuccess(root, {"checkout", "-q", "feature"}, "back");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::ShowGitSidebar(shell);
+  Expect(WaitForGitSidebarEntryCount(shell, 1), "the branch's file is outgoing");
+  Expect(WorkspaceShellTestAccess::OpenGitSidebarEntry(shell, 0), "its diff opens");
+  WorkspaceShellTestAccess::SettleCompareLoads(shell);
+  const auto& compare = WorkspaceShellTestAccess::ActiveCompare(shell);
+  Expect(*compare.left_content == "one\ntwo\nthree\nfour\nfive\n",
+         "it shows the branch's own change and not the base's newer one undone: " + compare.commit_hash + "\n" +
+             std::string(*compare.left_content));
+}
+
 void RegisterWorkspaceShellSourceControlTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/AFolderOutsideGitSaysSoOnceAndOffersToInitialize",
           TestWorkspaceShellAFolderOutsideGitSaysSoOnceAndOffersToInitialize);
@@ -2731,6 +2856,14 @@ void RegisterWorkspaceShellSourceControlTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/ChangesHeaderCommitsFromItsOwnRow", TestWorkspaceShellChangesHeaderCommitsFromItsOwnRow);
   AddTest(tests, "WorkspaceShell/CommitButtonStaysInsideAShortSidebar",
           TestWorkspaceShellCommitButtonStaysInsideAShortSidebar);
+  AddTest(tests, "WorkspaceShell/APartlyStagedFileIsUnderStagedAndChanged",
+          TestAPartlyStagedFileIsUnderStagedAndChanged);
+  AddTest(tests, "WorkspaceShell/DiscardAllTakesTheNewNameOfAStagedRename",
+          TestDiscardAllTakesTheNewNameOfAStagedRename);
+  AddTest(tests, "WorkspaceShell/PublishingADetachedHeadIsRefused", TestPublishingADetachedHeadIsRefused);
+  AddTest(tests, "WorkspaceShell/ARenamedFileIsComparedWithItsOldName", TestARenamedFileIsComparedWithItsOldName);
+  AddTest(tests, "WorkspaceShell/AnOutgoingDiffStartsWhereTheBranchLeftItsBase",
+          TestAnOutgoingDiffStartsWhereTheBranchLeftItsBase);
 }
 
 }

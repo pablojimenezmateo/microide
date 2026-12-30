@@ -52,6 +52,7 @@ struct PatchChangeSpan {
 struct PatchApplyTarget {
   std::filesystem::path repository_root;
   std::filesystem::path relative_path;
+  std::filesystem::path head_path;
   compare::CompareReviewMode review_mode = compare::CompareReviewMode::WorkingTree;
   compare::WorkingTreeStagingView staging_view = compare::WorkingTreeStagingView::Combined;
   compare::CompareSemanticFileMetadata semantic_file{};

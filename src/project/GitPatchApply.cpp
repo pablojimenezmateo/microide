@@ -142,7 +142,7 @@ std::variant<std::string, PatchApplyResult> RegenerateStagingPatch(
   const bool stage = request.operation == PatchOperationKind::StageHunk ||
                      request.operation == PatchOperationKind::StageSelectedLines;
   const GitRepository repo(target.repository_root, launcher);
-  const auto head_blob = repo.ReadBlobAtRevision(target.relative_path, "HEAD");
+  const auto head_blob = repo.ReadBlobAtRevision(target.head_path.empty() ? target.relative_path : target.head_path, "HEAD");
   const auto index_blob = repo.ReadBlobAtRevision(target.relative_path, ":0");
   const std::string head = head_blob.has_value() ? head_blob->content : std::string();
   const std::string index = index_blob.has_value() ? index_blob->content : std::string();

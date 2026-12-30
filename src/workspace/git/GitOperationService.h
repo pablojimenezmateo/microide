@@ -65,6 +65,7 @@ class GitOperationService {
   struct DiscardedEntry {
     std::filesystem::path path;
     bool staged_rename = false;
+    bool keeps_index = false;
     bool unstage_first = false;
     std::optional<project::FileWriteGate::TreeOp> trash;
   };

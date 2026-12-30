@@ -66,6 +66,9 @@ CompareTabLoadRequest CompareLoadRequestFor(const CompareTabState& compare, cons
       .launcher = project.shared_launcher(),
       .left_path = compare.left_path,
       .left_ref = compare.commit_hash,
+      .left_is_where_right_branched = compare.review_mode == compare::CompareReviewMode::Branch &&
+                                      compare.review_kind == compare::ReviewKind::None &&
+                                      compare.right_ref != "WORKTREE",
       .left_held = CompareLeftSideIsHeld(compare) ? compare.left_content : nullptr,
       .right_path = compare.right_path,
       .right_ref = compare.right_ref,
@@ -81,6 +84,9 @@ bool KeepsItsBuffer(const CompareTabState& compare, const CompareTabLoadResult& 
 void PutLoadedLeftSide(CompareTabState& compare, CompareTabLoadResult& loaded) {
   compare.left_content = std::move(loaded.left);
   compare.build_options.left_exists = loaded.built_options.left_exists;
+  if (!loaded.left_renamed_from.empty()) {
+    compare.left_path = std::move(loaded.left_renamed_from);
+  }
 }
 
 bool ComparesTwoFixedRevisions(const CompareTabState& compare) {

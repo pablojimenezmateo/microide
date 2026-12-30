@@ -626,6 +626,11 @@
     shell.context_.current_project_state.sidebar.git.selected_index = entry_index;
     return shell.MakeSidebarService().DispatchGitSidebarAction(GitSidebarActionId::DefaultView, entry_index);
   }
+  static void DiscardGitSidebarEntry(WorkspaceShell& shell, std::size_t entry_index) {
+    (void)shell.MakeSidebarService().DispatchGitSidebarAction(GitSidebarActionId::Discard, entry_index);
+    ConfirmPromptSurface(shell);
+    SettleGitWork(shell);
+  }
   static void RevealGitSidebarEntry(WorkspaceShell& shell, std::size_t entry_index) {
     shell.context_.current_project_state.sidebar.git.selected_index = entry_index;
     shell.MakeSidebarService().RevealSelectedGitLine();

@@ -73,6 +73,14 @@ ReviewFilesCollection ReviewFilesOf(const std::optional<std::vector<project::Git
   return collection;
 }
 
+std::string LeftRevision(const CompareTabLoadRequest& request) {
+  std::string branched_at;
+  if (request.left_is_where_right_branched) {
+    branched_at = project::GitMergeBase(request.root, *request.launcher, request.left_ref, request.right_ref);
+  }
+  return branched_at.empty() ? request.left_ref : branched_at;
+}
+
 std::optional<ReviewFilesCollection> CollectRequestedReviewFiles(const CompareTabLoadRequest& request) {
   const platform::ProcessLauncher& launcher = *request.launcher;
   if (const compare::ReviewKind kind = request.collect_review_kind; kind != compare::ReviewKind::None) {
@@ -135,8 +143,17 @@ void RunCompareTabLoad(const CompareTabLoadRequest& request, CompareTabLoadResul
   if (request.left_held != nullptr) {
     result.left = request.left_held;
   } else {
+    const std::string left_ref = LeftRevision(request);
     std::optional<project::GitFileContentAtCommit> left =
-        project::ReadGitFileAtCommit(request.root, *request.launcher, left_path, request.left_ref);
+        project::ReadGitFileAtCommit(request.root, *request.launcher, left_path, left_ref);
+    if (left.has_value() && !left->exists) {
+      if (const auto renamed_from = project::GitRenameSource(
+              request.root, *request.launcher, left_path, left_ref,
+              request.right_is_working_tree() ? std::nullopt : std::optional(request.right_ref))) {
+        result.left_renamed_from = *renamed_from;
+        left = project::ReadGitFileAtCommit(request.root, *request.launcher, *renamed_from, left_ref);
+      }
+    }
     if (!left.has_value() || left->truncated) {
       return;
     }

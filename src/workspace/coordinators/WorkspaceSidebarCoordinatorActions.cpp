@@ -514,7 +514,7 @@ bool SidebarCoordinator::DiscardAllGitEntries() {
     }
     affected_paths.emplace_back(entry.path);
     if (entry.section == GitSidebarEntry::Section::Untracked ||
-        entry.status == project::GitFileStatus::Added) {
+        entry.status == project::GitFileStatus::Added || entry.is_staged_rename) {
       untracked_paths.emplace_back(entry.path);
     }
   }
@@ -653,6 +653,7 @@ bool SidebarCoordinator::DiscardGitEntry(const std::size_t entry_index,
   services_.git_operations.DiscardPath(std::move(change), state_.write_gate(),
                                        {.path = path,
                                         .staged_rename = entry->is_staged_rename,
+                                        .keeps_index = entry->section == GitSidebarEntry::Section::Changed,
                                         .unstage_first = staged_new_file,
                                         .trash = trashed ? std::optional(project::MoveToTrash(path)) : std::nullopt});
   return true;

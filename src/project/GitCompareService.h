@@ -74,8 +74,12 @@ struct GitBranchReference {
 
 struct GitBranchFileEntry {
   std::filesystem::path relative_path;
+  std::filesystem::path old_path;
   GitFileStatus status = GitFileStatus::Clean;
 };
+
+std::string GitMergeBase(const std::filesystem::path& root, const platform::ProcessLauncher& launcher,
+                         std::string_view first, std::string_view second);
 
 std::optional<GitBranchReference> ResolveGitBaseReference(const std::filesystem::path& root,
                                                           const platform::ProcessLauncher& launcher);
@@ -87,6 +91,11 @@ std::optional<std::vector<GitBranchFileEntry>> CollectGitBranchOutgoingFiles(
     const std::filesystem::path& root, const platform::ProcessLauncher& launcher,
     std::string_view base_ref);
 std::vector<GitBranchFileEntry> ParseGitBranchDiffNameStatusZ(std::string_view output);
+std::optional<std::filesystem::path> GitRenameSource(const std::filesystem::path& root,
+                                                     const platform::ProcessLauncher& launcher,
+                                                     const std::filesystem::path& absolute_path,
+                                                     const std::string& from_ref,
+                                                     const std::optional<std::string>& to_ref);
 std::optional<std::vector<GitBranchFileEntry>> CollectGitWorkingTreeDiffFiles(
     const std::filesystem::path& root, const platform::ProcessLauncher& launcher,
     std::string_view ref);

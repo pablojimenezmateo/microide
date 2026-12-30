@@ -118,10 +118,12 @@ std::optional<project::PatchApplyRequest> PatchApplyService::BuildRequest(
   if (!relative_path.has_value()) {
     return std::nullopt;
   }
+  const std::filesystem::path& left_path = compare_tab.left_path.empty() ? compare_tab.path : compare_tab.left_path;
 
   project::PatchApplyTarget target{
       .repository_root = repository_state.repository_root,
       .relative_path = *relative_path,
+      .head_path = project::internal::AbsoluteToRelativePath(repository_state.repository_root, left_path).value_or(*relative_path),
       .review_mode = compare_tab.review_mode,
       .staging_view = compare_tab.staging_view,
       .semantic_file = compare_tab.semantic_file,

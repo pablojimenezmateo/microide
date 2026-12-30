@@ -89,6 +89,7 @@ struct GitRepositoryBranchInfo {
 struct GitRepositoryEntry {
   GitRepositoryEntryKind kind = GitRepositoryEntryKind::Ordinary;
   GitFileStatus status = GitFileStatus::Clean;
+  GitFileStatus worktree_status = GitFileStatus::Clean;
   GitConflictKind conflict_kind = GitConflictKind::None;
   GitRepositoryPathIdentity path;
   std::optional<GitRepositoryPathIdentity> old_path = std::nullopt;

@@ -90,6 +90,14 @@ GitChange GitDiscardPath(const std::filesystem::path& root, const platform::Proc
                     });
 }
 
+GitChange GitDiscardUnstagedPath(const std::filesystem::path& root, const platform::ProcessLauncher& launcher,
+                                 const std::filesystem::path& absolute_path) {
+  return ChangePath(root, launcher, absolute_path,
+                    [](const GitRepository& repo, const std::filesystem::path& relative) {
+                      return repo.DiscardUnstaged(relative);
+                    });
+}
+
 GitChange GitDiscardAll(const std::filesystem::path& root, const platform::ProcessLauncher& launcher,
                         bool remove_untracked) {
   const GitRepository repo(root, launcher);

@@ -27,6 +27,8 @@ std::optional<std::vector<GitWorkingTreeEntry>> CollectGitWorkingTreeEntries(
                                      const std::filesystem::path& absolute_path);
 [[nodiscard]] GitChange GitUnstagePath(const std::filesystem::path& root, const platform::ProcessLauncher& launcher,
                                        const std::filesystem::path& absolute_path, bool may_be_staged_rename = true);
+[[nodiscard]] GitChange GitDiscardUnstagedPath(const std::filesystem::path& root, const platform::ProcessLauncher& launcher,
+                                               const std::filesystem::path& absolute_path);
 [[nodiscard]] GitChange GitDiscardAll(const std::filesystem::path& root, const platform::ProcessLauncher& launcher,
                                       bool remove_untracked = true);
 [[nodiscard]] GitChange GitDiscardPath(const std::filesystem::path& root, const platform::ProcessLauncher& launcher,

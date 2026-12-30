@@ -109,6 +109,7 @@ GitRepositoryEntry MakeEntry(GitRepositoryEntryKind kind,
   GitRepositoryEntry entry{
       .kind = kind,
       .status = StatusFromPorcelainV2XY(xy, conflicted),
+      .worktree_status = conflicted ? GitFileStatus::Conflicted : GitPorcelainParser::StatusFromChangeCodeChars(xy.substr(std::min<std::size_t>(1, xy.size()))),
       .conflict_kind = conflicted ? ConflictKindFromUnmergedCodes(xy) : GitConflictKind::None,
       .path = MakeGitRepositoryPathIdentity(std::move(path)),
       .old_path = std::nullopt,

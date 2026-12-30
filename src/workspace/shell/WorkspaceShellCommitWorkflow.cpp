@@ -193,8 +193,6 @@ std::string WorkspaceShell::DispatchGitOperationAction(const ActionId id,
     return "A git operation is already running";
   }
 
-  const std::string& current_branch = context_.current_project_state.sidebar.git.branch_label;
-
   bool dispatched = false;
   switch (id) {
     case ActionId::GitSwitchBranch:
@@ -220,12 +218,14 @@ std::string WorkspaceShell::DispatchGitOperationAction(const ActionId id,
     case ActionId::GitPush:
       dispatched = git_operation_service_.Push(root, {}, false);
       break;
-    case ActionId::GitPublishBranch:
-      if (current_branch.empty()) {
+    case ActionId::GitPublishBranch: {
+      const project::GitRepositoryBranchInfo branch = git_repository_service_.CurrentState().branch;
+      if (branch.head_kind != project::GitHeadKind::Normal || branch.branch_name.empty()) {
         return "No branch to publish (detached or unborn HEAD)";
       }
-      dispatched = git_operation_service_.Push(root, current_branch, true);
+      dispatched = git_operation_service_.Push(root, branch.branch_name, true);
       break;
+    }
     case ActionId::GitAddRemote:
       if (args.empty() || args[0].empty()) {
         return "Usage: git-add-remote <url> [name]";

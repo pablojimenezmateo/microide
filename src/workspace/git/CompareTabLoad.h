@@ -23,6 +23,7 @@ struct CompareTabLoadRequest {
   std::shared_ptr<const platform::ProcessLauncher> launcher = platform::SharedLocalProcessLauncher();
   std::filesystem::path left_path;
   std::string left_ref;
+  bool left_is_where_right_branched = false;
   compare::CompareTextBuffer left_held;
   std::filesystem::path right_path;
   std::string right_ref = "WORKTREE";
@@ -49,6 +50,7 @@ struct CompareTabLoadResult {
   compare::CompareByteCensus census;
   std::optional<ReviewFileList> review_files;
   std::string review_error;
+  std::filesystem::path left_renamed_from;
 };
 
 TabEntry MakeCompareStandIn(CompareTabState state);

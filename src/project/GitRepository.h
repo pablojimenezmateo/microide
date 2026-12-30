@@ -84,6 +84,7 @@ class GitRepository {
   GitChange Unstage(const std::filesystem::path& relative_path, bool may_be_staged_rename = true) const;
   GitChange Discard(const std::filesystem::path& relative_path, bool may_be_staged_rename = true) const;
   GitChange StageAll() const;
+  GitChange DiscardUnstaged(const std::filesystem::path& relative_path) const;
   GitChange DiscardAll(bool remove_untracked = true) const;
   GitChange Mutate(const std::vector<std::string>& arguments) const;
 

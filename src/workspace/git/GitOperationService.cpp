@@ -132,7 +132,8 @@ void GitOperationService::UnstagePath(EntryChange change, std::filesystem::path 
 void GitOperationService::DiscardPath(EntryChange change, project::FileWriteGate& gate, DiscardedEntry entry) {
   QueueEntryChange(std::move(change), [&gate, entry = std::move(entry)](const auto& root, const auto& launcher) {
     if (!entry.trash.has_value()) {
-      return project::GitDiscardPath(root, launcher, entry.path, entry.staged_rename);
+      return entry.keeps_index ? project::GitDiscardUnstagedPath(root, launcher, entry.path)
+                               : project::GitDiscardPath(root, launcher, entry.path, entry.staged_rename);
     }
     if (entry.unstage_first) {
       if (project::GitChange unstaged = project::GitUnstagePath(root, launcher, entry.path, false); !unstaged.ok) {

@@ -149,6 +149,16 @@ GitSidebarState::RefreshSnapshot GitRepositoryService::BuildSidebarSnapshot(
         .staged = entry.staged,
         .is_staged_rename = entry.staged && entry.old_path.has_value(),
     });
+    if (entry.staged && entry.worktree_dirty) {
+      snapshot.entries.push_back(GitSidebarState::RefreshSnapshotEntry{
+          .section = GitSidebarEntry::Section::Changed,
+          .relative_path = entry.path.relative_path,
+          .status = entry.worktree_status,
+          .conflicted = false,
+          .staged = false,
+          .is_staged_rename = false,
+      });
+    }
   }
 
   const ResolvedGitOutgoingBase resolved_base =
