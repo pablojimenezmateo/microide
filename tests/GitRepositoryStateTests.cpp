@@ -411,6 +411,16 @@ void TestDetectGitOperationState() {
          "rebase-apply also reports a rebase");
 }
 
+void TestAWorktreeWithARelativePathIsCounted() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  std::filesystem::create_directories(root / ".git");
+  WriteFile(temp_dir.path() / "linked" / ".git", "gitdir: ../repo/.git/worktrees/linked\n");
+  WriteFile(root / ".git" / "worktrees" / "linked" / "gitdir", "../../../../linked/.git\n");
+  Expect(project::CountGitWorktrees(root, project::LocalGitMetadataSource()) == 2,
+         "a worktree git recorded by a relative path is found from its own record");
+}
+
 }
 
 void RegisterGitRepositoryStateTests(std::vector<TestCase>& tests) {
@@ -441,6 +451,7 @@ void RegisterGitRepositoryStateTests(std::vector<TestCase>& tests) {
   AddTest(tests, "GitRepositoryState/ResolveGitDirectoryLayouts", TestResolveGitDirectoryLayouts);
   AddTest(tests, "GitRepositoryState/ReadPendingMergeHeadId", TestReadPendingMergeHeadId);
   AddTest(tests, "GitRepositoryState/DetectGitOperationState", TestDetectGitOperationState);
+  AddTest(tests, "GitRepositoryState/AWorktreeWithARelativePathIsCounted", TestAWorktreeWithARelativePathIsCounted);
 }
 
 }

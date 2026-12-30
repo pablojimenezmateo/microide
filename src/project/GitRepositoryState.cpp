@@ -151,7 +151,7 @@ std::size_t CountGitWorktrees(const std::filesystem::path& repository_root, cons
        it.increment(error)) {
     const std::string gitdir = internal::ReadFirstLineOfGitFile(it->path() / "gitdir").value_or(std::string());
     std::error_code exists_error;
-    if (!gitdir.empty() && std::filesystem::exists(gitdir, exists_error) && !exists_error) {
+    if (!gitdir.empty() && std::filesystem::exists(it->path() / gitdir, exists_error) && !exists_error) {
       ++count;
     }
   }
