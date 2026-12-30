@@ -356,6 +356,8 @@ class RemoteHostService {
   }
   std::pair<Project*, std::string> ConflictOwner(const std::filesystem::path& path);
   void ResolveConflicts(Project& entry, const std::vector<std::string>& paths, bool keep_local);
+  void Settle(Project& entry, const std::string& path, bool keep_local,
+              std::optional<util::ContentHash> expect_host = std::nullopt);
   void PublishStatusSegment();
   void AdviseAboutHostServer(const std::string& host,
                              const project::remote::RemoteHostSession& session);

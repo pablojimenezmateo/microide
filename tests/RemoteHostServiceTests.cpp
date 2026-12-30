@@ -999,6 +999,20 @@ void TestConflictMergesThreeWaysToTheHost() {
   const auto* row = find_row();
   Expect(row != nullptr && row->actions.size() == 3 && row->actions[0].label == "Merge",
          "with Merge first");
+  std::filesystem::permissions(host_root / "notes.txt", std::filesystem::perms::none);
+  if (::access((host_root / "notes.txt").c_str(), R_OK) != 0) {
+    Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-resolve " + file.string() + " remote"),
+           "Take Remote is accepted");
+    Await([&] {
+                 Pump(shell);
+                 return std::ranges::any_of(WorkspaceShellTestAccess::ActiveNotifications(shell), [](const auto& shown) {
+                   return shown.message.starts_with("Cannot take the remote version of notes.txt: ") &&
+                          shown.message.find("Permission denied") != std::string::npos;
+                 });
+               },
+          "a version the host cannot read is reported for its file, with why");
+  }
+  std::filesystem::permissions(host_root / "notes.txt", std::filesystem::perms::owner_all);
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-resolve " + file.string() + " merge"),
          "Merge is accepted");
   Await([&] {

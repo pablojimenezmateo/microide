@@ -146,8 +146,10 @@ class MirrorSyncEngine {
   void NotifyLocalTreeOps(std::vector<LocalTreeOp> ops);
   void ExpectLocalChanges(std::vector<std::string> paths);
   void SettleLocalChanges(std::vector<std::string> paths);
+  using ResolveFailed = std::function<void(std::string error)>;
   void ResolveConflict(std::string path, Resolution resolution,
-                       std::optional<util::ContentHash> expect_host = std::nullopt);
+                       std::optional<util::ContentHash> expect_host = std::nullopt,
+                       ResolveFailed failed = {});
   using HostCopyDone = std::function<void(std::optional<std::filesystem::path> copy, std::string error)>;
   void FetchHostCopy(std::string path, HostCopyDone done);
   std::filesystem::path HostCopyPath(std::string_view path) const {

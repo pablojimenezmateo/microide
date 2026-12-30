@@ -66,11 +66,16 @@ class MirrorConflictSettler {
 
   void Settle(const std::string& path);
   void Resolve(const std::string& path, Resolution resolution, const std::optional<Precondition>& expect_host,
-               const Precondition& expect_local = Precondition::Anything(),
-               Replaced replaced = Replaced::KeepsAVersion);
+               const std::function<void(std::string)>& failed);
   [[nodiscard]] std::optional<MergeSides> FetchMergeSides(const std::string& path, std::string* error);
 
  private:
+  [[nodiscard]] std::optional<std::string> TryResolve(const std::string& path, Resolution resolution,
+                                                      const std::optional<Precondition>& expect_host,
+                                                      const Precondition& expect_local, Replaced replaced);
+  void ResolveOrFail(const std::string& path, Resolution resolution, const std::optional<Precondition>& expect_host,
+                     const Precondition& expect_local = Precondition::Anything(),
+                     Replaced replaced = Replaced::KeepsAVersion);
   [[nodiscard]] bool WriteMerged(const std::string& path, const util::ContentHash& local, const std::string& merged);
   [[nodiscard]] std::optional<std::string> KeepLocalCopy(const std::string& path, const std::string& bytes);
 

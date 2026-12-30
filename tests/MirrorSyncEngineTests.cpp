@@ -2154,6 +2154,32 @@ void TestMirrorARefusedSaveWhoseHostFileIsRenamedAwayIsNotLeftBehind() {
   std::filesystem::permissions(session.host / "unreadable.txt.renamed", std::filesystem::perms::owner_all);
 }
 
+void TestMirrorAConflictThatCannotBeSettledIsNoSyncError() {
+  MirrorSession session;
+  WriteFile(session.host / "a.txt", "base\n");
+  session.Connect();
+  session.Sync();
+  WriteFile(session.host / "a.txt", "theirs\n");
+  WriteFile(session.Tree("a.txt"), "mine\n");
+  session.engine->NotifyLocalWrite("a.txt");
+  session.engine->Flush();
+  Expect(session.engine->Conflicts() == std::vector<std::string>{"a.txt"}, "a conflict");
+  std::filesystem::permissions(session.host / "a.txt", std::filesystem::perms::none);
+  if (::access((session.host / "a.txt").c_str(), R_OK) == 0) {
+    return;
+  }
+  std::string why;
+  session.engine->ResolveConflict("a.txt", remote::Resolution::TakeRemote, std::nullopt,
+                                  [&why](std::string error) { why = std::move(error); });
+  session.engine->Flush();
+  std::filesystem::permissions(session.host / "a.txt", std::filesystem::perms::owner_all);
+  Expect(why.find("Permission denied") != std::string::npos, "who asked is told why: '" + why + "'");
+  Expect(session.engine->status().error.empty(),
+         "one file that cannot be settled does not fail the project's sync: " + session.engine->status().error);
+  Expect(session.engine->Conflicts() == std::vector<std::string>{"a.txt"} && ReadFile(session.Tree("a.txt")) == "mine\n",
+         "and the conflict stays, the local text with it");
+}
+
 void TestMirrorReplaceOnHostOfAnUnreadableFileLeavesItReadable() {
   MirrorSession session;
   WriteFile(session.host / "unreadable.txt", "host\n");
@@ -2616,13 +2642,14 @@ void TestMirrorMergesAConflictThreeWays() {
 
   WriteFile(session.Tree("merge.txt"), "ONE\ntwo\nTHREE\n");
   WriteFile(session.host / "merge.txt", "ONE!\ntwo\nthree\n");
-  session.engine->ResolveConflict("merge.txt", remote::Resolution::KeepLocal, sides.host_hash);
+  std::string why;
+  session.engine->ResolveConflict("merge.txt", remote::Resolution::KeepLocal, sides.host_hash,
+                                  [&why](std::string error) { why = std::move(error); });
   session.engine->Flush();
   Expect(ReadFile(session.host / "merge.txt") == "ONE!\ntwo\nthree\n" &&
              session.engine->Conflicts() == std::vector<std::string>{"merge.txt"},
          "a host that moved on is not overwritten: still a conflict");
-  Expect(session.engine->status().error.find("again") != std::string::npos,
-         "and says why: " + session.engine->status().error);
+  Expect(why.find("again") != std::string::npos, "and says why: " + why);
 
   const remote::MergeSides again = fetch_sides();
   session.engine->ResolveConflict("merge.txt", remote::Resolution::KeepLocal, again.host_hash);
@@ -3726,6 +3753,8 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
           TestMirrorPullsAFileOverSixtyFourMegabytes);
   AddTest(tests, "MirrorSyncEngine/PulledFilesAreTrustedAtOnce", TestMirrorPulledFilesAreTrustedAtOnce);
   AddTest(tests, "MirrorSyncEngine/ResolvesConflictsTheUsersWay", TestMirrorResolvesConflictsTheUsersWay);
+  AddTest(tests, "MirrorSyncEngine/AConflictThatCannotBeSettledIsNoSyncError",
+          TestMirrorAConflictThatCannotBeSettledIsNoSyncError);
   AddTest(tests, "MirrorSyncEngine/ANameTheHostCannotTakeIsRefused", TestMirrorANameTheHostCannotTakeIsRefused);
   AddTest(tests, "MirrorSyncEngine/CarriesNamesWithABackslash", TestMirrorCarriesNamesWithABackslash);
   AddTest(tests, "MirrorSyncEngine/ASaveThroughAFolderLinkPushesItsRealPath",

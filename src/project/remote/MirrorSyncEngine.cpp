@@ -439,12 +439,12 @@ bool MirrorSyncEngine::SaveWaits(const std::string& path) const {
 }
 
 void MirrorSyncEngine::ResolveConflict(std::string path, Resolution resolution,
-                                       std::optional<util::ContentHash> expect_host) {
+                                       std::optional<util::ContentHash> expect_host, ResolveFailed failed) {
   if (!IsSafeRelativePath(path)) {
     return;
   }
-  queue_.PostFront([this, path = std::move(path), resolution, expect_host]() {
-    settler_.Resolve(path, resolution, expect_host ? std::optional(Precondition::Of(*expect_host)) : std::nullopt);
+  queue_.PostFront([this, path = std::move(path), resolution, expect_host, failed = std::move(failed)]() {
+    settler_.Resolve(path, resolution, expect_host ? std::optional(Precondition::Of(*expect_host)) : std::nullopt, failed);
     ListPending();
     Save();
     Changed();

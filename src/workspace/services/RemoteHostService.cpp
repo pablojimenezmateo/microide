@@ -1213,7 +1213,7 @@ bool RemoteHostService::SettleBlockedSaves(const std::filesystem::path& target, 
       }
       any = true;
       if (replace) {
-        engine.ResolveConflict(save.path, remote::Resolution::KeepLocal);
+        Settle(entry, save.path, true);
       } else {
         engine.RetryBlocked(save.path);
       }
@@ -1238,10 +1238,25 @@ bool RemoteHostService::ResolveAllConflicts(const std::filesystem::path& root, b
 
 void RemoteHostService::ResolveConflicts(Project& entry, const std::vector<std::string>& paths,
                                          bool keep_local) {
-  using Resolution = remote::Resolution;
   for (auto it = paths.rbegin(); it != paths.rend(); ++it) {
-    entry.project->engine().ResolveConflict(*it, keep_local ? Resolution::KeepLocal : Resolution::TakeRemote);
+    Settle(entry, *it, keep_local);
   }
+}
+
+void RemoteHostService::Settle(Project& entry, const std::string& path, bool keep_local,
+                               std::optional<util::ContentHash> expect_host) {
+  entry.project->engine().ResolveConflict(
+      path, keep_local ? remote::Resolution::KeepLocal : remote::Resolution::TakeRemote, expect_host,
+      [this, path, keep_local](std::string error) {
+        mailbox_.Post([this, path, keep_local, error = std::move(error)]() {
+          util::InvokeIfSet(operations_.notify,
+                            NotificationService::Request{
+                                .tone = NotificationService::Tone::Error,
+                                .message = std::string(keep_local ? "Cannot keep the local version of "
+                                                                  : "Cannot take the remote version of ") +
+                                           path + ": " + error});
+        });
+      });
 }
 
 std::vector<plugin::PluginHost::SidebarItem> RemoteHostService::ConflictRows(
@@ -1379,9 +1394,7 @@ bool RemoteHostService::ResolveConflict(const std::filesystem::path& path, bool 
   if (entry == nullptr) {
     return false;
   }
-  entry->project->engine().ResolveConflict(
-      relative, keep_local ? remote::Resolution::KeepLocal
-                          : remote::Resolution::TakeRemote);
+  Settle(*entry, relative, keep_local);
   return true;
 }
 
@@ -1556,8 +1569,7 @@ bool RemoteHostService::ResolveMerged(const std::filesystem::path& path) {
   if (entry == nullptr || !host_hash.has_value()) {
     return false;
   }
-  entry->project->engine().ResolveConflict(relative, remote::Resolution::KeepLocal,
-                                           *host_hash);
+  Settle(*entry, relative, true, *host_hash);
   return true;
 }
 
