@@ -680,7 +680,7 @@ class DataOracle:
         # flush that follows owes its removal.
         unsaved_paths = {os.path.realpath(doc["path"]) for doc in dirty if doc.get("path")}
         taken_back = [doc for doc in before
-                      if doc.get("path") and not doc.get("dirty") and doc["path"] in disk_before
+                      if doc.get("path") in disk_before
                       and os.path.realpath(doc["path"]) not in unsaved_paths
                       and (_back_of(doc, after) or {}).get("dirty")]
         if waited:
@@ -770,7 +770,7 @@ class DataOracle:
         # back unsaved in the active project, which the lap leaves first (soak
         # e0bb186aee2b: rtl.txt back unsaved, saved as the lap left its project,
         # and a second project's clean tab on the same file "changed on disk").
-        saved_files = {os.path.realpath(doc["path"]) for doc in [*dirty, *([] if waited else taken_back)]
+        saved_files = {os.path.realpath(doc["path"]) for doc in [*dirty, *taken_back]
                        if doc.get("path") and saving and doc.get("project") in saving
                        and ((first := _back_of(doc, restored)) is None or first.get("dirty"))
                        and (last := _back_of(doc, lapped)) is not None
@@ -847,17 +847,12 @@ class DataOracle:
                         saving.add(now)
                 self.app.send_line("project-next")
             if saving:
-                self._wait_file_writes()
+                # An autosave runs on a worker: until it lands its buffer is
+                # unsaved and its file is either text.
+                in_flight_after(self.app, "fileWritesInFlight", FILE_WRITE_WAIT_S, query="persistence")
         except Exception:  # noqa: BLE001 - as above
             pass
         return saving
-
-    def _wait_file_writes(self) -> None:
-        """Until no save is being written: an autosave runs on a worker, and until
-        it lands its buffer is unsaved and its file is either text."""
-        deadline = time.monotonic() + 10 * q.SLOW_FACTOR
-        while self.app.query("persistence").get("fileWritesInFlight") and not _past(deadline):
-            time.sleep(0.05)
 
     def wait_staged(self, limit_s: float) -> bool | None:
         """Polls the `persistence` query until it answers staged: True when it did,

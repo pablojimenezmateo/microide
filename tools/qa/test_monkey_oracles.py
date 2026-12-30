@@ -3788,6 +3788,25 @@ class Kill9LapTests(Kill9ProcedureTests):
         for autosave in ("off", "on_focus_change"):
             self.assertIn(said, self.taken_back(waited=True, autosave=autosave))
 
+    def test_the_unsaved_text_of_a_file_comes_back_in_every_buffer_of_it(self):
+        target = self.dir / "t.txt"
+        target.write_bytes(b"before\n")
+        link = self.dir / "link.txt"
+        link.symlink_to(target)
+        app = self.app()
+        unsaved = {"path": str(link), "dirty": True, "sha256": "xx", "bytes": 2, "project": "/p/b"}
+        clean = {"path": str(target), "dirty": False, "sha256": hashlib.sha256(b"before\n").hexdigest(), "bytes": 7,
+                 "project": "/p/b"}
+        app.docs[1].extend([unsaved, clean])
+        relaunch = app.crash_and_relaunch
+
+        def crash(*args, **kwargs):
+            relaunch(*args, **kwargs)
+            app.docs[1] = [doc for doc in app.docs[1] if doc.get("path") != str(target)]
+            app.docs[1].append({**unsaved, "path": str(target)})
+        app.crash_and_relaunch = crash
+        self.assertEqual(self.run_kill(app, waited=True)[1], [])
+
     def test_the_laps_autosave_is_waited_for(self):
         # Soaks f39152a8f936, c1e524d8ff5b: the save was still being written when
         # the buffers were read, so the buffer was unsaved and its file changed.
