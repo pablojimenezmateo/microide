@@ -302,7 +302,11 @@ std::vector<PrunedSession> DapManager::PruneTerminated() {
     const DebugSession::State state = session.CurrentState();
     const bool terminal =
         state == DebugSession::State::Terminated || state == DebugSession::State::Failed;
-    if (terminal && session.Client().IsGoneAndHeard()) {
+    const bool gone = terminal && session.Client().IsGoneAndHeard();
+    if (gone) {
+      session.Client().BeginShutdown();
+    }
+    if (gone && session.Client().IsShutdownComplete()) {
       const bool was_active = it->id == active_session_id_;
       const std::string& name = session.Config().name;
       removed.push_back(PrunedSession{

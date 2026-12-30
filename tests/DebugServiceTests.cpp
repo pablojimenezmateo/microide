@@ -3697,8 +3697,9 @@ void TestDebugSessionReconciledWhenAdapterDiesSilently() {
   Expect(!captured.terminated_reason.empty(), "the terminated reason is populated for a crash");
   Expect(!captured.got_terminated_event,
          "no clean DAP terminated arrived, so the Terminated-state flag stays false");
-  const std::vector<microide::workspace::PrunedSession> pruned = manager.PruneTerminated();
-  Expect(pruned.size() == 1, "the reconciled session is then pruned");
+  std::vector<microide::workspace::PrunedSession> pruned;
+  Await([&] { return !(pruned = manager.PruneTerminated()).empty(); },
+        "the reconciled session is pruned once nothing of it is left to wait for");
   Expect(pruned.front().failed, "the pruned entry is marked failed so its console is kept");
   Expect(!pruned.front().error.empty(), "the pruned entry carries the failure reason");
   Expect(manager.SessionCount() == 0, "no zombie session remains");
