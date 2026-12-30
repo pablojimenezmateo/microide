@@ -1885,6 +1885,27 @@ void TestWorkspaceShellWorkbenchShortcutsWorkFromTheTree() {
          "Ctrl+W in a focused terminal goes to the shell, not to the editor tabs");
 }
 
+void TestReplaceAllNamesTheFilesThatAreNotOnThisComputer() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "workspace";
+  WriteFile(root / "a.txt", "alpha\n");
+  WriteFile(root / "b.txt", "alpha\n");
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::ShowSearchSidebar(shell, "alpha", false);
+  WaitForProjectSearch(shell);
+  WorkspaceShellTestAccess::SetProjectSearchReplaceText(shell, "beta");
+  WorkspaceShellTestAccess::RequestProjectSearchReplaceAll(shell);
+  std::filesystem::remove(root / "b.txt");
+  WorkspaceShellTestAccess::ConfirmPromptSurface(shell);
+  WorkspaceShellTestAccess::SettleFileWrites(shell);
+  Expect(ReadFile(root / "a.txt") == "beta\n", "the file that is here is changed");
+  const std::string& said = WorkspaceShellTestAccess::ProjectSearchError(shell);
+  Expect(said == "Replace-all left some matches: 1 file is not on this computer yet.",
+         "and the one that is not is said: " + said);
+}
+
 void RegisterWorkspaceShellSearchTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/SearchResultsTypeToNavigate",
           TestWorkspaceShellSearchResultsTypeToNavigate);
@@ -1964,6 +1985,8 @@ void RegisterWorkspaceShellSearchTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellSearchViewStaysAfterOpeningAResult);
   AddTest(tests, "WorkspaceShell/ProjectSearchReplaceAllConfirmsFirst",
           TestWorkspaceShellProjectSearchReplaceAllConfirmsFirst);
+  AddTest(tests, "WorkspaceShell/ReplaceAllNamesTheFilesThatAreNotOnThisComputer",
+          TestReplaceAllNamesTheFilesThatAreNotOnThisComputer);
   AddTest(tests, "WorkspaceShell/ProjectSearchReplaceAllHonorsScopeGlobs",
           TestWorkspaceShellProjectSearchReplaceAllHonorsScopeGlobs);
   AddTest(tests, "WorkspaceShell/BufferSearchIsNonModal", TestWorkspaceShellBufferSearchIsNonModal);

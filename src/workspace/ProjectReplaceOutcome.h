@@ -28,6 +28,7 @@ struct ProjectReplaceOutcome {
   std::vector<WrittenFile> written;
   std::size_t failed_write_count = 0;
   std::string first_write_failure;
+  std::size_t absent_file_count = 0;
 
   std::filesystem::path project_root;
 };

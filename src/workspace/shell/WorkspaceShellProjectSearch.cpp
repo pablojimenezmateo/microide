@@ -55,6 +55,7 @@ ProjectReplaceOutcome RunProjectReplace(const std::filesystem::path& root,
     bool had_utf8_bom = false;
     const util::FileSignature read_as = util::StatFileSignature(absolute_path);
     if (!util::ReadFileForTextSearch(absolute_path, content, util::kMaxSearchFileBytes, &had_utf8_bom)) {
+      outcome.absent_file_count += read_as.exists || read_as.error ? 0 : 1;
       continue;
     }
     std::size_t replacements = 0;
@@ -115,6 +116,10 @@ ProjectReplaceOutcome RunProjectReplace(const std::filesystem::path& root,
         .replacements = buffered.replacements});
   }
   return outcome;
+}
+
+std::string FilesNotHere(const std::size_t count) {
+  return std::to_string(count) + (count == 1 ? " file is" : " files are") + " not on this computer yet.";
 }
 
 struct ReplaceSpec {
@@ -716,6 +721,10 @@ void WorkspaceShell::ApplyProjectReplaceOutcome(const ProjectReplaceOutcome& out
   ProjectSearchState& ps = context_.current_project_state.overlay.workflow.project_search;
   switch (outcome.status) {
     case ProjectReplaceOutcome::Status::NothingToDo:
+      if (outcome.absent_file_count > 0) {
+        ps.error = "Replace-all changed nothing: " + FilesNotHere(outcome.absent_file_count);
+        RequestPreparedFrame();
+      }
       return;
     case ProjectReplaceOutcome::Status::BlockedByDirty:
       ps.error =
@@ -771,6 +780,10 @@ void WorkspaceShell::ApplyProjectReplaceOutcome(const ProjectReplaceOutcome& out
                std::to_string(attempted) + " files; " + std::to_string(outcome.failed_write_count) +
                " could not be written (" + outcome.first_write_failure +
                (outcome.failed_write_count > 1 ? ", and others" : "") + ").";
+    RequestPreparedFrame();
+  }
+  if (outcome.absent_file_count > 0) {
+    ps.error += (ps.error.empty() ? "Replace-all left some matches: " : " ") + FilesNotHere(outcome.absent_file_count);
     RequestPreparedFrame();
   }
 }
