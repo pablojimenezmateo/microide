@@ -16,6 +16,20 @@
 
 namespace microide::project::remote {
 
+void ForgetRemovedOnHost(const MirrorStore& store, const std::string& path,
+                         const std::function<void(std::string_view, MirrorStore::Entry)>& put_entry,
+                         const std::function<void(std::string_view)>& erase_entry) {
+  const MirrorStore::Entry* held = store.Find(path);
+  MirrorStore::Entry made_again;
+  if (held == nullptr || !held->push_pending ||
+      store.CheckLocal(path, made_again) == MirrorStore::LocalState::Missing) {
+    erase_entry(path);
+    return;
+  }
+  made_again.push_pending = true;
+  put_entry(path, std::move(made_again));
+}
+
 MirrorDeleter::MirrorDeleter(RemoteWorkspace& workspace, MirrorStore& store, Ledgers ledgers, Policy policy,
                              Engine engine)
     : workspace_(workspace),
@@ -94,7 +108,7 @@ bool MirrorDeleter::DeleteTreeOnHost(const std::string& path) {
       }
       if (item.result.status == Status::Ok ||
           (item.result.status == Status::Conflict && !item.result.hash.has_value())) {
-        engine_.erase_entry(item.path);
+        ForgetRemovedOnHost(store_, item.path, engine_.put_entry, engine_.erase_entry);
         removed.push_back(item.path);
         removed_as_of = std::max(removed_as_of, item.result.manifest_id);
       } else if (item.result.status == Status::Conflict) {

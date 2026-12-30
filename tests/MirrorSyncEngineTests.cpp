@@ -3279,6 +3279,46 @@ void TestMirrorAPullOfAFileTheHostDeletedDropsTheRow() {
   Expect(status.unreadable == 0, "and it is not an unreadable file");
 }
 
+void TestAFileMadeAgainOfflineReachesTheHost() {
+  MirrorSession session;
+  WriteFile(session.host / "old.txt", "moving\n");
+  WriteFile(session.host / "doomed.txt", "bye\n");
+  WriteFile(session.host / "dir/one.txt", "one\n");
+  WriteFile(session.host / "dir/two.txt", "two\n");
+  session.Connect();
+  session.Sync();
+  {
+    remote::RemoteWorkspace offline(std::make_shared<remote::RemoteConnection>(nullptr));
+    remote::MirrorSyncEngine engine(offline, *session.store);
+    remote::MirrorWriteGate gate(*session.store, engine);
+    session.engine.reset();
+    using TreeOp = project::FileWriteGate::TreeOp;
+    const std::vector<TreeOp> ops = {
+        TreeOp{.kind = TreeOp::Kind::Rename, .path = session.Tree("old.txt"), .new_path = session.Tree("new.txt")},
+        TreeOp{.kind = TreeOp::Kind::Delete, .path = session.Tree("doomed.txt")},
+        TreeOp{.kind = TreeOp::Kind::Delete, .path = session.Tree("dir"), .recursive = true},
+    };
+    Expect(gate.ApplyTreeOps(ops).ok, "the ops apply locally while offline");
+    std::filesystem::create_directories(session.Tree("dir"));
+    for (const char* path : {"old.txt", "doomed.txt", "dir/one.txt"}) {
+      Expect(gate.WriteText(session.Tree(path), "again\n", project::WriteExpectation::Anything(),
+                            project::FileWriteGate::Signature::Capture)
+                 .ok,
+             std::string("a new file takes the name ") + path);
+    }
+    engine.Flush();
+  }
+  session.Connect();
+  session.Sync();
+  Expect(ReadFile(session.host / "new.txt") == "moving\n", "the renamed file arrives under its new name");
+  for (const char* path : {"old.txt", "doomed.txt", "dir/one.txt"}) {
+    Expect(ReadFile(session.host / path) == "again\n", std::string("and the new file reaches the host at ") + path);
+    Expect(ReadFile(session.Tree(path)) == "again\n", std::string("and stays here at ") + path);
+  }
+  Expect(!std::filesystem::exists(session.host / "dir/two.txt"), "what was deleted and not made again is gone");
+  Expect(session.store->pending_tree_ops().empty(), "nothing waits any more");
+}
+
 void TestMirrorTreeOpsMadeOfflineReplay() {
   MirrorSession session;
   WriteFile(session.host / "old.txt", "moving\n");
@@ -3815,6 +3855,7 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MirrorSyncEngine/WriteGateReachesTheHost", TestMirrorWriteGateReachesTheHost);
   AddTest(tests, "MirrorSyncEngine/ATransferThatWaitsIsLeftUntilItMayGo",
           TestMirrorATransferThatWaitsIsLeftUntilItMayGo);
+  AddTest(tests, "MirrorSyncEngine/AFileMadeAgainOfflineReachesTheHost", TestAFileMadeAgainOfflineReachesTheHost);
   AddTest(tests, "MirrorSyncEngine/TreeOpsMadeOfflineReplay", TestMirrorTreeOpsMadeOfflineReplay);
   AddTest(tests, "MirrorSyncEngine/FollowsTheHostWatch", TestMirrorFollowsTheHostWatch);
   AddTest(tests, "MirrorSyncEngine/IsBusyWhileAWatchedDeleteApplies", TestMirrorIsBusyWhileAWatchedDeleteApplies);

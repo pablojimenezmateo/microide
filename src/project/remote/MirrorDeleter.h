@@ -15,6 +15,10 @@
 
 namespace microide::project::remote {
 
+void ForgetRemovedOnHost(const MirrorStore& store, const std::string& path,
+                         const std::function<void(std::string_view, MirrorStore::Entry)>& put_entry,
+                         const std::function<void(std::string_view)>& erase_entry);
+
 class MirrorDeleter {
  public:
   struct Ledgers {

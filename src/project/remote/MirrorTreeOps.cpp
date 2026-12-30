@@ -98,9 +98,14 @@ bool MirrorTreeOps::TreeOpNow(const LocalTreeOp& op) {
   if (result.status == Status::Ok) {
     removed_on_host_.Note(op.path, result.manifest_id);
     for (const std::string& path : affected) {
+      const std::string renamed = op.new_path + path.substr(op.path.size());
       MirrorStore::Entry moved = engine_.entry_at(path);
-      engine_.erase_entry(path);
-      engine_.put_entry(op.new_path + path.substr(op.path.size()), std::move(moved));
+      ForgetRemovedOnHost(store_, path, engine_.put_entry, engine_.erase_entry);
+      const bool made_again = store_.Find(path) != nullptr;
+      if (made_again) {
+        moved.push_pending = store_.CheckLocal(renamed, moved) == MirrorStore::LocalState::Differs;
+      }
+      engine_.put_entry(renamed, std::move(moved));
     }
     return true;
   }
