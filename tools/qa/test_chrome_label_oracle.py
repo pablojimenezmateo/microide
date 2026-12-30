@@ -33,6 +33,11 @@ class ChromeLabelOracleTests(unittest.TestCase):
     def test_a_tab_title_is_not_chrome(self) -> None:
         self.assertEqual(_reports([{"kind": "tab", "name": "tab:0", "label": "caf\ufffd"}]), [])
 
+    def test_a_settings_value_is_what_was_typed_or_pasted(self) -> None:
+        # Soak 26f3073aed21: Latin-1 text pasted into the field of a text setting.
+        self.assertEqual(_reports([{"kind": "setting", "name": "setting:terminal.commands_to_skip_shell",
+                                    "label": "caf\ufffd"}]), [])
+
     def test_it_reports_once_a_run(self) -> None:
         app = q.App.__new__(q.App)
         said: list = []

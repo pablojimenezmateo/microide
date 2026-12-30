@@ -1897,10 +1897,10 @@ class App:
                 self.slowest_stall = newest_stalls(text) + "".join(line + "\n" for line in late)
 
     # Element kinds whose labels are chrome the app composes itself (menus, the
-    # status bar, buttons, settings), not text copied from a file or typed into a
-    # field -- the channel is byte-transparent, and a binary file opened as text
+    # status bar, buttons), not text copied from a file or typed into a field, as a
+    # setting's label is (its value) -- the channel is byte-transparent, and a binary file opened as text
     # legitimately puts raw bytes into a find query or a tab title.
-    _CHROME_KINDS = ("menu", "menu-item", "status", "button", "setting", "settings-category",
+    _CHROME_KINDS = ("menu", "menu-item", "status", "button", "settings-category",
                      "debug-section", "panel-tab", "sidebar-view")
 
     # Menus whose items are names copied from disk -- the tabs that do not fit
