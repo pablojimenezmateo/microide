@@ -19,6 +19,7 @@
 #include "workspace/debug/WorkspaceDapManager.h"
 #include "workspace/lsp/WorkspaceLspManager.h"
 
+#include <algorithm>
 #include <chrono>
 #include <string>
 #include <string_view>
@@ -51,13 +52,17 @@ void TestScriptedLauncherDrivesGitWithoutAGitBinary() {
   };
   Expect(has("--no-optional-locks"),
          "every git command suppresses the optional index refresh");
-  Expect(has("--literal-pathspecs"), "every git command forces literal pathspecs");
+  Expect(!has("--literal-pathspecs"), "a command that names no path leaves its hooks their patterns");
   Expect(!has("-C"), "the repository root is not a path inside argv");
   Expect(launcher.run_cwds.size() == 1 &&
              launcher.run_cwds.front() == std::filesystem::path("/nonexistent/project"),
          "the repository root is the working directory the launcher is asked for");
   Expect(argv.back() == "HEAD" && argv[argv.size() - 2] == "--verify",
          "the caller's arguments come last, in order");
+
+  (void)repo.Execute({"ls-files", "--", "a*.txt"});
+  Expect(std::ranges::find(launcher.runs.back(), "--literal-pathspecs") != launcher.runs.back().end(),
+         "a path is a name, not a pattern");
 }
 
 void TestScriptedLauncherReportsFailureThrough() {

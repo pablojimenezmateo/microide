@@ -256,11 +256,14 @@ CommandResult ReadGitCommandOutputWithStdin(
   }
   util::PerformanceTrace::Scope perf_scope(label.View());
 
+  const bool names_paths = std::ranges::find(arguments, "--") != arguments.end();
   std::vector<std::string> command;
   command.reserve(arguments.size() + 4);
   command.emplace_back("git");
   command.emplace_back("--no-optional-locks");
-  command.emplace_back("--literal-pathspecs");
+  if (names_paths) {
+    command.emplace_back("--literal-pathspecs");
+  }
   for (std::string& argument : arguments) {
     command.push_back(std::move(argument));
   }

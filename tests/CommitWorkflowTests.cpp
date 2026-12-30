@@ -286,6 +286,20 @@ void TestExecuteCommitInTempRepo() {
   Expect(result.category == CommitOperationResultCategory::Success, "commit should succeed");
 }
 
+void TestACommitHookSeesTheFilesItsPatternNames() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path& root = temp_dir.path();
+  InitializeGitRepo(root);
+  WriteFile(root / "file.cpp", "bad\n");
+  RequireGitCommandSuccess(root, {"add", "file.cpp"}, "stage a source file");
+  const std::filesystem::path hook = root / ".git/hooks/pre-commit";
+  WriteFile(hook, "#!/bin/sh\ntest -z \"$(git diff --cached --name-only -- '*.cpp')\"\n");
+  std::filesystem::permissions(hook, std::filesystem::perms::owner_all);
+  const auto result = project::ExecuteGitCommit(root, Local(), "Subject", "", CommitOperationKind::Create);
+  Expect(result.category != CommitOperationResultCategory::Success,
+         "a hook that refuses its pattern refuses the commit, as it does in a terminal");
+}
+
 void TestExecuteCommitPreservesShellSignificantAndLargeBody() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path& root = temp_dir.path();
@@ -1061,6 +1075,7 @@ void RegisterCommitWorkflowTests(std::vector<TestCase>& tests) {
           TestFailedCommitHookIsSaidOnceWithDetails);
   AddTest(tests, "CommitWorkflow/PrecomputedSummaryMatchesRecompute",
           TestRunCommitPreChecksPrecomputedSummaryMatchesRecompute);
+  AddTest(tests, "CommitWorkflow/ACommitHookSeesTheFilesItsPatternNames", TestACommitHookSeesTheFilesItsPatternNames);
   AddTest(tests, "CommitWorkflow/ExecuteCommitInTempRepo", TestExecuteCommitInTempRepo);
   AddTest(tests, "CommitWorkflow/ExecuteCommitPreservesShellSignificantAndLargeBody",
           TestExecuteCommitPreservesShellSignificantAndLargeBody);
