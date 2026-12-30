@@ -49,6 +49,7 @@ class StdioJsonRpcClientTransport {
   std::mutex send_mutex;
   std::mutex write_mutex;
   static constexpr std::chrono::seconds kWriteStallTimeout{30};
+  static constexpr std::chrono::seconds kUnreachablePeerGrace{1};
   std::string pending_write_;
   std::size_t pending_write_sent_ = 0;
   std::chrono::steady_clock::time_point write_stalled_since_{};
@@ -279,6 +280,12 @@ class StdioJsonRpcClientTransport {
     proc.Shutdown(timeout_ms);
   }
 
+  void EndUnreachablePeerOnce() {
+    if (!process_shutdown_started.exchange(true, std::memory_order_acq_rel)) {
+      proc.FinishBy(std::chrono::steady_clock::now() + kUnreachablePeerGrace);
+    }
+  }
+
   void LaunchInitializeThread() {
     shutdown_started.store(false, std::memory_order_release);
     shutdown_complete.store(false, std::memory_order_release);
@@ -430,10 +437,12 @@ class StdioJsonRpcClientTransport {
     ParseBufferedMessages();
     DrainOutbound();
     const bool ended_by_itself = !shutting_down.load(std::memory_order_acquire);
+    stop_io.store(true, std::memory_order_release);
     if (ended_by_itself) {
       derived().FailPendingRequests(false);
+      derived().WakeMainThread();
+      EndUnreachablePeerOnce();
     }
-    stop_io.store(true, std::memory_order_release);
     reading_output.store(false, std::memory_order_release);
     if (ended_by_itself) {
       derived().WakeMainThread();

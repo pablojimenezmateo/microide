@@ -12,7 +12,6 @@
 #include <poll.h>
 #include <signal.h>
 #include <sys/wait.h>
-#include <time.h>
 #include <unistd.h>
 
 #include "platform/ChildSignals.h"
@@ -57,12 +56,16 @@ struct AsyncSubprocess::Impl {
       return false;
     }
     int status = 0;
-    if (waitpid(expected_pid, &status, WNOHANG) != expected_pid) {
+    const pid_t reaped = waitpid(expected_pid, &status, WNOHANG);
+    const bool reaped_elsewhere = reaped < 0 && errno == ECHILD;
+    if (reaped != expected_pid && !reaped_elsewhere) {
       return false;
     }
     running.store(false, std::memory_order_release);
     pid.store(-1, std::memory_order_release);
-    if (WIFEXITED(status)) {
+    if (reaped_elsewhere) {
+      exit_code = std::nullopt;
+    } else if (WIFEXITED(status)) {
       exit_code = WEXITSTATUS(status);
     } else if (WIFSIGNALED(status)) {
       exit_code = 128 + WTERMSIG(status);
@@ -372,46 +375,42 @@ void AsyncSubprocess::Shutdown(int timeout_ms) {
   if (impl_ == nullptr) {
     return;
   }
-  std::lock_guard lock(impl_->state_mutex);
-  if (impl_->controller != nullptr) {
-    impl_->Close();
-    impl_->controller->Terminate(timeout_ms);
-    impl_->exit_code = impl_->controller->exit_code();
+  std::unique_lock lock(impl_->state_mutex);
+  impl_->Close();
+  if (const std::shared_ptr<AsyncProcessController> controller = impl_->controller; controller != nullptr) {
+    lock.unlock();
+    controller->Terminate(timeout_ms);
+    lock.lock();
+    impl_->exit_code = controller->exit_code();
     impl_->running.store(false, std::memory_order_release);
     return;
   }
-  pid_t pid = impl_->pid.load(std::memory_order_acquire);
+  const pid_t pid = impl_->pid.load(std::memory_order_acquire);
   if (!impl_->running.load(std::memory_order_acquire) || pid < 0) {
-    impl_->Close();
     return;
   }
-  impl_->Close();
-  kill(pid, SIGTERM);
+  const auto still_there = [&] { return impl_->pid.load(std::memory_order_acquire) == pid && !impl_->ReapIfExited(pid); };
+  const auto let_others_ask = [&](std::chrono::milliseconds pause) {
+    lock.unlock();
+    std::this_thread::sleep_for(pause);
+    lock.lock();
+  };
 
-  const int kSliceMs = 20;
-  int elapsed = 0;
-  while (elapsed < timeout_ms) {
-    if (impl_->ReapIfExited(pid)) {
+  kill(pid, SIGTERM);
+  const auto kill_at = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+  while (std::chrono::steady_clock::now() < kill_at) {
+    if (!still_there()) {
       return;
     }
-    struct timespec ts{.tv_sec = 0, .tv_nsec = kSliceMs * 1'000'000L};
-    nanosleep(&ts, nullptr);
-    elapsed += kSliceMs;
+    let_others_ask(std::chrono::milliseconds(20));
   }
-
-  pid = impl_->pid.load(std::memory_order_acquire);
-  if (pid >= 0) {
-    kill(pid, SIGKILL);
-    int status = 0;
-    while (waitpid(pid, &status, 0) < 0) {
-      if (errno != EINTR) {
-        break;
-      }
-    }
+  if (!still_there()) {
+    return;
   }
-  impl_->pid.store(-1, std::memory_order_release);
-  impl_->running.store(false, std::memory_order_release);
-  impl_->exit_code = 128 + SIGKILL;
+  kill(pid, SIGKILL);
+  while (still_there()) {
+    let_others_ask(std::chrono::milliseconds(1));
+  }
 }
 
 int AsyncSubprocess::pid() const {

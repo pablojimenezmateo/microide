@@ -996,9 +996,30 @@ void TestAForkedChildRunsNoHandlerOfTheParents() {
          "the parent's mask is restored after the fork");
 }
 
+void TestAProcessBeingEndedDoesNotHoldUpWhoAsksForIt() {
+  TemporaryDirectory folder;
+  const std::filesystem::path told = folder.path() / "told";
+  const std::filesystem::path ready = folder.path() / "ready";
+  platform::AsyncSubprocess process;
+  Expect(process.Start({"sh", "-c", "trap ': > told' TERM; : > ready; while :; do sleep 0.01; done"},
+                       folder.path().string()),
+         "a program that outlives its SIGTERM starts");
+  Await([&] { return std::filesystem::exists(ready); }, "it runs");
+  const int pid = process.pid();
+  std::thread ending([&process] { process.Shutdown(20000); });
+  Await([&] { return std::filesystem::exists(told); }, "it is told to end");
+  const bool running = process.IsRunning();
+  kill(pid, SIGKILL);
+  ending.join();
+  Expect(running, "asked meanwhile, it says at once that the program still runs");
+  Expect(!process.IsRunning(), "and once it is gone, that it is not");
+}
+
 }
 
 void RegisterSubprocessTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "Subprocess/AProcessBeingEndedDoesNotHoldUpWhoAsksForIt",
+          TestAProcessBeingEndedDoesNotHoldUpWhoAsksForIt);
   AddTest(tests, "Subprocess/ACancelledRunEndsItsChild", TestACancelledRunEndsItsChild);
   AddTest(tests, "Subprocess/AForkedChildRunsNoHandlerOfTheParents", TestAForkedChildRunsNoHandlerOfTheParents);
   AddTest(tests, "Subprocess/AChildsEnvironmentNamesItsProgramAndLeavesTheParentsAlone", TestAChildsEnvironmentNamesItsProgramAndLeavesTheParentsAlone);

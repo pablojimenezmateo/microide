@@ -389,6 +389,29 @@ while True:
          "lsp shutdown should allow the server to process exit before forcing termination");
 }
 
+void TestAServerThatClosedItsOutputIsEnded() {
+  TemporaryDirectory folder;
+  const std::filesystem::path script = folder.path() / "server.py";
+  WriteFile(script, R"py(import json, os, signal, sys, time
+length = 0
+while (line := sys.stdin.buffer.readline()) not in (b"\r\n", b"\n"):
+    if line.lower().startswith(b"content-length:"):
+        length = int(line.split(b":", 1)[1])
+request = json.loads(sys.stdin.buffer.read(length))
+data = json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": {"capabilities": {}}}).encode()
+sys.stdout.buffer.write(b"Content-Length: %d\r\n\r\n" % len(data) + data)
+sys.stdout.buffer.flush()
+os.close(1)
+while True:
+    time.sleep(1)
+)py");
+  LspClient client;
+  Expect(client.Start(platform::SharedLocalProcessLauncher(), {"python3", script.string()}, "file:///tmp", "python"),
+         "the server starts");
+  Await([&] { return client.IsInitialized(); }, "and answers");
+  Await([&] { return !client.IsRunning(); }, "once it can say no more it is ended, so that a new one is started");
+}
+
 void TestWorkspaceLspClientBeginShutdownDoesNotBlockGracefulExit() {
 
   TemporaryDirectory temp_dir;
@@ -2869,6 +2892,7 @@ void RegisterWorkspaceLspClientTests(std::vector<TestCase>& tests) {
           TestWorkspaceLspClientShutdownDoesNotRaceInitialization);
   AddTest(tests, "WorkspaceLspClient/ShutdownWaitsForGracefulExit",
           TestWorkspaceLspClientShutdownWaitsForGracefulExit);
+  AddTest(tests, "WorkspaceLspClient/AServerThatClosedItsOutputIsEnded", TestAServerThatClosedItsOutputIsEnded);
   AddTest(tests, "WorkspaceLspClient/BeginShutdownDoesNotBlockGracefulExit",
           TestWorkspaceLspClientBeginShutdownDoesNotBlockGracefulExit);
   AddTest(tests, "WorkspaceLspClient/ShutdownClosesStdinAfterExitNotification",
