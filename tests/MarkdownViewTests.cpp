@@ -1054,6 +1054,7 @@ void TestImagesAreClassified() {
   TemporaryDirectory temp;
   const std::filesystem::path notes = temp.path() / "notes";
   WritePng(notes / "attachments/a.png", SolidPng(1600, 100, {255, 0, 0, 255}));
+  WritePng(notes / "my shot.png", SolidPng(8, 6, {0, 0, 255, 255}));
   WriteFile(notes / "b.jpg", "\xff\xd8\xff\xe0 not a png");
   WritePng(temp.path() / "secret.png", SolidPng(4, 4, {0, 0, 0, 255}));
   std::vector<std::byte> huge = SolidPng(2, 2, {0, 0, 0, 255});
@@ -1064,10 +1065,11 @@ void TestImagesAreClassified() {
   WritePng(notes / "huge.png", huge);
   const auto doc = ParseDocument(
       "![a](attachments/a.png)\n\n![web](https://example.com/badge.svg)\n\n![missing](nope.png)\n\n"
-      "![jpg](b.jpg)\n\n![out](../secret.png)\n\n![huge](huge.png)\n\n![again](./attachments/a.png?x=1)\n");
+      "![jpg](b.jpg)\n\n![out](../secret.png)\n\n![huge](huge.png)\n\n![again](./attachments/a.png?x=1)\n\n"
+      "![spaced](my%20shot.png)\n");
   const microide::workspace::MarkdownScope scope{.local = true, .tree = notes};
   const auto scan = microide::workspace::ScanMarkdownImages(*doc, notes / "doc.md", scope, {});
-  Expect(scan.slots.size() == 7, "every image block has a slot");
+  Expect(scan.slots.size() == 8, "every image block has a slot");
   Expect(scan.slots[0].state == MarkdownImageState::Ready && scan.slots[0].width == 1600 && scan.slots[0].height == 100,
          "a local PNG in the tree is drawn at its header's size");
   for (const std::size_t link : {1u, 2u, 3u, 4u, 5u}) {
@@ -1077,8 +1079,11 @@ void TestImagesAreClassified() {
   }
   Expect(scan.slots[6].state == MarkdownImageState::Ready && scan.slots[6].key == scan.slots[0].key,
          "the same file under another spelling is the same image");
-  Expect(scan.loads.size() == 1 && scan.loads[0].key == scan.slots[0].key, "the file is read once for both");
-  microide::workspace::MarkdownKnownImages known{{scan.loads[0].key, scan.loads[0].size}};
+  Expect(scan.slots[7].state == MarkdownImageState::Ready && scan.slots[7].width == 8,
+         "a space written as %20 names the file with the space");
+  Expect(scan.loads.size() == 2 && scan.loads[0].key == scan.slots[0].key, "the file is read once for both");
+  microide::workspace::MarkdownKnownImages known{{scan.loads[0].key, scan.loads[0].size},
+                                                 {scan.loads[1].key, scan.loads[1].size}};
   const auto again = microide::workspace::ScanMarkdownImages(*doc, notes / "doc.md", scope, known);
   Expect(again.loads.empty() && again.slots[0].state == MarkdownImageState::Ready,
          "a known image is not read again on the next layout");
@@ -1241,6 +1246,19 @@ void TestAnEditedImageIsPickedUp() {
   });
   Expect(p.View().layout->rows[p.ImageRows()[1]].image_width == 32.0f,
          "a changed image file is read again and laid out at its new size");
+}
+
+void TestAnImageThatAppearsIsDrawn() {
+  ImageFixture p;
+  (void)p.PrepareUntil([&] { return p.TexturesResident(); });
+  const std::size_t drawn = p.ImageRows().size();
+  std::filesystem::remove(p.f.root / "small.png");
+  const std::filesystem::path changed[] = {(p.f.root / "small.png").lexically_normal()};
+  WorkspaceShellTestAccess::MarkdownViews(p.f.shell)->RefreshImagesOf(changed);
+  (void)p.PrepareUntil([&] { return p.ImageRows().size() == drawn - 1; });
+  WritePng(p.f.root / "small.png", SolidPng(32, 16, {30, 30, 220, 255}));
+  WorkspaceShellTestAccess::MarkdownViews(p.f.shell)->RefreshImagesOf(changed);
+  (void)p.PrepareUntil([&] { return p.ImageRows().size() == drawn; });
 }
 
 struct LinkFixture {
@@ -1627,6 +1645,7 @@ void RegisterMarkdownViewTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MarkdownView/AnImageShorterThanALineHasNoTextPlaceholder",
           TestAnImageShorterThanALineHasNoTextPlaceholder);
   AddTest(tests, "MarkdownView/AnEditedImageIsPickedUp", TestAnEditedImageIsPickedUp);
+  AddTest(tests, "MarkdownView/AnImageThatAppearsIsDrawn", TestAnImageThatAppearsIsDrawn);
   AddTest(tests, "MarkdownView/TheHoveredLinkIsTheOneUnderAStillPointer",
           TestTheHoveredLinkIsTheOneUnderAStillPointer);
   AddTest(tests, "MarkdownView/HoveringALinkShowsWhereItGoes", TestHoveringALinkShowsWhereItGoes);

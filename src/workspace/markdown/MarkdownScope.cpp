@@ -1,5 +1,6 @@
 #include "workspace/markdown/MarkdownScope.h"
 
+#include "util/Hex.h"
 
 namespace microide::workspace {
 
@@ -50,7 +51,7 @@ std::optional<std::filesystem::path> ResolveMarkdownImagePath(std::string_view d
   if (destination.empty() || HasUriScheme(destination)) {
     return std::nullopt;
   }
-  return ResolveInTree(std::filesystem::path(std::string(destination)), document.parent_path(), tree);
+  return ResolveInTree(std::filesystem::path(util::PercentDecode(destination)), document.parent_path(), tree);
 }
 
 }

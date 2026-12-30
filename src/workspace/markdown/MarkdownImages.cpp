@@ -47,14 +47,17 @@ MarkdownImageSlot ScanImage(std::uint32_t link, std::string_view destination, co
     return slot;
   }
   const std::optional<std::filesystem::path> path = ResolveMarkdownImagePath(destination, document, scope.tree);
-  if (!path.has_value() || !StaysInTreeOnDisk(*path, scope.tree)) {
+  if (!path.has_value()) {
+    return slot;
+  }
+  slot.path = path->string();
+  if (!StaysInTreeOnDisk(*path, scope.tree)) {
     return slot;
   }
   const util::FileSignature signature = util::StatFileSignature(*path);
   if (!signature.exists || signature.error || signature.size == 0 || signature.size > render::kRasterMaxEncodedBytes) {
     return slot;
   }
-  slot.path = path->string();
   slot.key = ImageKey(*path, signature);
   if (const auto found = known.find(slot.key); found != known.end()) {
     slot.state = MarkdownImageState::Ready;
