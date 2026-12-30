@@ -780,6 +780,23 @@ void TestASessionThatEndsWaitsForItsCommandToCarryWhatItTook() {
          "the close the command still held when the link was dropped reaches the host");
 }
 
+void TestASessionToldToEndSendsWhatWasQueuedWithoutBeingDestroyed() {
+  SessionWithAQueuedClose queued(kMoreAcksThanTheLinkHolds);
+  queued.ExpectTheCloseIsStillQueued();
+  const auto client = queued.session->connection()->client();
+  std::atomic<bool> ending{false};
+  std::thread quit([&] {
+    ending = true;
+    queued.session->EndBy(std::chrono::steady_clock::now() + std::chrono::hours(1));
+  });
+  Await([&] { return ending.load(); }, "the session is told to end, as at a quit that destroys nothing");
+  queued.host.ReleaseRequests();
+  quit.join();
+  Expect(client->peer().closed(), "its link has ended once the call returns");
+  Expect(queued.CloseOnceTheHostSeesTheClientGo() == SessionWithAQueuedClose::Close::Arrived,
+         "the terminal closed before the quit is closed on the host");
+}
+
 void TestASessionThatEndsAtAQuitGivesUpOnItsCommandWhenTheQuitDoes() {
   SessionWithAQueuedClose queued(0);
   queued.session->EndBy(std::chrono::steady_clock::now());
@@ -964,6 +981,8 @@ void RegisterRemoteHostSessionTests(std::vector<TestCase>& tests) {
           TestASessionThatEndsSendsWhatWasQueuedFirst);
   AddTest(tests, "RemoteHostSession/ASessionThatEndsWaitsForItsCommandToCarryWhatItTook",
           TestASessionThatEndsWaitsForItsCommandToCarryWhatItTook);
+  AddTest(tests, "RemoteHostSession/ASessionToldToEndSendsWhatWasQueuedWithoutBeingDestroyed",
+          TestASessionToldToEndSendsWhatWasQueuedWithoutBeingDestroyed);
   AddTest(tests, "RemoteHostSession/ASessionThatEndsAtAQuitGivesUpOnItsCommandWhenTheQuitDoes",
           TestASessionThatEndsAtAQuitGivesUpOnItsCommandWhenTheQuitDoes);
   AddTest(tests, "RemoteHostSession/ASessionThatEndsAtAQuitGivesUpWhenTheQuitDoes",

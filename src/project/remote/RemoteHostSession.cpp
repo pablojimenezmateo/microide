@@ -353,8 +353,15 @@ RemoteHostSession::~RemoteHostSession() {
 }
 
 void RemoteHostSession::EndBy(std::chrono::steady_clock::time_point give_up_at) {
-  std::lock_guard lock(mutex_);
-  give_up_at_ = give_up_at;
+  {
+    std::lock_guard lock(mutex_);
+    give_up_at_ = give_up_at;
+    pending_ = Wake::Stop;
+  }
+  wake_.notify_all();
+  if (const auto client = connection_->client()) {
+    client->EndBy(give_up_at);
+  }
 }
 
 void RemoteHostSession::LinkDied(std::string_view reason) {

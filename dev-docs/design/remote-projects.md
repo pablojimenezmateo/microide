@@ -2429,11 +2429,12 @@ goes on reattach.
 
 **One rule for a client that ends (2026-12-27).** Whoever drops a link sends what
 is queued on it first (`RemotePeer::FlushForTeardown`): a disconnect and a closed
-project on their own threads (`FailAfterFlush`), a quit in `~RemoteHostSession`,
-which used to stop the link at once and lost a `term/close` the link had not carried
-yet. The flush gives up when the link carried nothing for `TeardownLimits::stall`
+project on their own threads (`FailAfterFlush`), a quit in `RemoteHostSession::EndBy`,
+because the app leaves through `std::quick_exit` and destroys no session: what a
+destructor sends is lost there (2026-12-30; shells ended with `exit` came back as dead
+tabs). The flush gives up when the link carried nothing for `TeardownLimits::stall`
 (500 ms) or after `total` (5 s). A quit is on the shell thread, so
-`RemoteHostService::SettleForQuit` hands every session the quit's one deadline
+`RemoteHostService::SettleForQuit` ends every session by the quit's one deadline
 (`EndBy`, 2 s from the quit, the budget the mirror saves wait under) and the flush
 gives up at whichever comes first. What the flush wrote is then in the ssh command's
 pipe, not on the host, so the wait for the command to end is part of the same end

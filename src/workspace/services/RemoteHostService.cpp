@@ -1659,8 +1659,11 @@ void RemoteHostService::SettleForQuit() {
   std::vector<std::future<void>> saves;
   for (auto& [tree, project] : projects_) {
     (void)tree;
-    project.project->session().EndBy(deadline);
     saves.push_back(project.project->engine().PersistNow());
+  }
+  for (auto& [tree, project] : projects_) {
+    (void)tree;
+    project.project->session().EndBy(deadline);
   }
   for (const std::future<void>& save : saves) {
     (void)save.wait_until(deadline);
