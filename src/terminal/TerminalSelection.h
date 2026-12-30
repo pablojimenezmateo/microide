@@ -34,7 +34,7 @@ void AppendTerminalLineSlice(std::string& out,
                              const TerminalLine& line,
                              std::size_t start,
                              std::size_t end);
-std::string TerminalLineText(const TerminalLine& line);
+std::vector<std::string> UnwrappedTerminalLines(const std::vector<TerminalLine>& rows);
 std::string TrimTrailingTerminalBlanks(std::string text);
 inline constexpr std::size_t kDefaultTerminalSelectionCopyMaxBytes = 8u * 1024u * 1024u;
 std::string ExtractTerminalSelectionText(const std::vector<TerminalLine>& lines,

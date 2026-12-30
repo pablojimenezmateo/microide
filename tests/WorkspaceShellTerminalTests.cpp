@@ -902,8 +902,17 @@ void TestWorkspaceShellCopyLastTerminalCommandPreservesSoftWrappedInvocation() {
 
   Expect(WorkspaceShellTestAccess::ExecuteCopyLastTerminalCommand(shell),
          "copy last terminal command should execute after a soft-wrapped invocation");
-  Expect(clipboard_text == "$ lo\nng\nok",
-         "copy last terminal command should preserve soft-wrapped invocation rows in the copied transcript");
+  Expect(clipboard_text == "$ long\nok",
+         "the command is copied as it was typed, not as the pane wrapped it: [" + clipboard_text + "]");
+
+  TerminalSessionTestAccess::AppendOutput(session, "\r\n$ ");
+  Expect(WorkspaceShellTestAccess::HandleTextInput(shell, "x"), "another command is typed");
+  TerminalSessionTestAccess::AppendOutput(session, "x");
+  Expect(WorkspaceShellTestAccess::HandleTerminalKeyDown(shell, SDLK_RETURN, SDL_KMOD_NONE), "and submitted");
+  TerminalSessionTestAccess::AppendOutput(session, "\r\nabc defghijkl\r\n$ ");
+  Expect(WorkspaceShellTestAccess::ExecuteCopyLastTerminalCommand(shell), "and copied");
+  Expect(clipboard_text == "$ x\nabc defghijkl",
+         "a line of its output wider than the pane is one line: [" + clipboard_text + "]");
 }
 
 void TestWorkspaceShellTerminalTabRightClickOpensContextMenu() {

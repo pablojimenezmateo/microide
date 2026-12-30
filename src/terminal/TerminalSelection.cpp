@@ -181,8 +181,18 @@ std::string TrimTrailingTerminalBlanks(std::string text) {
   return text;
 }
 
-std::string TerminalLineText(const TerminalLine& line) {
-  return TerminalLineSliceText(line, 0, line.cells.size(), true);
+std::vector<std::string> UnwrappedTerminalLines(const std::vector<TerminalLine>& rows) {
+  std::vector<std::string> lines;
+  for (std::size_t row = 0; row < rows.size(); ++row) {
+    if (lines.empty() || !rows[row].wrapped_from_previous) {
+      lines.emplace_back();
+    }
+    AppendTerminalLineSlice(lines.back(), rows[row], 0, rows[row].cells.size());
+    if (row + 1 == rows.size() || !rows[row + 1].wrapped_from_previous) {
+      lines.back() = TrimTrailingTerminalBlanks(std::move(lines.back()));
+    }
+  }
+  return lines;
 }
 
 std::string TerminalLineSliceText(const TerminalLine& line,

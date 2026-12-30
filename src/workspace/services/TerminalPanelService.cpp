@@ -1031,14 +1031,8 @@ std::optional<std::string> TerminalPanelService::LastCommandText(const ProjectWo
     return terminal_tab->last_command_invocation;
   }
 
-  std::vector<std::string> rows;
-  rows.reserve(lines.size());
-  for (const auto& line : lines) {
-    rows.push_back(terminal::TerminalLineText(line));
-  }
-
   std::string transcript = BuildLastTerminalCommandTranscript(
-      rows, terminal::TrimTrailingTerminalBlanks(terminal_tab->last_command_prompt_prefix),
+      terminal::UnwrappedTerminalLines(lines), terminal::TrimTrailingTerminalBlanks(terminal_tab->last_command_prompt_prefix),
       FirstLine(terminal_tab->last_command_invocation), source_truncated);
 
   return transcript.empty() ? std::optional<std::string>(terminal_tab->last_command_invocation)

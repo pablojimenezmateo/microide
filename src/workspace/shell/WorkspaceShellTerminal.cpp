@@ -179,9 +179,6 @@ CapturedTerminalInvocation CaptureVisibleTerminalInvocation(
 
   std::string text;
   for (std::size_t row = start_row; row <= clamped_row; ++row) {
-    if (!text.empty()) {
-      text.push_back('\n');
-    }
     const std::size_t end =
         row == clamped_row ? std::min(cursor_column, lines[row].cells.size()) : lines[row].cells.size();
     text += terminal::TerminalLineSliceText(lines[row], 0, end, false);
