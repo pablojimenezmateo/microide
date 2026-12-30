@@ -88,6 +88,7 @@ CommitStagedSummary BuildCommitStagedSummary(const GitRepositoryState& repositor
   if (!repository_state.repo_available || repository_state.repository_root.empty()) {
     return summary;
   }
+  summary.concludes_merge = !repository_state.pending_merge_head.empty();
 
   GitRepository repo(repository_state.repository_root, launcher);
   const GitRepository::CommandResult numstat =
@@ -163,6 +164,10 @@ std::optional<bool> StagedDiffContainsConflictMarkers(
   return util::StagedDiffIntroducesConflictMarker(diff.output);
 }
 
+bool CommitHasContent(const CommitStagedSummary& summary, const CommitOperationKind operation) {
+  return summary.file_count > 0 || summary.concludes_merge || operation == CommitOperationKind::Amend;
+}
+
 std::vector<CommitPreCheck> RunCommitPreChecks(
     const GitRepositoryState& repository_state,
     const platform::ProcessLauncher& launcher,
@@ -188,7 +193,7 @@ std::vector<CommitPreCheck> RunCommitPreChecks(
     summary_view = &owned_summary;
   }
   const CommitStagedSummary& staged_summary = *summary_view;
-  if (staged_summary.file_count == 0 && operation != CommitOperationKind::Amend) {
+  if (!CommitHasContent(staged_summary, operation)) {
     checks.push_back(MakeCheck(CommitPreCheckKind::EmptySubject, CommitPreCheckSeverity::Blocking,
                                "Nothing is staged for commit"));
     return checks;

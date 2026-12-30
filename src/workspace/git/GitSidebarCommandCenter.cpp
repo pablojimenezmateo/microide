@@ -457,7 +457,8 @@ GitSidebarViewModel BuildGitSidebarViewModel(const GitSidebarState& git_state) {
       git_state.error.empty() ? BuildGitRefreshErrorBanner(git_state.refresh_error)
                               : "Git: " + git_state.error;
   const GitSidebarCounts counts = CountEntriesBySection(git_state);
-  const bool commit_ready = git_state.repo_available && counts.conflicts == 0 && counts.staged > 0 &&
+  const bool commit_ready = git_state.repo_available && counts.conflicts == 0 &&
+                            (counts.staged > 0 || git_state.merge_pending) &&
                             !git_state.commit_workflow.open &&
                             !git_state.commit_workflow.operation_in_flight;
   view_model.commit_ready = commit_ready;

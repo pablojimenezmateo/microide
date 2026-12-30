@@ -14,6 +14,8 @@ namespace microide::project {
 CommitStagedSummary BuildCommitStagedSummary(const GitRepositoryState& repository_state,
                                              const platform::ProcessLauncher& launcher);
 
+bool CommitHasContent(const CommitStagedSummary& summary, CommitOperationKind operation);
+
 std::vector<CommitPreCheck> RunCommitPreChecks(
     const GitRepositoryState& repository_state,
     const platform::ProcessLauncher& launcher,

@@ -103,7 +103,8 @@ void CommitWorkflowService::RefreshDerivedState(CommitWorkflowState& state,
     state.staged_summary = project::BuildCommitStagedSummary(repository_state, *ProjectLauncher());
     state.staged_summary_generation = repository_state.generation;
     if (state.staged_summary.file_count == 0) {
-      state.staged_summary_line = "Nothing staged";
+      state.staged_summary_line =
+          state.staged_summary.concludes_merge ? "Concludes the merge, no file differs" : "Nothing staged";
     } else {
       state.staged_summary_line =
           std::to_string(state.staged_summary.file_count) + " staged file(s), +" +
@@ -166,9 +167,7 @@ void CommitWorkflowService::OnDraftEdited(CommitWorkflowState& state) {
 
 bool CommitWorkflowService::CanExecuteCommit(const CommitWorkflowState& state,
                                              const project::CommitOperationKind operation) const {
-  const bool has_what_it_commits =
-      state.staged_summary.file_count > 0 || operation == project::CommitOperationKind::Amend;
-  return state.open && !state.operation_in_flight && has_what_it_commits &&
+  return state.open && !state.operation_in_flight && project::CommitHasContent(state.staged_summary, operation) &&
          project::CommitPreChecksAllowExecution(state.checks, state.acknowledged_warning_ids);
 }
 
@@ -210,8 +209,7 @@ bool CommitWorkflowService::RequestCommitImpl(CommitWorkflowState& state,
       return false;
     }
   }
-  const bool nothing_to_commit =
-      state.staged_summary.file_count == 0 && operation != project::CommitOperationKind::Amend;
+  const bool nothing_to_commit = !project::CommitHasContent(state.staged_summary, operation);
   if (!state.open || state.operation_in_flight || nothing_to_commit) {
     if (nothing_to_commit) {
       ReportRefusal("Nothing staged");

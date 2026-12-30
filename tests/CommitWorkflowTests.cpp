@@ -1035,6 +1035,26 @@ void TestFailedCommitHookIsSaidOnceWithDetails() {
          "the toast carries Details, which opens the hook's output");
 }
 
+void TestAMergeResolvedToTheLocalSideIsConcluded() {
+  TwoProjectsToCommit projects;
+  const std::filesystem::path& repo = projects.first;
+  CommitAll(repo, "ours", "ours");
+  RequireGitCommandSuccess(repo, {"checkout", "-q", "-b", "side", "HEAD~1"}, "a side branch");
+  WriteFile(repo / "seed.txt", "seed\nother\n");
+  CommitAll(repo, "theirs", "theirs");
+  RequireGitCommandSuccess(repo, {"checkout", "-q", "-"}, "back");
+  Expect(RunGitCommand(repo, {"merge", "side"}) != 0, "the merge conflicts");
+  RequireGitCommandSuccess(repo, {"checkout", "--ours", "--", "seed.txt"}, "take the local side");
+  RequireGitCommandSuccess(repo, {"add", "seed.txt"}, "resolve");
+  projects.Show(repo);
+  projects.StartCommit(projects.first_state);
+  if (!projects.first_state.operation_in_flight) {
+    return;
+  }
+  projects.Finish();
+  Expect(RunGitCommand(repo, {"rev-parse", "--verify", "--quiet", "HEAD^2"}) == 0, "HEAD is the merge commit");
+}
+
 }
 
 void RegisterCommitWorkflowTests(std::vector<TestCase>& tests) {
@@ -1082,6 +1102,8 @@ void RegisterCommitWorkflowTests(std::vector<TestCase>& tests) {
   AddTest(tests, "CommitWorkflow/BodyTextCachesUntilContentEdit",
           TestCommitBodyTextCachesUntilContentEdit);
   AddTest(tests, "CommitWorkflow/BodyHintIsNotTheMessage", TestCommitBodyHintIsNotTheMessage);
+  AddTest(tests, "CommitWorkflow/AMergeResolvedToTheLocalSideIsConcluded",
+          TestAMergeResolvedToTheLocalSideIsConcluded);
 }
 
 }

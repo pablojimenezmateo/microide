@@ -179,6 +179,7 @@ struct GitSidebarState {
     int ahead = 0;
     int behind = 0;
     std::size_t worktree_count = 0;
+    bool merge_pending = false;
     bool snapshot_stale = false;
     std::string refresh_error;
     std::uint64_t generation = 0;
@@ -192,6 +193,7 @@ struct GitSidebarState {
   int ahead = 0;
   int behind = 0;
   std::size_t worktree_count = 0;
+  bool merge_pending = false;
   std::string base_ref;
   std::string base_label;
   OutgoingBaseChoice outgoing_base_choice;

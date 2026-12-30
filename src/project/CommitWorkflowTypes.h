@@ -36,6 +36,7 @@ struct CommitStagedFileSummary {
 };
 
 struct CommitStagedSummary {
+  bool concludes_merge = false;
   std::size_t file_count = 0;
   int added_lines = 0;
   int deleted_lines = 0;

@@ -169,6 +169,7 @@ GitSidebarState::RefreshSnapshot GitRepositoryService::BuildSidebarSnapshot(
   snapshot.ahead = repository_state.branch.ahead;
   snapshot.behind = repository_state.branch.behind;
   snapshot.worktree_count = repository_state.worktree_count;
+  snapshot.merge_pending = !repository_state.pending_merge_head.empty();
   snapshot.snapshot_stale = repository_state.stale;
   snapshot.refresh_error = repository_state.refresh_error.category == project::GitRefreshErrorCategory::NotARepo
                                ? std::string()
