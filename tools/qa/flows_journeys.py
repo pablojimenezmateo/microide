@@ -179,15 +179,10 @@ def flow_journey_rename_refactor(app: q.App) -> None:
     # Enabled, not just on screen: the git view lists the saved changes once its
     # status refresh lands, and until then Discard All has nothing to discard and
     # a click on it does nothing (QA journey-rename-refactor, ASan build).
-    discard = None
-
     def discard_enabled() -> bool:
-        nonlocal discard
-        discard = next((e for e in app.elements("button", prefix="button:git/discard-all")
-                        if e.get("enabled", True)), None)
-        return discard is not None
+        return any(e.get("enabled", True) for e in app.elements("button", prefix="button:git/discard-all"))
     if app.wait_until(discard_enabled, 5.0, "Discard All to have changes to discard"):
-        app.click(*app.center(discard))
+        app.click_named("button:git/discard-all")
         confirm = None
 
         def discard_prompt() -> bool:

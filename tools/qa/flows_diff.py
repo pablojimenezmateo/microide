@@ -314,7 +314,7 @@ def flow_git_outgoing_base(app: q.App) -> None:
     step(app, "outgoing against main", 0.3)
 
     def choose(label_prefix: str) -> bool:
-        button = app.element("button:git/outgoing-base")
+        button = app.wait_for("button:git/outgoing-base")
         if not app.expect(bool(button), "the Outgoing header has its base dropdown"):
             return False
         app.click(*app.center(button))

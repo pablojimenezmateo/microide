@@ -349,8 +349,7 @@ def flow_git(app: q.App) -> None:
     step(app, "click the changed file", 0.5)
     tab = app.active_tab() or {}
     app.expect(tab.get("kind") == "compare", f"clicking a change opens its diff (tab {tab.get('kind')})")
-    row = app.element("row:git/main.cpp")
-    app.click(*app.center(row), button=3)
+    app.click_named("row:git/main.cpp", button=3)
     step(app, "right-click the change", 0.3)
     stage = next((e for e in app.elements("menu-item", prefix="menu-item:context/")
                   if e["label"].startswith("Stage")), None)

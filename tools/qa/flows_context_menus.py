@@ -91,7 +91,7 @@ def scenario_context_menus(app: q.App) -> None:
 
     app.send("sidebar-show", "git")
     app.wait_for("row:git/main.cpp", 8.0)
-    _sweep(app, "git change", _right_click(app, lambda: app.center(app.element("row:git/main.cpp"))))
+    _sweep(app, "git change", _right_click(app, lambda: app.center(app.wait_for("row:git/main.cpp"))))
 
     app.send("project-search", "priority")
     app.wait_until(lambda: any(e["name"].startswith("row:search/src/scheduler.cpp:") for e in app.elements("row")),

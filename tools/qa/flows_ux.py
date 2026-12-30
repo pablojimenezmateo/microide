@@ -1107,7 +1107,7 @@ def flow_git_discard_all(app: q.App) -> None:
     step(app, "git view with three changes", 0.3)
 
     def discard_all_prompt() -> bool:
-        button = app.element("button:git/discard-all")
+        button = app.wait_for("button:git/discard-all")
         if not app.expect(bool(button), "the git view shows Discard All"):
             return False
         app.click(*app.center(button))
