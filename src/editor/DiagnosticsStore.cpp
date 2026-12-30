@@ -6,6 +6,7 @@
 #include "editor/PathKey.h"
 #include "util/PathMatch.h"
 
+#include <ranges>
 #include <algorithm>
 #include <utility>
 
@@ -355,6 +356,11 @@ bool DiagnosticsStore::TransformOwnerFile(
   SortDiagnostics(&file_it->second.diagnostics);
   RebuildPath(path_key);
   return true;
+}
+
+std::vector<std::string> DiagnosticsStore::Owners() const {
+  const auto owners = std::views::keys(diagnostics_by_owner_);
+  return {owners.begin(), owners.end()};
 }
 
 bool DiagnosticsStore::ClearOwner(std::string_view owner) {

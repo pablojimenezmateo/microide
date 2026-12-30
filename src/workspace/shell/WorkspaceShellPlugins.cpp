@@ -291,9 +291,40 @@ bool WorkspaceShell::ReloadPluginsForCurrentProject(PluginReloadRequest request)
   return true;
 }
 
+namespace {
+
+using LoadedPlugins = std::vector<plugin::PluginHost::LoadedPlugin>;
+
+template <typename Store>
+bool ClearOwnersThatAreGone(Store& store, const LoadedPlugins& loaded) {
+  bool cleared = false;
+  for (const std::string& owner : store.Owners()) {
+    const bool lives = LspService::OwnsPublication(owner) || std::ranges::any_of(loaded, [&owner](const auto& plugin) {
+      return plugin.enabled && plugin.id == owner;
+    });
+    cleared = (!lives && store.ClearOwner(owner)) || cleared;
+  }
+  return cleared;
+}
+
+bool ClearPublicationsOfGonePlugins(ProjectWorkspaceState& project, const LoadedPlugins& loaded) {
+  bool cleared = ClearOwnersThatAreGone(project.diagnostics_store, loaded);
+  if (project.plugin_presentation != nullptr) {
+    cleared = ClearOwnersThatAreGone(project.plugin_presentation->decorations, loaded) || cleared;
+    cleared = ClearOwnersThatAreGone(project.plugin_presentation->surfaces, loaded) || cleared;
+    project.MaybeReleasePluginPresentation();
+  }
+  return cleared;
+}
+
+}
+
 void WorkspaceShell::ConsumeReloadResult(PluginReloadRequest request, bool clean_reload) {
   (void)clean_reload;
   context_.current_project_state.plugin_load_applied = plugin_runtime_.LoadGeneration();
+  if (ClearPublicationsOfGonePlugins(context_.current_project_state, plugin_runtime_.Host().LoadedPlugins())) {
+    SyncPluginSurfacePreviewClosed();
+  }
   if (request.announce) {
     CurrentLspManager().LetServersStartAgain();
   }
@@ -399,6 +430,10 @@ void WorkspaceShell::RefreshPluginSurfacesForReactivation() {
     ReloadPluginsForCurrentProject(PluginReloadRequest{.open_lsp_documents = true});
   } else if (std::exchange(project.plugin_load_applied, plugin_runtime_.LoadGeneration()) !=
              plugin_runtime_.LoadGeneration()) {
+    if (ClearPublicationsOfGonePlugins(project, plugin_runtime_.Host().LoadedPlugins())) {
+      SyncPluginSurfacePreviewClosed();
+      RefreshProblemsSidebar();
+    }
     NotifyPluginsAboutOpenBuffers(false);
   }
   lsp_service_.ReconcileFeatureSettings();

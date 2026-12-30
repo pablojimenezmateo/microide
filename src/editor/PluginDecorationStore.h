@@ -129,6 +129,7 @@ class PluginDecorationStore {
   bool ReplaceForOwnerFile(std::string_view owner,
                            const std::filesystem::path& path,
                            PluginDecorationData data);
+  std::vector<std::string> Owners() const;
   bool ClearOwner(std::string_view owner);
   bool ClearOwnerFile(std::string_view owner, const std::filesystem::path& path);
   bool RetargetPathPrefix(const std::filesystem::path& old_prefix,

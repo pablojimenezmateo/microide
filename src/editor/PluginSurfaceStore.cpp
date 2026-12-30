@@ -3,6 +3,7 @@
 #include "editor/PathKey.h"
 #include "util/PathMatch.h"
 
+#include <ranges>
 #include <algorithm>
 #include <utility>
 
@@ -158,6 +159,11 @@ bool PluginSurfaceStore::ClearOwnerSurface(std::string_view owner, std::string_v
   RebuildAnchorIndex();
   ++revision_;
   return true;
+}
+
+std::vector<std::string> PluginSurfaceStore::Owners() const {
+  const auto owners = std::views::keys(by_owner_);
+  return {owners.begin(), owners.end()};
 }
 
 bool PluginSurfaceStore::ClearOwner(std::string_view owner) {

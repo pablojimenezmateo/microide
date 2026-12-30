@@ -31,6 +31,8 @@ struct WorkspaceResourceOp;
 
 class LspService {
  public:
+  static bool OwnsPublication(std::string_view owner) { return owner == "lsp" || owner.starts_with("lsp:"); }
+
   struct Operations {
     std::function<editor::TextViewport*()> active_editable_viewport;
     std::function<void()> refresh_problems_sidebar;

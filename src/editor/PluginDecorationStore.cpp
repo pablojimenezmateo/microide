@@ -5,6 +5,7 @@
 #include "util/Fnv1a.h"
 #include "util/PathMatch.h"
 
+#include <ranges>
 #include <algorithm>
 #include <utility>
 
@@ -234,6 +235,11 @@ bool PluginDecorationStore::ReplaceForOwnerFile(std::string_view owner,
   owner_entries[path_key] = std::move(next);
   RebuildPath(path_key);
   return true;
+}
+
+std::vector<std::string> PluginDecorationStore::Owners() const {
+  const auto owners = std::views::keys(by_owner_);
+  return {owners.begin(), owners.end()};
 }
 
 bool PluginDecorationStore::ClearOwner(std::string_view owner) {

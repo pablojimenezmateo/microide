@@ -80,6 +80,7 @@ class PluginSurfaceStore {
   bool ReplaceForOwnerSurface(std::string_view owner, std::string_view surface_id,
                               SurfaceContent content);
   bool ClearOwnerSurface(std::string_view owner, std::string_view surface_id);
+  std::vector<std::string> Owners() const;
   bool ClearOwner(std::string_view owner);
   bool SetPreviewSlot(std::string_view owner, std::string_view surface_id,
                       SurfacePreviewSlot slot);

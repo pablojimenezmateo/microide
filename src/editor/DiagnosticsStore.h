@@ -94,6 +94,7 @@ class DiagnosticsStore {
                            std::vector<Diagnostic> diagnostics);
   bool TransformOwnerFile(std::string_view owner, const std::filesystem::path& path,
                           const std::function<SelectionRange(SelectionRange)>& transform);
+  std::vector<std::string> Owners() const;
   bool ClearOwner(std::string_view owner);
   bool ClearOwnerFile(std::string_view owner, const std::filesystem::path& path);
   bool RetargetPathPrefix(const std::filesystem::path& old_prefix,
