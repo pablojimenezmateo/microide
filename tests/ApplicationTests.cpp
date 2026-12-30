@@ -53,6 +53,11 @@ struct ApplicationTestAccess {
                                                             const SDL_Event& event) {
     return application.HandleEvent(event);
   }
+  static bool RunningAfterAScheduledWake(app::Application& application) {
+    application.running_ = true;
+    (void)application.HandleScheduledWake();
+    return application.running_;
+  }
   static void InvalidateScene(app::Application& application) {
     application.scene_texture_.Invalidate();
   }
@@ -322,6 +327,19 @@ void TestHeadlessInitializeAndShutdownTearsDownCleanly() {
   ApplicationTestAccess::Shutdown(application);
   Expect(!ApplicationTestAccess::Initialized(application),
          "a second Shutdown() should remain a clean no-op");
+}
+
+void TestAQuitThatBecomesDueOnAScheduledWakeEndsTheLoop() {
+  EnsureDummySdlVideoInitialized();
+  TemporaryDirectory temp_dir;
+  HeadlessHomeGuard homes(temp_dir.path());
+  app::Application application(HeadlessStartupOptions());
+  Expect(ApplicationTestAccess::Initialize(application), "headless Initialize() should succeed");
+  Expect(ApplicationTestAccess::RunningAfterAScheduledWake(application), "a wake with no quit asked for runs on");
+  ApplicationTestAccess::Shell(application).RequestQuit();
+  Expect(!ApplicationTestAccess::RunningAfterAScheduledWake(application),
+         "a quit whose last save landed on a wake needs no further event to end the loop");
+  ApplicationTestAccess::Shutdown(application);
 }
 
 void TestInitializeEnablesFocusClickThrough() {
@@ -884,6 +902,8 @@ void RegisterApplicationTests(std::vector<TestCase>& tests) {
           TestRedrawVerifierChecksAFrameThatDerivedNoDamage);
   AddTest(tests, "Application/RedrawVerifierReportsDamageThatKeepsChangingNothing",
           TestRedrawVerifierReportsDamageThatKeepsChangingNothing);
+  AddTest(tests, "Application/AQuitThatBecomesDueOnAScheduledWakeEndsTheLoop",
+          TestAQuitThatBecomesDueOnAScheduledWakeEndsTheLoop);
   AddTest(tests, "Application/StaleFrameReportFormat", TestStaleFrameReportFormat);
   AddTest(tests, "Application/PrepareTimeDamageIsPaintedInItsFrame",
           TestPrepareTimeDamageIsPaintedInItsFrame);

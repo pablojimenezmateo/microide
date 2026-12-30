@@ -42,6 +42,8 @@ class Application {
   bool Initialize();
   void Shutdown();
   workspace::WorkspaceShell::EventResult HandleEvent(const SDL_Event& event);
+  workspace::WorkspaceShell::EventResult HandleScheduledWake();
+  bool StopIfQuitRequested();
   void Render(std::span<const SDL_FRect> requested_rects = {},
               const char* reason = "full",
               bool prepared_only = false);

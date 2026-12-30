@@ -274,7 +274,7 @@ int Application::Run() {
   std::optional<Uint64> owed_wake_deadline;
   const auto apply_scheduled_wake = [&] {
     owed_wake_deadline.reset();
-    const auto scheduled = workspace_shell_.HandleScheduledWake();
+    const auto scheduled = HandleScheduledWake();
     if (!scheduled.handled) {
       return;
     }
@@ -335,7 +335,7 @@ int Application::Run() {
 
     if (owed_wake_deadline.has_value() && SDL_GetTicks() >= *owed_wake_deadline) {
       apply_scheduled_wake();
-      if (pending.FrameOwed()) {
+      if (!running_ || pending.FrameOwed()) {
         continue;
       }
     }
@@ -630,22 +630,34 @@ void Application::Shutdown() {
   }
 }
 
+bool Application::StopIfQuitRequested() {
+  if (!workspace_shell_.ConsumeQuitRequested()) {
+    return false;
+  }
+  running_ = false;
+  return true;
+}
+
+workspace::WorkspaceShell::EventResult Application::HandleScheduledWake() {
+  workspace::WorkspaceShell::EventResult result = workspace_shell_.HandleScheduledWake();
+  if (StopIfQuitRequested()) {
+    SDL_Log("microide quit: the main loop ends after a scheduled wake");
+  }
+  return result;
+}
+
 workspace::WorkspaceShell::EventResult Application::HandleEvent(const SDL_Event& event) {
   if (termination_event_type_ != 0 && event.type == termination_event_type_) {
     SDL_Log("microide: signal %d received; saving the session and quitting", static_cast<int>(event.user.code));
     workspace_shell_.RequestQuit(true);
-    if (workspace_shell_.ConsumeQuitRequested()) {
-      running_ = false;
-    }
+    StopIfQuitRequested();
     return workspace::WorkspaceShell::EventResult{.handled = true, .redraw = {}};
   }
   switch (event.type) {
     case SDL_EVENT_QUIT:
       SDL_Log("microide quit: SDL_EVENT_QUIT (the window manager closed the window)");
       workspace_shell_.RequestQuit();
-      if (workspace_shell_.ConsumeQuitRequested()) {
-        running_ = false;
-      }
+      StopIfQuitRequested();
       return workspace::WorkspaceShell::EventResult{
           .handled = true,
           .redraw = {},
@@ -706,9 +718,8 @@ workspace::WorkspaceShell::EventResult Application::HandleEvent(const SDL_Event&
 
   auto result = workspace_shell_.HandleEvent(converted_event);
   ConsumeWindowActions();
-  if (workspace_shell_.ConsumeQuitRequested()) {
+  if (StopIfQuitRequested()) {
     SDL_Log("microide quit: the main loop ends after event 0x%x", static_cast<unsigned>(event.type));
-    running_ = false;
     return workspace::WorkspaceShell::EventResult{
         .handled = true,
         .redraw = result.redraw,
