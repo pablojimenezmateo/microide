@@ -2442,6 +2442,56 @@ void TestWorkspaceShellCrashSafetyFlushTimerArmsOnEdit() {
          "an edit on a dirty buffer should arm the crash-safety flush debounce");
 }
 
+void ExpectTextUndoneIsGoneAfterACrash(const std::function<void(WorkspaceShell&)>& undo) {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path source = root / "notes.txt";
+  WriteFile(source, "alpha\n");
+  std::filesystem::create_directories(temp_dir.path() / "home");
+  std::filesystem::create_directories(temp_dir.path() / "state");
+  std::filesystem::create_directories(temp_dir.path() / "config");
+  ScopedEnvVar scoped_home("HOME", (temp_dir.path() / "home").string());
+  ScopedAppHomes scoped_app_homes(temp_dir.path() / "state", temp_dir.path() / "config");
+  const auto flush_when_armed = [](WorkspaceShell& shell) {
+    WorkspaceShellTestAccess::ArmSessionFlushTimer(shell);
+    if (WorkspaceShellTestAccess::SessionFlushArmed(shell)) {
+      WorkspaceShellTestAccess::RunArmedSessionFlush(shell);
+    }
+  };
+  {
+    WorkspaceShell shell;
+    WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+    WorkspaceShellTestAccess::OpenFile(shell, source);
+    flush_when_armed(shell);
+    WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("x");
+    flush_when_armed(shell);
+    undo(shell);
+    flush_when_armed(shell);
+  }
+
+  WorkspaceShell restored;
+  WorkspaceShellTestAccess::SetProjectRoot(restored, root);
+  WorkspaceShellTestAccess::RestoreSessionState(restored);
+  WorkspaceShellTestAccess::ActivateCurrentTabAfterStateLoad(restored);
+  for (const auto& tab : WorkspaceShellTestAccess::OpenTabs(restored)) {
+    Expect(!tab.editor_state.has_value() || !tab.editor_state->viewport.dirty(),
+           "text the user took back does not return as an unsaved edit after a crash");
+  }
+}
+
+void TestWorkspaceShellAnUndoneEditIsGoneAfterACrash() {
+  ExpectTextUndoneIsGoneAfterACrash([](WorkspaceShell& shell) {
+    auto& editor = WorkspaceShellTestAccess::ActiveEditor(shell);
+    Expect(editor.Undo() && !editor.dirty(), "the undo leaves the file clean");
+  });
+}
+
+void TestWorkspaceShellADiscardedEditIsGoneAfterACrash() {
+  ExpectTextUndoneIsGoneAfterACrash([](WorkspaceShell& shell) {
+    WorkspaceShellTestAccess::CloseTab(shell, 0);
+  });
+}
+
 void TestWorkspaceShellCrashSafetyFlushArmsForAnEditBeforeATabSwitch() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -6101,6 +6151,8 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellACrashRestoredBufferDoesNotOverwriteAChangeMadeWhileDown);
   AddTest(tests, "WorkspaceShell/CrashSafetyFlushTimerArmsOnEdit",
           TestWorkspaceShellCrashSafetyFlushTimerArmsOnEdit);
+  AddTest(tests, "WorkspaceShell/AnUndoneEditIsGoneAfterACrash", TestWorkspaceShellAnUndoneEditIsGoneAfterACrash);
+  AddTest(tests, "WorkspaceShell/ADiscardedEditIsGoneAfterACrash", TestWorkspaceShellADiscardedEditIsGoneAfterACrash);
   AddTest(tests, "WorkspaceShell/CrashSafetyFlushArmsForAnEditBeforeATabSwitch",
           TestWorkspaceShellCrashSafetyFlushArmsForAnEditBeforeATabSwitch);
   AddTest(tests, "WorkspaceShell/RestoreSessionPreservesDirtyEditorBufferContent",

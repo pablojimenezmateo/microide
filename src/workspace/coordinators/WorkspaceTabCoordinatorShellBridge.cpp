@@ -574,11 +574,7 @@ void WorkspaceShell::MaybeArmSessionFlushTimer() {
     return;
   }
   session_flush_content_fingerprint_ = fingerprint;
-  if (any_dirty) {
-    session_flush_.Note(SDL_GetTicks());
-  } else {
-    session_flush_.Touch(SDL_GetTicks());
-  }
+  session_flush_.NoteBuffers(SDL_GetTicks(), any_dirty);
 }
 
 std::optional<Uint32> WorkspaceShell::NextAutosaveDelayMs() const {

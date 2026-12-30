@@ -35,13 +35,24 @@ void TestSteadyTypingStillFlushesWithinTheMaximumWait() {
   Expect(schedule.DelayMs(now + 1) == kQuiet, "the next edit starts a fresh window");
 }
 
-void TestATouchOnlyExtendsAnArmedSchedule() {
+void TestCleanBuffersOnlyExtendAnArmedSchedule() {
   CrashSafetyFlushSchedule schedule;
-  schedule.Touch(100);
-  Expect(!schedule.armed(), "an edit that leaves nothing dirty does not arm it");
+  schedule.NoteBuffers(100, false);
+  Expect(!schedule.armed(), "a change that leaves nothing unsaved does not arm it");
   schedule.Note(100);
-  schedule.Touch(2000);
+  schedule.NoteBuffers(2000, false);
   Expect(schedule.DelayMs(2000) == kQuiet, "but restarts the quiet window of one that is armed");
+}
+
+void TestTheLastUnsavedTextGoingAwayIsOwedOneFlush() {
+  CrashSafetyFlushSchedule schedule;
+  schedule.NoteBuffers(100, true);
+  schedule.Disarm();
+  schedule.NoteBuffers(5000, false);
+  Expect(schedule.DelayMs(5000) == kQuiet, "what was flushed still holds the text taken back since");
+  schedule.Disarm();
+  schedule.NoteBuffers(9000, false);
+  Expect(!schedule.armed(), "once it is flushed away, clean buffers owe nothing");
 }
 
 }
@@ -50,7 +61,10 @@ void RegisterCrashSafetyFlushScheduleTests(std::vector<TestCase>& tests) {
   AddTest(tests, "CrashSafetyFlushSchedule/AQuietPauseFlushes", TestAQuietPauseFlushes);
   AddTest(tests, "CrashSafetyFlushSchedule/SteadyTypingStillFlushesWithinTheMaximumWait",
           TestSteadyTypingStillFlushesWithinTheMaximumWait);
-  AddTest(tests, "CrashSafetyFlushSchedule/ATouchOnlyExtendsAnArmedSchedule", TestATouchOnlyExtendsAnArmedSchedule);
+  AddTest(tests, "CrashSafetyFlushSchedule/CleanBuffersOnlyExtendAnArmedSchedule",
+          TestCleanBuffersOnlyExtendAnArmedSchedule);
+  AddTest(tests, "CrashSafetyFlushSchedule/TheLastUnsavedTextGoingAwayIsOwedOneFlush",
+          TestTheLastUnsavedTextGoingAwayIsOwedOneFlush);
 }
 
 }

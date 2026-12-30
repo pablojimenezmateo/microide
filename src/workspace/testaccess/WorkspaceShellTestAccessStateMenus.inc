@@ -21,6 +21,10 @@
   }
   static void ArmSessionFlushTimer(WorkspaceShell& shell) { shell.MaybeArmSessionFlushTimer(); }
   static bool SessionFlushArmed(WorkspaceShell& shell) { return shell.session_flush_.armed(); }
+  static void RunArmedSessionFlush(WorkspaceShell& shell) {
+    shell.session_flush_.Disarm();
+    FlushSessionStateForCrashSafety(shell);
+  }
   static bool ActivateCurrentTabAfterStateLoad(WorkspaceShell& shell) {
     return shell.ActivateCurrentTabAfterStateLoad();
   }

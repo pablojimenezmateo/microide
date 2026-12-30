@@ -18,10 +18,13 @@ struct CrashSafetyFlushSchedule {
     last_ms_ = now_ms;
   }
 
-  void Touch(std::uint64_t now_ms) {
-    if (armed_) {
+  void NoteBuffers(std::uint64_t now_ms, bool any_unsaved) {
+    if (any_unsaved || had_unsaved_) {
+      Note(now_ms);
+    } else if (armed_) {
       last_ms_ = now_ms;
     }
+    had_unsaved_ = any_unsaved;
   }
 
   bool armed() const { return armed_; }
@@ -44,6 +47,7 @@ struct CrashSafetyFlushSchedule {
   std::uint64_t first_ms_ = 0;
   std::uint64_t last_ms_ = 0;
   bool armed_ = false;
+  bool had_unsaved_ = false;
 };
 
 }
