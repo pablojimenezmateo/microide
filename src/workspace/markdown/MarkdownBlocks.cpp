@@ -130,6 +130,7 @@ void MarkdownBlockParser::Parse(std::string_view source, MarkdownDocument& out) 
   ParseFrontMatter(source, start);
   while (start < source.size()) {
     std::string_view line = NextLine(source, start);
+    typed_line_ = line;
     const std::size_t indent_end = line.find_first_not_of(" \t");
     if (line.substr(0, indent_end).find('\t') != std::string_view::npos) {
       expanded_.clear();
@@ -145,6 +146,7 @@ void MarkdownBlockParser::Parse(std::string_view source, MarkdownDocument& out) 
       }
       line = expanded_;
     }
+    line_columns_ = line.size();
     ParseLine(line);
     ++line_number_;
   }
@@ -215,13 +217,34 @@ void MarkdownBlockParser::ParseLine(std::string_view line) {
   }
   if (matched < containers_.size()) {
     if (leaf_ == Leaf::Paragraph && !StartsNonParagraphBlock(rest)) {
-      ParseLeaf(rest);
+      AddParagraphLine(rest);
       return;
     }
     CloseContainersFrom(matched);
   }
   OpenContainers(rest);
   ParseLeaf(rest);
+}
+
+std::string_view MarkdownBlockParser::AsTyped(std::string_view rest) {
+  const std::size_t consumed = line_columns_ - rest.size();
+  std::size_t column = 0;
+  std::size_t at = 0;
+  for (; at < typed_line_.size() && column < consumed; ++at) {
+    if (typed_line_[at] == '\t') {
+      column += kTabStop - column % kTabStop;
+    } else if (typed_line_[at] == ' ') {
+      ++column;
+    } else {
+      return rest;
+    }
+  }
+  if (column == consumed) {
+    return typed_line_.substr(at);
+  }
+  code_line_.assign(column - consumed, ' ');
+  code_line_.append(typed_line_.substr(at));
+  return code_line_;
 }
 
 void MarkdownBlockParser::ContinueFence(std::string_view rest) {
@@ -233,7 +256,7 @@ void MarkdownBlockParser::ContinueFence(std::string_view rest) {
   }
   const std::size_t strip = std::min(fence_indent_, LeadingSpaces(rest));
   BeginLine(MarkdownLineKind::Code);
-  fences_.Line(rest.substr(strip), out_->text);
+  fences_.Line(AsTyped(rest.substr(strip)), out_->text);
   EndLine();
   out_->blocks[open_block_].source_last = line_number_;
 }
@@ -250,8 +273,7 @@ bool MarkdownBlockParser::StartsNonParagraphBlock(std::string_view rest) const {
       IsThematicBreak(rest)) {
     return true;
   }
-  const std::optional<ListMarker> marker = ParseListMarker(rest);
-  return marker.has_value() && !IsBlank(rest.substr(std::min(marker->content_offset, rest.size())));
+  return ParseListMarker(rest).has_value();
 }
 
 void MarkdownBlockParser::OpenContainers(std::string_view& rest) {
@@ -323,7 +345,7 @@ void MarkdownBlockParser::ParseLeaf(std::string_view rest) {
         EndLine();
       }
       BeginLine(MarkdownLineKind::Code);
-      fences_.Line(rest.substr(kIndentedCodeColumns), out_->text);
+      fences_.Line(AsTyped(rest.substr(kIndentedCodeColumns)), out_->text);
       EndLine();
       out_->blocks[open_block_].source_last = line_number_;
       return;
@@ -384,7 +406,7 @@ void MarkdownBlockParser::ParseLeaf(std::string_view rest) {
     pending_code_blanks_ = 0;
     fences_.Begin({});
     BeginLine(MarkdownLineKind::Code);
-    fences_.Line(rest.substr(kIndentedCodeColumns), out_->text);
+    fences_.Line(AsTyped(rest.substr(kIndentedCodeColumns)), out_->text);
     EndLine();
     return;
   }
@@ -395,6 +417,10 @@ void MarkdownBlockParser::ParseLeaf(std::string_view rest) {
     paragraph_breaks_.clear();
     paragraph_first_ = line_number_;
   }
+  AddParagraphLine(rest);
+}
+
+void MarkdownBlockParser::AddParagraphLine(std::string_view rest) {
   std::string_view body = TrimLeft(rest);
   const bool hard_break = body.ends_with("  ") || body.ends_with('\\');
   if (body.ends_with('\\')) {
@@ -410,6 +436,22 @@ void MarkdownBlockParser::ParseLeaf(std::string_view rest) {
   if (hard_break) {
     paragraph_breaks_.push_back(static_cast<std::uint32_t>(paragraph_.size()));
   }
+}
+
+void MarkdownBlockParser::RenderCell(std::string_view cell) {
+  constexpr std::string_view kEscapedPipe = "\\|";
+  std::size_t escaped = cell.find(kEscapedPipe);
+  if (escaped == std::string_view::npos) {
+    RenderInline(cell, MarkdownStyle::Text);
+    return;
+  }
+  cell_.clear();
+  for (; escaped != std::string_view::npos; escaped = cell.find(kEscapedPipe)) {
+    cell_.append(cell.substr(0, escaped)).push_back('|');
+    cell.remove_prefix(escaped + kEscapedPipe.size());
+  }
+  cell_.append(cell);
+  RenderInline(cell_, MarkdownStyle::Text);
 }
 
 bool MarkdownBlockParser::TryOpenTable(std::string_view delimiter_row) {
@@ -440,7 +482,7 @@ bool MarkdownBlockParser::TryOpenTable(std::string_view delimiter_row) {
   leaf_ = Leaf::Table;
   for (const std::string_view cell : cells_) {
     BeginLine(MarkdownLineKind::Heading);
-    RenderInline(cell, MarkdownStyle::Text);
+    RenderCell(cell);
     EndLine();
   }
   out_->blocks[open_block_].source_last = line_number_;
@@ -459,7 +501,7 @@ void MarkdownBlockParser::AddTableRow(std::string_view row) {
   for (std::uint32_t column = 0; column < columns; ++column) {
     BeginLine(MarkdownLineKind::Prose);
     if (column < cells_.size()) {
-      RenderInline(cells_[column], MarkdownStyle::Text);
+      RenderCell(cells_[column]);
     }
     EndLine();
   }

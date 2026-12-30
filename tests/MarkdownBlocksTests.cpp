@@ -108,6 +108,21 @@ void TestNestedList() {
          "an empty item, or one not numbered 1, cannot interrupt a paragraph");
 }
 
+void TestAnItemJustStartedLeavesTheOneAboveIt() {
+  const MarkdownDocument started = Parse("- a\n- \n- c\n");
+  Expect(Texts(started) == std::vector<std::string>{"a", "", "c"} &&
+             Kinds(started) == std::vector<MarkdownBlockKind>(3, MarkdownBlockKind::Paragraph),
+         "a new empty bullet is an item of its own, not the underline of the item above it");
+  const MarkdownDocument numbered = Parse("1. a\n2. ");
+  Expect(Texts(numbered) == std::vector<std::string>{"a", ""} && numbered.blocks[1].ordinal == 2,
+         "a new empty numbered item is an item of its own");
+  const MarkdownDocument lazy = Parse("> q\n===\n");
+  Expect(Texts(lazy) == std::vector<std::string>{"q ==="} && lazy.blocks[0].kind == MarkdownBlockKind::Paragraph,
+         "a line outside the quote continues its paragraph and underlines nothing");
+  Expect(Parse("> a | b\n--- | ---\n").blocks[0].kind == MarkdownBlockKind::Paragraph,
+         "nor does it open a table in the quote");
+}
+
 void TestTaskList() {
   const MarkdownDocument doc = Parse("- [x] ship\n- [ ] announce\n- [y] not a task\n1. [X] numbered\n");
   Expect(Texts(doc) == std::vector<std::string>{"ship", "announce", "[y] not a task", "numbered"},
@@ -143,6 +158,15 @@ void TestRulesAndCode() {
   Expect(doc.blocks[5].line_count == 1, "an unclosed fence runs to the end");
 }
 
+void TestCodeKeepsItsTabs() {
+  Expect(Texts(Parse("```make\nall:\n\tgcc x\n \t\tdeep\n```\n")) == std::vector<std::string>{"all:\n\tgcc x\n \t\tdeep"},
+         "a fence keeps the tabs its lines begin with");
+  Expect(Texts(Parse("- item\n\n  ```\n  \tin\n\tstraddles\n  ```\n"))[1] == "\tin\n  straddles",
+         "only the columns of the item's own indent are taken off, a tab cut by it leaves the rest as spaces");
+  Expect(Texts(Parse("\tone\n\t\ttwo\n")) == std::vector<std::string>{"one\n\ttwo"},
+         "indented code loses one level and keeps the rest");
+}
+
 void TestTables() {
   const MarkdownDocument doc = Parse(
       "| Left | Right | Mid |\n| :-- | --: | :-: |\n| **a** | `b|c` | x \\| y |\n| short |\n| 1 | 2 | 3 | 4 |\n\nafter\n");
@@ -167,6 +191,9 @@ void TestTables() {
          "a bad delimiter row is not a table");
   Expect(Parse("a | b\n--- |\n").blocks[0].kind == MarkdownBlockKind::Paragraph,
          "the header and delimiter row must have the same number of cells");
+  const MarkdownDocument piped = Parse("| `a \\| b` | c |\n| - | - |\n| `x \\| y` | z |\n");
+  Expect(piped.text.LineText(piped.text.lines[0]) == "a | b" && piped.text.LineText(piped.text.lines[2]) == "x | y",
+         "a pipe escaped for the table shows without its backslash inside code too");
 }
 
 void TestImages() {
@@ -292,6 +319,8 @@ void RegisterMarkdownBlocksTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MarkdownBlocks/ParagraphBreaks", TestParagraphBreaks);
   AddTest(tests, "MarkdownBlocks/HardWrappedParagraphIsOneBlock", TestHardWrappedParagraphIsOneBlock);
   AddTest(tests, "MarkdownBlocks/NestedList", TestNestedList);
+  AddTest(tests, "MarkdownBlocks/AnItemJustStartedLeavesTheOneAboveIt", TestAnItemJustStartedLeavesTheOneAboveIt);
+  AddTest(tests, "MarkdownBlocks/CodeKeepsItsTabs", TestCodeKeepsItsTabs);
   AddTest(tests, "MarkdownBlocks/TaskList", TestTaskList);
   AddTest(tests, "MarkdownBlocks/BlockQuotes", TestBlockQuotes);
   AddTest(tests, "MarkdownBlocks/RulesAndCode", TestRulesAndCode);

@@ -82,9 +82,12 @@ class MarkdownBlockParser {
 
   void ParseLine(std::string_view line);
   void ContinueFence(std::string_view rest);
+  std::string_view AsTyped(std::string_view rest);
   bool StartsNonParagraphBlock(std::string_view rest) const;
   void OpenContainers(std::string_view& rest);
   void ParseLeaf(std::string_view rest);
+  void AddParagraphLine(std::string_view rest);
+  void RenderCell(std::string_view cell);
   bool TryOpenTable(std::string_view delimiter_row);
   void AddTableRow(std::string_view row);
   void CloseContainersFrom(std::size_t keep);
@@ -116,6 +119,10 @@ class MarkdownBlockParser {
   std::uint32_t paragraph_first_ = 0;
   std::uint32_t paragraph_last_ = 0;
   std::string expanded_;
+  std::string_view typed_line_;
+  std::size_t line_columns_ = 0;
+  std::string code_line_;
+  std::string cell_;
   std::vector<std::string_view> cells_;
   MarkdownInlineRenderer inline_;
   MarkdownFenceHighlighter fences_;
