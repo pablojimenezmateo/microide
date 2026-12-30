@@ -1263,6 +1263,77 @@ void TestTickingAConflictKeepsTheFloatingChangesPanelOpen() {
   RemoveFakeMaster(target);
 }
 
+void ShowConflictsThenLetGitRowsArrive(const std::function<void(FlowFixture&)>& before_the_rows,
+                                       const std::function<void(FlowFixture&)>& after_the_rows) {
+  FakeSshHost host;
+  const std::filesystem::path host_root = host.home / "src" / "below";
+  WriteFile(host_root / "a.txt", "a\n");
+  Expect(RunGitCommand(host_root, {"init", "-q"}) == 0, "the host's project is a repository");
+  const std::string target = "dev@fake-below-" + std::to_string(::getpid());
+  FlowFixture flow{"local.txt", "local\n"};
+  WorkspaceShell& shell = flow.shell;
+  PointAtFakeHost(shell, host);
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open " + target + ":" + host_root.string()),
+         "the command is accepted");
+  const std::filesystem::path mirror = WorkspaceShellTestAccess::ProjectRoot(shell);
+  Await([&] {
+               Pump(shell);
+               return std::filesystem::exists(mirror / "a.txt") && MirrorIsSynced(shell);
+             },
+        "the mirror fills");
+  DisconnectAndWait(shell, target);
+  WorkspaceShellTestAccess::OpenFile(shell, mirror / "a.txt");
+  WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 0);
+  WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("mine ");
+  ExpectSavedLocally(shell, 0, "the offline save succeeds locally");
+  WriteFile(host_root / "a.txt", "agent\n");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-reconnect " + target), "reconnects");
+  Await([&] {
+               Pump(shell);
+               return WorkspaceShellTestAccess::ControlQuery(shell, "status")["remote"]["conflicts"].AsInt(0) == 1;
+             },
+        "the conflict is raised");
+  constexpr int kUntracked = 80;
+  for (int i = 0; i < kUntracked; ++i) {
+    WriteFile(host_root / ("new" + std::to_string(100 + i) + ".txt"), "new\n");
+  }
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-conflicts"), "the Host Conflicts section opens");
+  before_the_rows(flow);
+  Await([&] {
+               Pump(shell);
+               WorkspaceShellTestAccess::ConsumeGitSidebarRefresh(shell);
+               return std::ranges::count(WorkspaceShellTestAccess::GitSidebarEntries(shell),
+                                         workspace::GitSidebarEntry::Section::Untracked,
+                                         &workspace::GitSidebarEntry::section) > kUntracked;
+             },
+        "the git rows arrive above the section");
+  shell.Render(flow.canvas.renderer(), flow.width, flow.height);
+  after_the_rows(flow);
+  RemoveFakeMaster(target);
+}
+
+void TestTheConflictsViewStaysOnItsSectionAsTheGitRowsArrive() {
+  ShowConflictsThenLetGitRowsArrive([](FlowFixture&) {},
+                                    [](FlowFixture& flow) {
+                                      Expect(flow.ElementRect("row:git/[ ] a.txt").has_value(),
+                                             "the conflict that was asked for is still on screen");
+                                    });
+}
+
+void TestAConflictsViewScrolledToItsTopStaysThereAsTheGitRowsArrive() {
+  ShowConflictsThenLetGitRowsArrive(
+      [](FlowFixture& flow) {
+        flow.shell.Render(flow.canvas.renderer(), flow.width, flow.height);
+        const auto row = flow.ElementRect("row:git/[ ] a.txt");
+        Expect(row.has_value(), "the conflict is on screen");
+        (void)DispatchEvents(flow.shell, {MouseWheelEvent(row->x + 4.0f, row->y + 4.0f, 100.0f)});
+      },
+      [](FlowFixture& flow) {
+        Expect(WorkspaceShellTestAccess::SidebarScrollRow(flow.shell) == 0,
+               "whoever scrolled to the top is left there");
+      });
+}
+
 void TestConflictsBatchIntoOneRowAndTheConflictsView() {
   FakeSshHost host;
   const std::filesystem::path host_root = host.home / "src" / "many";
@@ -3308,6 +3379,10 @@ void RegisterRemoteHostServiceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteHostService/ConflictMergesThreeWaysToTheHost", TestConflictMergesThreeWaysToTheHost);
   AddTest(tests, "RemoteHostService/ConflictsBatchIntoOneRowAndTheConflictsView",
           TestConflictsBatchIntoOneRowAndTheConflictsView);
+  AddTest(tests, "RemoteHostService/TheConflictsViewStaysOnItsSectionAsTheGitRowsArrive",
+          TestTheConflictsViewStaysOnItsSectionAsTheGitRowsArrive);
+  AddTest(tests, "RemoteHostService/AConflictsViewScrolledToItsTopStaysThereAsTheGitRowsArrive",
+          TestAConflictsViewScrolledToItsTopStaysThereAsTheGitRowsArrive);
   AddTest(tests, "RemoteHostService/TickingAConflictKeepsTheFloatingChangesPanelOpen",
           TestTickingAConflictKeepsTheFloatingChangesPanelOpen);
   AddTest(tests, "RemoteHostService/AOneSidedConflictOffersNoMerge", TestAOneSidedConflictOffersNoMerge);

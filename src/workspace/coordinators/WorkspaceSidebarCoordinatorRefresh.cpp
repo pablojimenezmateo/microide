@@ -304,6 +304,7 @@ bool SidebarCoordinator::ShowGitSection(GitSidebarEntry::Section section) {
   for (std::size_t i = 0; i < git.entries.size(); ++i) {
     if (git.entries[i].section == section) {
       git.selected_index = i;
+      git.asked_section = section;
       ScrollGitSectionToTop(section);
       RevealSelectedGitLine();
       operations_.request_frame();
@@ -809,7 +810,10 @@ SidebarCoordinator::GitListPlace SidebarCoordinator::CurrentGitListPlace() {
   if (ActiveSidebarMode() != SidebarMode::Git) {
     return {};
   }
-  if (state_.sidebar.scroll_row == 0) {
+  const GitSidebarState& git = state_.sidebar.git;
+  const bool on_the_asked_section = git.asked_section.has_value() && git.selected_index < git.entries.size() &&
+                                    git.entries[git.selected_index].section == *git.asked_section;
+  if (state_.sidebar.scroll_row == 0 && !on_the_asked_section) {
     return GitListPlace{.current_view = true, .at_top = true};
   }
   GitListPlace place{.current_view = true};

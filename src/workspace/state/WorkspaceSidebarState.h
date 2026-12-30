@@ -203,6 +203,7 @@ struct GitSidebarState {
   bool supports_mutations = true;
   std::string error;
   std::size_t selected_index = 0;
+  std::optional<GitSidebarEntry::Section> asked_section;
   FollowedReviewTab followed_review_tab;
   std::optional<compare::BranchReviewTargetIdentity> review_marks_target;
   std::uint64_t snapshot_generation = 0;

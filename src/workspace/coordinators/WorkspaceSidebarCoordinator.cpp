@@ -152,6 +152,7 @@ void SidebarCoordinator::ShowProblems() {
 }
 
 void SidebarCoordinator::ShowGit() {
+  state_.sidebar.git.asked_section.reset();
   state_.sidebar.git.tree_git_badges_materialized = true;
   if (operations_.request_git_refresh != nullptr) {
     operations_.request_git_refresh();

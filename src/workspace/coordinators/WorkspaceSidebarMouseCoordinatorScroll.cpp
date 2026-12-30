@@ -10,9 +10,9 @@ namespace microide::workspace {
 
 namespace {
 
-int& ActiveSidebarScrollRow(ProjectWorkspaceState& state, SidebarMode sidebar_mode) {
-  (void)sidebar_mode;
-  return state.sidebar.scroll_row;
+void ScrollSidebarByHand(ProjectWorkspaceState& state, int scroll_row) {
+  state.sidebar.scroll_row = scroll_row;
+  state.sidebar.git.asked_section.reset();
 }
 
 int ScrollRowForPointer(const ScrollableListLayout& list, float y, float grab_offset) {
@@ -43,7 +43,7 @@ bool SidebarMouseCoordinator::HandleDrag(const SDL_Event& event,
     dock_.scroll_row = scroll_row;
     return true;
   }
-  ActiveSidebarScrollRow(state_, operations_.active_sidebar_mode()) = scroll_row;
+  ScrollSidebarByHand(state_, scroll_row);
   state_.surface.focus = FocusTarget::Sidebar;
   return true;
 }
@@ -62,10 +62,8 @@ bool SidebarMouseCoordinator::HandleWheel(const SDL_Event& event,
   }
 
   const auto list_layout = CurrentListLayout(layout);
-  const SidebarMode sidebar_mode = operations_.active_sidebar_mode();
-  int& scroll_row = ActiveSidebarScrollRow(state_, sidebar_mode);
-  scroll_row =
-      std::clamp(scroll_row - vertical_ticks * kWheelScrollRows, 0, list_layout.max_scroll);
+  ScrollSidebarByHand(state_, std::clamp(state_.sidebar.scroll_row - vertical_ticks * kWheelScrollRows, 0,
+                                         list_layout.max_scroll));
   return true;
 }
 
@@ -85,8 +83,8 @@ bool SidebarMouseCoordinator::BeginScrollbarDrag(const SDL_Event& event,
   interaction_state_.drag_target = DragTarget::SidebarScrollbar;
   interaction_state_.drag_scrollbar_offset = ScrollbarGrabOffset(
       *list_layout.scrollbar, static_cast<float>(event.button.y), true);
-  ActiveSidebarScrollRow(state_, operations_.active_sidebar_mode()) = ScrollRowForPointer(
-      list_layout, static_cast<float>(event.button.y), interaction_state_.drag_scrollbar_offset);
+  ScrollSidebarByHand(state_, ScrollRowForPointer(list_layout, static_cast<float>(event.button.y),
+                                                  interaction_state_.drag_scrollbar_offset));
   state_.surface.focus = FocusTarget::Sidebar;
   return true;
 }
