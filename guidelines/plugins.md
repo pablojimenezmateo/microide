@@ -178,7 +178,8 @@ editor buffer (v1 never edits files on disk, so undo stays coherent); an unopene
 path returns `(false, …)`. The list applies whole or not at all: an entry that is
 not a table, or lacks one of the four positions, returns `(false, …)` and changes
 nothing. From an async hook the edit is checked again when it reaches the host,
-and dropped if the buffer it names changed after the hook was called. This is the primitive a code-action command handler
+and dropped, with a line in the Plugin Log, if anything but the hook's own earlier
+edits changed the buffer it names after the hook was called. This is the primitive a code-action command handler
 calls to apply a fix (ESLint `--fix`, a spell-check correction): the action's
 `command` runs, and its handler issues `ctx.editor.apply_edits`. Prefer this over
 `save_participants` for **ranged, undoable** edits — `save_participants` is a

@@ -26,6 +26,24 @@ bool GuardWithSnapshot(const PluginHostSnapshot& seen, PluginHost::WorkspaceEdit
 
 }
 
+void PluginHost::Impl::ApplyEditAfterItsCall(const std::string& owner, WorkspaceEditRequest request,
+                                             OwnEditRevisions& own_edits) {
+  const std::pair<std::string, std::filesystem::path> edited{owner, request.guard_path};
+  if (const auto own = own_edits.find(edited); own != own_edits.end()) {
+    request.captured_content_revision = own->second;
+  }
+  if (!raw_callbacks.apply_workspace_edit(owner, request)) {
+    RecordMessage(owner + ": an edit of " + request.guard_path.filename().string() +
+                             " was not applied: the file changed or closed after the call, or the edits overlap");
+    return;
+  }
+  const std::vector<OpenBufferRevision> open =
+      OpenBuffers(raw_callbacks.active_buffer ? raw_callbacks.active_buffer() : std::nullopt);
+  if (const auto now = std::ranges::find(open, request.guard_path, &OpenBufferRevision::path); now != open.end()) {
+    own_edits[edited] = now->content_revision;
+  }
+}
+
 PluginHost::Callbacks PluginHost::Impl::BuildRoutedCallbacks() {
   Callbacks routed;
 
@@ -146,9 +164,11 @@ PluginHost::Callbacks PluginHost::Impl::BuildRoutedCallbacks() {
       if (g_exec.snapshot != nullptr && !GuardWithSnapshot(*g_exec.snapshot, &guarded)) {
         return false;
       }
-      ApplyHostMutation([this, owner = std::string(owner), guarded = std::move(guarded)]() {
-        raw_callbacks.apply_workspace_edit(owner, guarded);
-      });
+      if (g_exec.own_edits == nullptr) {
+        g_exec.own_edits = std::make_shared<OwnEditRevisions>();
+      }
+      ApplyHostMutation([this, owner = std::string(owner), guarded = std::move(guarded),
+                         own_edits = g_exec.own_edits]() { ApplyEditAfterItsCall(owner, guarded, *own_edits); });
       return true;
     };
   }

@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <future>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -66,12 +67,15 @@ namespace microide::plugin {
 
 constexpr std::chrono::milliseconds kSaveParticipantDeadline{2000};
 
+using OwnEditRevisions = std::map<std::pair<std::string, std::filesystem::path>, std::uint64_t>;
+
 struct PluginExecContext {
   const PluginHostSnapshot* snapshot = nullptr;
   bool direct = true;
   bool executing = false;
   bool allow_registration = true;
   bool in_reload = false;
+  std::shared_ptr<OwnEditRevisions> own_edits{};
 };
 
 extern thread_local PluginExecContext g_exec;
@@ -111,6 +115,7 @@ struct PluginHost::Impl {
     g_exec.direct = direct;
     g_exec.executing = true;
     g_exec.allow_registration = allow_registration;
+    g_exec.own_edits.reset();
     fn();
   }
 
@@ -156,6 +161,9 @@ struct PluginHost::Impl {
 
   Callbacks BuildRoutedCallbacks();
 
+  void ApplyEditAfterItsCall(const std::string& owner, PluginHost::WorkspaceEditRequest request,
+                             OwnEditRevisions& own_edits);
+  std::vector<OpenBufferRevision> OpenBuffers(const std::optional<PluginHost::ActiveBuffer>& active) const;
   PluginHostSnapshot CaptureSnapshot() const;
   PluginHostSnapshot CaptureReloadSnapshot(const std::filesystem::path& project_root,
                                            const PluginHost::ProjectLocality& locality) const;

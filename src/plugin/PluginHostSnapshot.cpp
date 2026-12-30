@@ -6,24 +6,32 @@
 
 namespace microide::plugin {
 
+std::vector<OpenBufferRevision> PluginHost::Impl::OpenBuffers(
+    const std::optional<PluginHost::ActiveBuffer>& active) const {
+  std::vector<OpenBufferRevision> open;
+  if (active.has_value() && !active->path.empty()) {
+    open.push_back({.path = active->path, .content_revision = active->content_revision});
+  }
+  if (raw_callbacks.open_buffers) {
+    std::ranges::move(raw_callbacks.open_buffers(), std::back_inserter(open));
+  }
+  return open;
+}
+
 PluginHostSnapshot PluginHost::Impl::CaptureSnapshot() const {
   PluginHostSnapshot snapshot;
   snapshot.project_root = published_.project_root;
-  if (raw_callbacks.active_buffer) {
-    if (const std::optional<PluginHost::ActiveBuffer> active = raw_callbacks.active_buffer();
-        active.has_value() && !active->path.empty()) {
-      snapshot.active_buffer = PluginHostSnapshot::ActiveBuffer{
-          .path = active->path,
-          .line = active->line,
-          .column = active->column,
-          .present = true,
-      };
-      snapshot.open_buffers.push_back({.path = active->path, .content_revision = active->content_revision});
-    }
+  const std::optional<PluginHost::ActiveBuffer> active =
+      raw_callbacks.active_buffer ? raw_callbacks.active_buffer() : std::nullopt;
+  if (active.has_value() && !active->path.empty()) {
+    snapshot.active_buffer = PluginHostSnapshot::ActiveBuffer{
+        .path = active->path,
+        .line = active->line,
+        .column = active->column,
+        .present = true,
+    };
   }
-  if (raw_callbacks.open_buffers) {
-    std::ranges::move(raw_callbacks.open_buffers(), std::back_inserter(snapshot.open_buffers));
-  }
+  snapshot.open_buffers = OpenBuffers(active);
   if (raw_callbacks.get_setting) {
     snapshot.settings = ResolveSettingsSnapshot();
   }
