@@ -2309,6 +2309,9 @@ void TestOnlyQuittingWaitsForAHeldTableSaveAndOnlyItsBudget() {
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, open),
          "the second reopen is accepted: " + WhatTheShellSaid(shell));
   quit_gives_up();
+  WorkspaceShellTestAccess::CloseProject(shell, 1);
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, open),
+         "it opens again after a quit that ended its session: " + WhatTheShellSaid(shell));
   held_save.LetWritersThrough();
   Await([&] {
                Pump(shell);
