@@ -624,6 +624,22 @@ void TestRenamingAFolderCarriesItsNotesAndItsExpansion() {
   Expect(rows == std::vector<std::string>{"Office", "  sub", "    deep", "  plan", "Job"}, Joined(rows));
 }
 
+void TestAFolderRenamedWhileItIsListedAgainIsStillListed() {
+  ServiceFixture fixture;
+  WriteFile(NotesFolder("Work") / "plan.md", "x");
+  fixture.Service().Expand("Work");
+  (void)fixture.SettledRows();
+  Expect(fixture.Service().Rename(NotesFolder("Work"), "Office") == notes::NameRefusal::None, "a free name");
+  fixture.Service().Listings().MarkStale();
+  fixture.Service().Listings().Ensure();
+  fixture.Settle();
+  WriteFile(NotesFolder("Office") / "later.md", "y");
+  fixture.Service().Listings().MarkStale();
+  (void)fixture.SettledRows();
+  Expect(NamesOf(fixture.Service().Listings().Listing("Office")).size() == 2,
+         "a listing asked for under the old name does not keep the renamed folder from being read again");
+}
+
 void TestDeleteClosesTheTabsOnlyAfterTheTrashSucceeds() {
   ServiceFixture fixture;
   const std::filesystem::path plan = NotesFolder("") / "plan.md";
@@ -2352,6 +2368,8 @@ void RegisterNotesServiceTests(std::vector<TestCase>& tests) {
       {"NotesService/RenameHoldsTheNoteUntilTheFileMoved", TestRenameHoldsTheNoteUntilTheFileMoved},
       {"NotesService/RenamingAFolderCarriesItsNotesAndItsExpansion",
        TestRenamingAFolderCarriesItsNotesAndItsExpansion},
+      {"NotesService/AFolderRenamedWhileItIsListedAgainIsStillListed",
+       TestAFolderRenamedWhileItIsListedAgainIsStillListed},
       {"NotesService/DeleteClosesTheTabsOnlyAfterTheTrashSucceeds", TestDeleteClosesTheTabsOnlyAfterTheTrashSucceeds},
       {"NotesService/ADeletedNoteOffersUndoWhichPutsItBack", TestADeletedNoteOffersUndoWhichPutsItBack},
       {"NotesShell/TheToastOfADeleteOffersUndoAndItActs", TestTheToastOfADeleteOffersUndoAndItActs},

@@ -269,7 +269,10 @@ void NotesFolderListings::ReplaceFolderPrefix(std::string_view from, std::string
   std::map<std::string, FolderState, std::less<>> moved;
   for (auto it = folders_.begin(); it != folders_.end();) {
     if (notes::IsSameOrInsideFolder(from, it->first)) {
-      moved.emplace(notes::MovedFolder(it->first, from, to), std::move(it->second));
+      FolderState state = std::move(it->second);
+      state.stale = state.stale || state.loading;
+      state.loading = false;
+      moved.emplace(notes::MovedFolder(it->first, from, to), std::move(state));
       it = folders_.erase(it);
     } else {
       ++it;
