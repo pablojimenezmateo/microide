@@ -27,6 +27,17 @@ Quitting with dirty buffers the user chose to save SHALL show a sticky progress 
 - **WHEN** the user clicks Cancel on the quit progress row while a formatter is running
 - **THEN** the application stays open, the buffer whose save had not landed is still open and dirty, and no further continuation runs
 
+### Requirement: A confirmed replace in files is always written
+A replace in files the user confirmed SHALL be written in the order of the confirmations, after the saves asked for before it. Another replace, opening or closing a project, or a quit SHALL NOT drop it or cut it short.
+
+#### Scenario: Quit right after a replace in files
+- **WHEN** the user confirms a replace in 400 files and quits at once
+- **THEN** all 400 files are written before the application exits
+
+#### Scenario: Two replaces in a row
+- **WHEN** the user confirms a second replace before the first has started
+- **THEN** both are written, the first one first
+
 ### Requirement: Closing a project waits the same way
 Closing a project with dirty buffers the user chose to save SHALL defer those saves, show the same progress row with Cancel, and tear down the project only after the last write lands. A continuation SHALL NOT run against a project that was switched away from or closed by another path meanwhile. When every unsaved text of the project, of a tab or of the application being closed is already held by a running save, the close SHALL wait for it without asking, and SHALL ask only if that save fails or the text was edited after it; cancelling such a wait SHALL leave the save itself running.
 

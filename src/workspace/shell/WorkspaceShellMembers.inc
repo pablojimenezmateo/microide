@@ -797,7 +797,7 @@
   void ToggleProjectSearchHiddenFiles();
   void RequestProjectSearchReplaceAll();
   void ReplaceAllProjectSearchMatches();
-  void ApplyProjectReplaceOutcome(ProjectReplaceOutcome outcome);
+  void ApplyProjectReplaceOutcome(const ProjectReplaceOutcome& outcome);
   const std::vector<int>& BuildProjectSearchLineMap() const;
   int ProjectSearchLineForResult(std::size_t index) const;
   void MoveBufferSearchSelection(int delta);
@@ -1163,8 +1163,6 @@
   std::atomic<std::uint64_t> file_index_watcher_generation_{0};
   std::atomic<bool> file_index_has_pending_changes_{false};
   util::MainThreadMailbox file_index_refresh_mailbox_;
-  util::MainThreadMailbox project_replace_mailbox_;
-  std::uint64_t project_replace_generation_ = 0;
   std::atomic<bool> file_index_initial_build_in_flight_{false};
   std::atomic<bool> project_file_event_pending_{false};
   std::atomic<bool> project_index_truncated_notice_pending_{false};

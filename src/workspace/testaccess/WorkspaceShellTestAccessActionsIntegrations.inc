@@ -727,11 +727,7 @@
   static void RequestProjectSearchReplaceAll(WorkspaceShell& shell) { shell.RequestProjectSearchReplaceAll(); }
   static void ReplaceAllProjectSearchMatches(WorkspaceShell& shell) {
     shell.ReplaceAllProjectSearchMatches();
-    std::promise<void> ran;
-    std::future<void> ran_future = ran.get_future();
-    shell.project_background_executor_.Post([&ran]() { ran.set_value(); });
-    ran_future.wait();
-    shell.project_replace_mailbox_.Drain();
+    SettleFileWrites(shell);
   }
   static void SetReplaceAllAggregateCapBytes(WorkspaceShell& shell, std::size_t cap) {
     shell.replace_all_aggregate_cap_bytes_ = cap;

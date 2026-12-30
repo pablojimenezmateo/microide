@@ -695,27 +695,21 @@ void WorkspaceShell::ReplaceAllProjectSearchMatches() {
   std::unordered_set<std::string> dirty_open = std::move(buffers.dirty_elsewhere);
 
   const std::size_t aggregate_cap = replace_all_aggregate_cap_bytes_;
-  const std::uint64_t generation = ++project_replace_generation_;
   project::FileWriteGate* gate = &context_.current_project_state.write_gate();
 
-  project_background_executor_.PostLatest(
-      "project-replace-all",
+  file_io_.writes.Begin(
       [this, files = std::move(files), dirty_open = std::move(dirty_open), query, replace_text,
-       case_sensitive, regex, root, aggregate_cap, generation, gate]() mutable {
+       case_sensitive, regex, root, aggregate_cap, gate]() -> project::FileWriteService::Continuation {
         ProjectReplaceOutcome outcome =
             RunProjectReplace(root, files, dirty_open, query, replace_text, case_sensitive,
                               regex.get(), aggregate_cap, *gate);
         outcome.project_root = root;
-        outcome.generation = generation;
-        project_replace_mailbox_.Post([this, outcome = std::move(outcome)]() mutable {
-          ApplyProjectReplaceOutcome(std::move(outcome));
-        });
+        return [this, outcome = std::move(outcome)] { ApplyProjectReplaceOutcome(outcome); };
       });
 }
 
-void WorkspaceShell::ApplyProjectReplaceOutcome(ProjectReplaceOutcome outcome) {
-  if (outcome.generation != project_replace_generation_ ||
-      outcome.project_root != context_.current_project_state.root) {
+void WorkspaceShell::ApplyProjectReplaceOutcome(const ProjectReplaceOutcome& outcome) {
+  if (outcome.project_root != context_.current_project_state.root) {
     return;
   }
 

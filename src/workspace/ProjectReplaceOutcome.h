@@ -30,7 +30,6 @@ struct ProjectReplaceOutcome {
   std::string first_write_failure;
 
   std::filesystem::path project_root;
-  std::uint64_t generation = 0;
 };
 
 }

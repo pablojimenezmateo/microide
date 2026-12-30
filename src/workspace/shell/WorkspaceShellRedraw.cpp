@@ -632,7 +632,6 @@ bool WorkspaceShell::ReloadProjectIfFilesChanged() {
     glue_->markdown_view_service->DrainCompletions();
   }
   file_index_refresh_mailbox_.Drain();
-  project_replace_mailbox_.Drain();
   EndModalOverlayThatLostFocus(context_.current_project_state, [this] { DismissOverlay(); });
   project_file_event_pending_.store(false, std::memory_order_release);
   const bool index_metadata_pending =
