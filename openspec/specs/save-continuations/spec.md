@@ -39,7 +39,7 @@ A replace in files the user confirmed SHALL be written in the order of the confi
 - **THEN** both are written, the first one first
 
 ### Requirement: A quit lets the git work it was asked for finish
-A quit SHALL wait for the git operations already asked for (a commit, a stash, a branch, fetch, pull or push, a staged or discarded hunk), queued or running, for 2 seconds at most. It SHALL NOT wait for reads that only refresh a view.
+A quit SHALL wait for the git operations already asked for (a commit, a stash, a branch, fetch, pull or push, a staged, unstaged or discarded file or hunk), queued or running, for 2 seconds at most. It SHALL NOT wait for reads that only refresh a view.
 
 #### Scenario: Quit right after a stash
 - **WHEN** the user stashes the changes and quits before git has started
@@ -48,6 +48,13 @@ A quit SHALL wait for the git operations already asked for (a commit, a stash, a
 #### Scenario: Quit while a push hangs
 - **WHEN** a push to an unreachable remote is running and the user quits
 - **THEN** the application exits after 2 seconds
+
+### Requirement: A discard only discards what the user confirmed
+A file discard runs behind the git work already queued. It SHALL compare every file it covers with its state on disk at the confirmation, and when one changed since it SHALL discard nothing and name that file. Text typed into an open tab meanwhile SHALL stay in the tab.
+
+#### Scenario: A file is saved while its discard waits for a commit
+- **WHEN** the user confirms a discard while a commit hook runs, and saves the file before the hook ends
+- **THEN** the saved file is kept and a notification says it changed after the confirmation
 
 ### Requirement: Closing a project waits the same way
 Closing a project with dirty buffers the user chose to save SHALL defer those saves, show the same progress row with Cancel, and tear down the project only after the last write lands. A continuation SHALL NOT run against a project that was switched away from or closed by another path meanwhile. When every unsaved text of the project, of a tab or of the application being closed is already held by a running save, the close SHALL wait for it without asking, and SHALL ask only if that save fails or the text was edited after it; cancelling such a wait SHALL leave the save itself running.

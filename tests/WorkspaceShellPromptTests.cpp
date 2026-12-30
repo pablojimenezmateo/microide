@@ -754,6 +754,7 @@ void TestWorkspaceShellDiscardAllGitPromptDiscardsWorkingTreeChanges() {
          "discard all prompt should describe the destructive scope");
 
   WorkspaceShellTestAccess::ConfirmPromptSurface(shell);
+  WorkspaceShellTestAccess::SettleGitWork(shell);
 
   Expect(!WorkspaceShellTestAccess::PromptSurfaceVisible(shell),
          "discard all should close the confirmation prompt after success");
@@ -792,6 +793,7 @@ void TestWorkspaceShellDiscardAllGitPromptBlocksDirtyEditors() {
          "discard all should show a prompt before the destructive action");
 
   WorkspaceShellTestAccess::ConfirmPromptSurface(shell);
+  WorkspaceShellTestAccess::SettleGitWork(shell);
 
   Expect(!WorkspaceShellTestAccess::PromptSurfaceVisible(shell),
          "blocked discard all should close the confirmation prompt");
@@ -830,6 +832,7 @@ void TestWorkspaceShellDiscardAllGitPromptReconcilesOpenTabs() {
   }
   WorkspaceShellTestAccess::PrepareDiscardAllGitPrompt(shell);
   WorkspaceShellTestAccess::ConfirmPromptSurface(shell);
+  WorkspaceShellTestAccess::SettleGitWork(shell);
 
   const auto find_tab_index = [&](const std::filesystem::path& path) -> std::optional<std::size_t> {
     const auto& tabs = WorkspaceShellTestAccess::OpenTabs(shell);

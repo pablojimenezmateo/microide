@@ -266,6 +266,7 @@ void TestWorkspaceShellGitSidebarContextMenuActionsActOnSelectedEntry() {
   Expect(WorkspaceShellTestAccess::ExecuteContextMenuAction(
              shell, WorkspaceShell::ActionId::GitStageToggleEntry),
          "the stage toggle context-menu action should be handled");
+  WorkspaceShellTestAccess::SettleGitWork(shell);
   Expect(WaitForGitSidebarEntryCount(shell, 1),
          "git sidebar should settle after the stage refresh");
   const auto& staged_entries = WorkspaceShellTestAccess::GitSidebarEntries(shell);
@@ -306,6 +307,114 @@ void TestWorkspaceShellAQuitWaitsForTheGitWorkItWasAskedFor() {
          "the change is stashed once the quit has settled");
 }
 
+bool IsStaged(const std::filesystem::path& root, const std::string& file) {
+  return RunGitCommand(root, {"diff", "--cached", "--quiet", "--", file}) == 1;
+}
+
+void TestWorkspaceShellStagingNeverWaitsForGit() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  for (const char* file : {"a.txt", "b.txt"}) {
+    WriteFile(root / file, "one\n");
+  }
+  InitializeGitRepo(root);
+  CommitAll(root, "stage fixture", "stage fixture");
+  for (const char* file : {"a.txt", "b.txt"}) {
+    WriteFile(root / file, "two\n");
+  }
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::ShowGitSidebar(shell);
+  Expect(WaitForGitSidebarEntryCount(shell, 2), "both changes are listed");
+
+  const auto held = WorkspaceShellTestAccess::HoldProjectBackgroundExecutor(shell);
+  Expect(WorkspaceShellTestAccess::StageGitSidebarEntry(shell, 0) && WorkspaceShellTestAccess::StageGitSidebarEntry(shell, 1),
+         "a second stage is accepted while the first waits");
+  Expect(!IsStaged(root, "a.txt") && !IsStaged(root, "b.txt"), "and git has not run when the clicks return");
+  held->set_value();
+  WorkspaceShellTestAccess::SettleGitWork(shell);
+  Expect(IsStaged(root, "a.txt") && IsStaged(root, "b.txt"), "both files are staged once the work has run");
+}
+
+void TestWorkspaceShellAStageThatFailsAfterAProjectChangeNamesItsProject() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "first";
+  const std::filesystem::path other = temp_dir.path() / "second";
+  WriteFile(root / "locked.txt", "one\n");
+  WriteFile(other / "other.txt", "other\n");
+  InitializeGitRepo(root);
+  CommitAll(root, "project fixture", "project fixture");
+  WriteFile(root / "locked.txt", "two\n");
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, other) && WorkspaceShellTestAccess::OpenProjectTab(shell, root),
+         "two projects are open");
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::ShowGitSidebar(shell);
+  Expect(WaitForGitSidebarEntryCount(shell, 1), "the change is listed");
+  WriteFile(root / ".git" / "index.lock", "");
+  const auto held = WorkspaceShellTestAccess::HoldProjectBackgroundExecutor(shell);
+  Expect(WorkspaceShellTestAccess::StageGitSidebarEntry(shell, 0), "the stage is asked for");
+  Expect(WorkspaceShellTestAccess::SwitchProject(shell, 0), "the other project comes to the front");
+  held->set_value();
+  WorkspaceShellTestAccess::SettleGitWork(shell);
+  const auto& notes = WorkspaceShellTestAccess::ActiveNotifications(shell);
+  Expect(!notes.empty() && notes.back().message.starts_with("Failed to stage locked.txt in first: "),
+         "the failure says which project it is about: " + (notes.empty() ? std::string("nothing") : notes.back().message));
+}
+
+void TestWorkspaceShellTextTypedWhileADiscardWaitsIsKept() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  const std::filesystem::path source = root / "typed.txt";
+  WriteFile(source, "one\n");
+  InitializeGitRepo(root);
+  CommitAll(root, "discard fixture", "discard fixture");
+  WriteFile(source, "two\n");
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::OpenSingleEditorTab(shell, source);
+  WorkspaceShellTestAccess::ShowGitSidebar(shell);
+  Expect(WaitForGitSidebarEntryCount(shell, 1), "the change is listed");
+  const auto held = WorkspaceShellTestAccess::HoldProjectBackgroundExecutor(shell);
+  WorkspaceShellTestAccess::PrepareDiscardAllGitPrompt(shell);
+  WorkspaceShellTestAccess::ConfirmPromptSurface(shell);
+  Expect(ReadFile(source) == "two\n", "the discard has not run when the confirmation returns");
+  WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("typed ");
+  held->set_value();
+  WorkspaceShellTestAccess::SettleGitWork(shell);
+  Expect(ReadFile(source) == "one\n", "the file on disk is discarded");
+  Expect(WorkspaceShellTestAccess::ActiveEditor(shell).dirty() &&
+             WorkspaceShellTestAccess::ActiveEditor(shell).lines()[0] == "typed two",
+         "the text typed after the confirmation stays in the editor");
+}
+
+void TestWorkspaceShellAFileSavedWhileADiscardWaitsIsNotDiscarded() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  const std::filesystem::path source = root / "saved.txt";
+  WriteFile(source, "one\n");
+  InitializeGitRepo(root);
+  CommitAll(root, "discard fixture", "discard fixture");
+  WriteFile(source, "two\n");
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::ShowGitSidebar(shell);
+  Expect(WaitForGitSidebarEntryCount(shell, 1), "the change is listed");
+  const auto held = WorkspaceShellTestAccess::HoldProjectBackgroundExecutor(shell);
+  WorkspaceShellTestAccess::PrepareDiscardAllGitPrompt(shell);
+  WorkspaceShellTestAccess::ConfirmPromptSurface(shell);
+  WriteFile(source, "two and work saved since\n");
+  held->set_value();
+  WorkspaceShellTestAccess::SettleGitWork(shell);
+  Expect(ReadFile(source) == "two and work saved since\n", "what was saved after the confirmation is kept");
+  const auto& notes = WorkspaceShellTestAccess::ActiveNotifications(shell);
+  Expect(!notes.empty() && notes.back().message.find("saved.txt changed after you confirmed") != std::string::npos,
+         "and the user is told why nothing was discarded");
+}
+
 void TestWorkspaceShellAFailedStageSaysWhatGitSaidOnce() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "repo";
@@ -323,6 +432,7 @@ void TestWorkspaceShellAFailedStageSaysWhatGitSaidOnce() {
   WorkspaceShellTestAccess::RevealGitSidebarEntry(shell, 0);
   WriteFile(root / ".git" / "index.lock", "");
   (void)WorkspaceShellTestAccess::ExecuteContextMenuAction(shell, WorkspaceShell::ActionId::GitStageToggleEntry);
+  WorkspaceShellTestAccess::SettleGitWork(shell);
   std::vector<std::string> said;
   for (const auto& note : WorkspaceShellTestAccess::ActiveNotifications(shell)) {
     said.push_back(note.message);
@@ -491,6 +601,7 @@ void ExpectTheSelectionHandsOnInPlace(GitListFixture& f, const std::string& acte
   if (action == WorkspaceShell::ActionId::GitDiscardEntry) {
     WorkspaceShellTestAccess::ConfirmPromptSurface(f.shell);
   }
+  WorkspaceShellTestAccess::SettleGitWork(f.shell);
   const auto unstaged = [&] {
     const auto& entries = WorkspaceShellTestAccess::GitSidebarEntries(f.shell);
     return static_cast<std::size_t>(std::ranges::count_if(entries, [](const WorkspaceShell::GitSidebarEntry& entry) {
@@ -1438,9 +1549,10 @@ void TestWorkspaceShellGitStageFailureSurfacesFeedback() {
 
   std::filesystem::remove_all(root / ".git");
 
-  Expect(!WorkspaceShellTestAccess::StageGitSidebarEntry(shell, 0),
-         "staging must report failure when the underlying git command cannot run");
-  const std::string feedback = WorkspaceShellTestAccess::CommandFeedbackText(shell);
+  Expect(WorkspaceShellTestAccess::StageGitSidebarEntry(shell, 0), "the stage is asked for");
+  WorkspaceShellTestAccess::SettleGitWork(shell);
+  const auto& notes = WorkspaceShellTestAccess::ActiveNotifications(shell);
+  const std::string feedback = notes.empty() ? std::string() : notes.back().message;
   Expect(feedback.find("Failed to stage") != std::string::npos,
          "a failed stage must surface feedback to the user instead of failing silently");
   Expect(feedback.find("changed.cpp") != std::string::npos,
@@ -2291,6 +2403,7 @@ void TestWorkspaceShellGitSidebarDiscardAllIgnoresUnrelatedDirtyTab() {
          "clicking Discard All should open the confirmation prompt");
 
   WorkspaceShellTestAccess::ConfirmPromptSurface(shell);
+  WorkspaceShellTestAccess::SettleGitWork(shell);
 
   Expect(!std::filesystem::exists(untracked),
          "an unrelated dirty buffer must not block discarding the working tree");
@@ -2318,6 +2431,7 @@ void TestWorkspaceShellGitSidebarDiscardAllBlockedByDirtyTabNotifies() {
 
   WorkspaceShellTestAccess::PrepareDiscardAllGitPrompt(shell);
   WorkspaceShellTestAccess::ConfirmPromptSurface(shell);
+  WorkspaceShellTestAccess::SettleGitWork(shell);
 
   Expect(ReadFile(tracked) == "on disk change\n",
          "a dirty tab for a discarded file must still block the bulk discard");
@@ -2357,6 +2471,7 @@ void TestWorkspaceShellGitSidebarDiscardAllPrunesEmptiedDirectories() {
 
   WorkspaceShellTestAccess::PrepareDiscardAllGitPrompt(shell);
   WorkspaceShellTestAccess::ConfirmPromptSurface(shell);
+  WorkspaceShellTestAccess::SettleGitWork(shell);
 
   Expect(!std::filesystem::exists(change_dir / "proposal.md"),
          "bulk discard should remove the untracked files");
@@ -2391,6 +2506,7 @@ void TestWorkspaceShellGitSidebarDiscardAllFailureNotifies() {
 
   WorkspaceShellTestAccess::PrepareDiscardAllGitPrompt(shell);
   WorkspaceShellTestAccess::ConfirmPromptSurface(shell);
+  WorkspaceShellTestAccess::SettleGitWork(shell);
 
   Expect(WorkspaceShellTestAccess::CommandFeedbackText(shell).find("Failed to discard") !=
              std::string::npos,
@@ -2568,6 +2684,14 @@ void RegisterWorkspaceShellSourceControlTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellGitSidebarContextMenuActionsActOnSelectedEntry);
   AddTest(tests, "WorkspaceShell/AQuitWaitsForTheGitWorkItWasAskedFor",
           TestWorkspaceShellAQuitWaitsForTheGitWorkItWasAskedFor);
+  AddTest(tests, "WorkspaceShell/StagingNeverWaitsForGit",
+          TestWorkspaceShellStagingNeverWaitsForGit);
+  AddTest(tests, "WorkspaceShell/AStageThatFailsAfterAProjectChangeNamesItsProject",
+          TestWorkspaceShellAStageThatFailsAfterAProjectChangeNamesItsProject);
+  AddTest(tests, "WorkspaceShell/TextTypedWhileADiscardWaitsIsKept",
+          TestWorkspaceShellTextTypedWhileADiscardWaitsIsKept);
+  AddTest(tests, "WorkspaceShell/AFileSavedWhileADiscardWaitsIsNotDiscarded",
+          TestWorkspaceShellAFileSavedWhileADiscardWaitsIsNotDiscarded);
   AddTest(tests, "WorkspaceShell/AFailedStageSaysWhatGitSaidOnce", TestWorkspaceShellAFailedStageSaysWhatGitSaidOnce);
   AddTest(tests, "WorkspaceShell/OpeningGitSidebarEntryAlsoInvalidatesSidebarSelection",
           TestWorkspaceShellOpeningGitSidebarEntryAlsoInvalidatesSidebarSelection);

@@ -18,6 +18,7 @@
 #include "workspace/coordinators/WorkspaceTextInputCoordinator.h"
 #include "workspace/debug/DebugPaneService.h"
 #include "workspace/debug/DebugService.h"
+#include "workspace/git/GitOperationService.h"
 #include "workspace/git/GitRepositoryService.h"
 #include "workspace/persistence/SettingsStore.h"
 #include "workspace/persistence/WorkspacePersistenceCoordinator.h"
@@ -53,7 +54,8 @@ struct ActionContextTestServices {
                    {}),
         persistence(workspace_context, themes, ui_scale, settings, {}),
         sidebar(workspace::SidebarCoordinator(state, prompts, menus, project_root, plugin_runtime,
-                                              {.compare_merge = compare_merge, .notes = notes}, {})),
+                                              {.compare_merge = compare_merge, .notes = notes, .git_operations = git_operations},
+                                              {})),
         compare_merge(workspace::DiffTabCoordinator(state, {}),
                       workspace::CompareInteractionCoordinator(state, {})),
         compare_review(state, prompts,
@@ -107,6 +109,7 @@ struct ActionContextTestServices {
 
   project::ProjectBackgroundExecutor background_executor;
   workspace::GitRepositoryService git_repository{background_executor};
+  workspace::GitOperationService git_operations{background_executor};
   workspace::AssistService assist;
   workspace::DebugService debug;
   workspace::ShortcutsViewService shortcuts_view;

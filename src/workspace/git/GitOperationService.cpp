@@ -1,6 +1,11 @@
 #include "workspace/git/GitOperationService.h"
 
+#include <algorithm>
 #include <utility>
+
+#include "project/GitStatusService.h"
+#include "util/InvokeIfSet.h"
+#include "util/PathMatch.h"
 
 namespace microide::workspace {
 
@@ -29,6 +34,37 @@ bool TouchesWorkingTree(const project::GitOperationOutcome outcome) {
          outcome == project::GitOperationOutcome::Conflict;
 }
 
+std::optional<project::GitChange> RefusedAsChangedSince(const std::vector<GitOperationService::ConfirmedFile>& confirmed) {
+  for (const GitOperationService::ConfirmedFile& file : confirmed) {
+    const util::FileSignature now = util::StatFileSignature(file.path);
+    if (now.exists != file.seen.exists || (now.exists && !now.SameStatAs(file.seen))) {
+      return project::GitChange{.ok = false,
+                                .reason = file.path.filename().string() + " changed after you confirmed; nothing was discarded"};
+    }
+  }
+  return std::nullopt;
+}
+
+void PruneEmptyDirectoriesBelow(project::FileWriteGate& gate,
+                                const std::filesystem::path& root,
+                                std::filesystem::path directory) {
+  const std::filesystem::path normalized_root = root.lexically_normal();
+  std::error_code error;
+  while (!directory.empty() && directory != normalized_root &&
+         util::NormalizedPathEqualsOrWithin(directory, normalized_root)) {
+    if (!std::filesystem::is_directory(directory, error) || error) {
+      return;
+    }
+    if (!gate.ApplyTreeOp({.kind = project::FileWriteGate::TreeOp::Kind::Delete,
+                           .path = directory,
+                           .recursive = false})
+             .ok) {
+      return;
+    }
+    directory = directory.parent_path();
+  }
+}
+
 }
 
 GitOperationService::GitOperationService(project::ProjectBackgroundExecutor& background_executor)
@@ -43,6 +79,95 @@ void GitOperationService::SetCompletionWakeEvent(const std::uint32_t event_type)
 }
 
 void GitOperationService::DrainCompletions() { completion_mailbox_.Drain(); }
+
+void GitOperationService::QueueEntryChange(EntryChange change, EntryWork work) {
+  background_executor_.Post(
+      [this, launcher = ProjectLauncher(), change = std::move(change), work = std::move(work)]() mutable {
+        std::optional<project::GitChange> refused = RefusedAsChangedSince(change.confirmed);
+        project::GitChange result = refused.has_value() ? std::move(*refused) : work(change.repository_root, *launcher);
+        completion_mailbox_.Post([this, change = std::move(change), result = std::move(result)] {
+          PublishEntryChange(change, result);
+        });
+      });
+}
+
+void GitOperationService::PublishEntryChange(const EntryChange& change, const project::GitChange& result) {
+  const bool in_front = !callbacks_.is_in_front || callbacks_.is_in_front(change.repository_root);
+  if (!result.ok || !result.reason.empty()) {
+    if (in_front) {
+      change.report(result.ok ? result.reason : change.failure + ": " + result.reason);
+    } else if (callbacks_.notify) {
+      const std::string project =
+          callbacks_.project_label ? " in " + callbacks_.project_label(change.repository_root) : std::string();
+      callbacks_.notify({.tone = NotificationService::Tone::Error,
+                         .message = result.ok ? result.reason + project : change.failure + project + ": " + result.reason});
+    }
+  }
+  if (!result.ok) {
+    return;
+  }
+  if (in_front) {
+    change.changed();
+  } else {
+    util::InvokeIfSet(callbacks_.defer_to_project, change.repository_root);
+  }
+}
+
+void GitOperationService::StageAll(EntryChange change) {
+  QueueEntryChange(std::move(change), project::GitStageAll);
+}
+
+void GitOperationService::StagePath(EntryChange change, std::filesystem::path path) {
+  QueueEntryChange(std::move(change), [path = std::move(path)](const auto& root, const auto& launcher) {
+    return project::GitStagePath(root, launcher, path);
+  });
+}
+
+void GitOperationService::UnstagePath(EntryChange change, std::filesystem::path path, const bool staged_rename) {
+  QueueEntryChange(std::move(change), [path = std::move(path), staged_rename](const auto& root, const auto& launcher) {
+    return project::GitUnstagePath(root, launcher, path, staged_rename);
+  });
+}
+
+void GitOperationService::DiscardPath(EntryChange change, project::FileWriteGate& gate, DiscardedEntry entry) {
+  QueueEntryChange(std::move(change), [&gate, entry = std::move(entry)](const auto& root, const auto& launcher) {
+    if (!entry.trash.has_value()) {
+      return project::GitDiscardPath(root, launcher, entry.path, entry.staged_rename);
+    }
+    if (entry.unstage_first) {
+      if (project::GitChange unstaged = project::GitUnstagePath(root, launcher, entry.path, false); !unstaged.ok) {
+        return unstaged;
+      }
+    }
+    project::FileWriteGate::TreeResult trashed = gate.ApplyTreeOp(*entry.trash);
+    if (trashed.ok) {
+      return project::GitChange{.ok = true, .reason = {}};
+    }
+    return project::GitChange{.ok = false,
+                              .reason = trashed.error_message.empty() ? "it could not be moved to the trash"
+                                                                      : std::move(trashed.error_message)};
+  });
+}
+
+void GitOperationService::DiscardAll(EntryChange change, project::FileWriteGate& gate,
+                                     std::vector<project::FileWriteGate::TreeOp> trash) {
+  QueueEntryChange(std::move(change), [&gate, trash = std::move(trash)](const auto& root, const auto& launcher) {
+    const auto failures = std::count_if(trash.begin(), trash.end(), [&gate](const auto& op) { return !gate.ApplyTreeOp(op).ok; });
+    project::GitChange discarded = project::GitDiscardAll(root, launcher, false);
+    if (!discarded.ok) {
+      return discarded;
+    }
+    for (const project::FileWriteGate::TreeOp& op : trash) {
+      PruneEmptyDirectoriesBelow(gate, root, op.path.parent_path());
+    }
+    if (failures > 0) {
+      discarded.reason = "Discarded tracked changes; " + std::to_string(failures) +
+                         (failures == 1 ? " untracked file could not be moved to the trash"
+                                        : " untracked files could not be moved to the trash");
+    }
+    return discarded;
+  });
+}
 
 bool GitOperationService::Dispatch(const std::filesystem::path& repository_root,
                                    std::string label,

@@ -6,13 +6,18 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
+#include "project/FileWriteGate.h"
 #include "project/GitBranchOperations.h"
+#include "project/GitCommandUtil.h"
 #include "project/ProjectBackgroundExecutor.h"
 #include "project/ProjectLocality.h"
 #include "util/MainThreadMailbox.h"
+#include "util/TextFileIO.h"
 #include "workspace/services/NotificationService.h"
 
 namespace microide::workspace {
@@ -44,6 +49,32 @@ class GitOperationService {
   std::shared_ptr<const platform::ProcessLauncher> ProjectLauncher() const;
   const std::string& status_message() const { return status_message_; }
 
+  struct ConfirmedFile {
+    std::filesystem::path path;
+    util::FileSignature seen;
+  };
+
+  struct EntryChange {
+    std::filesystem::path repository_root;
+    std::string failure;
+    std::function<void(std::string message)> report;
+    std::function<void()> changed;
+    std::vector<ConfirmedFile> confirmed;
+  };
+
+  struct DiscardedEntry {
+    std::filesystem::path path;
+    bool staged_rename = false;
+    bool unstage_first = false;
+    std::optional<project::FileWriteGate::TreeOp> trash;
+  };
+
+  void StageAll(EntryChange change);
+  void StagePath(EntryChange change, std::filesystem::path path);
+  void UnstagePath(EntryChange change, std::filesystem::path path, bool staged_rename);
+  void DiscardPath(EntryChange change, project::FileWriteGate& gate, DiscardedEntry entry);
+  void DiscardAll(EntryChange change, project::FileWriteGate& gate, std::vector<project::FileWriteGate::TreeOp> trash);
+
   bool SwitchBranch(const std::filesystem::path& repository_root, std::string branch);
   bool CreateBranch(const std::filesystem::path& repository_root,
                     std::string branch,
@@ -62,6 +93,10 @@ class GitOperationService {
                        project::GitConflictSide side, std::function<void()> resolved = {});
 
  private:
+  using EntryWork =
+      std::function<project::GitChange(const std::filesystem::path& root, const platform::ProcessLauncher& launcher)>;
+  void QueueEntryChange(EntryChange change, EntryWork work);
+  void PublishEntryChange(const EntryChange& change, const project::GitChange& result);
   bool Dispatch(const std::filesystem::path& repository_root,
                 std::string label,
                 std::string success_message,

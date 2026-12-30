@@ -714,6 +714,10 @@
   static bool GitOperationBusy(const WorkspaceShell& shell) {
     return shell.git_operation_service_.busy();
   }
+  static void SettleGitWork(WorkspaceShell& shell) {
+    DrainProjectBackgroundExecutor(shell);
+    DrainGitOperationCompletions(shell);
+  }
   static void DrainGitOperationCompletions(WorkspaceShell& shell) {
     shell.git_operation_service_.DrainCompletions();
     shell.patch_apply_service_.DrainCompletions();

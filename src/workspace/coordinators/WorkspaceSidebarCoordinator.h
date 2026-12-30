@@ -15,6 +15,7 @@
 #include "workspace/services/NotificationService.h"
 #include "workspace/state/WorkspaceProjectState.h"
 #include "workspace/state/WorkspacePromptState.h"
+#include "workspace/git/GitOperationService.h"
 #include "workspace/git/GitSidebarCommandCenter.h"
 #include "workspace/state/WorkspaceSidebarState.h"
 #include "workspace/ProjectSearchLiveHits.h"
@@ -32,6 +33,7 @@ class SidebarCoordinator {
   struct Services {
     CompareMergeService& compare_merge;
     NotesService& notes;
+    GitOperationService& git_operations;
   };
 
   struct Operations {
@@ -182,8 +184,15 @@ class SidebarCoordinator {
                                         const GitSelectionKey& previous);
   const GitSidebarEntry* GitEntry(std::size_t entry_index) const;
   void ReportDisabledGitAction(GitSidebarActionId action, std::size_t entry_index) const;
-  void ReportGitOperationFailure(std::string_view verb, const GitSidebarEntry& entry, std::string_view reason) const;
   static std::string_view GitEntryLabel(const GitSidebarEntry& entry);
+  static std::string GitOperationFailure(std::string_view verb, const GitSidebarEntry& entry);
+  using FinishChange = void (SidebarCoordinator::*)(const std::vector<std::filesystem::path>& paths);
+  GitOperationService::EntryChange ChangeInFront(std::string failure, std::function<void()> changed);
+  GitOperationService::EntryChange EntryChangeInFront(std::string_view verb, const GitSidebarEntry& entry,
+                                                      FinishChange finish);
+  void HandSelectionOnFrom(const std::filesystem::path& path, GitSidebarEntry::Section section);
+  void FinishDiscard(const std::vector<std::filesystem::path>& paths);
+  void FinishIndexChange(const std::vector<std::filesystem::path>& paths);
   void ReportMessage(NotificationService::Tone tone, std::string message) const;
   SidebarMode ActiveSidebarMode() const;
   void RecomputePluginSidebarPlaceholder();
