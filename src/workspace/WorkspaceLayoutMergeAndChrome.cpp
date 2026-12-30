@@ -192,7 +192,12 @@ std::optional<SDL_FRect> ComputeVisibleLineRangeRect(const SDL_FRect& viewport_r
       layout.first_line_y + static_cast<float>(rect_start - layout.scroll_line) * layout.line_height;
   const float h =
       static_cast<float>(std::min(rect_end, visible_end_line) - rect_start) * layout.line_height;
-  return MakeRect(viewport_rect.x, y - 1.0f, viewport_rect.w, h);
+  const float top = std::max(y - 1.0f, viewport_rect.y);
+  const float bottom = std::min(y - 1.0f + h, viewport_rect.y + viewport_rect.h);
+  if (bottom <= top) {
+    return std::nullopt;
+  }
+  return MakeRect(viewport_rect.x, top, viewport_rect.w, bottom - top);
 }
 
 SDL_FRect ComputeMergeSourceActionButtonRect(float pane_x,

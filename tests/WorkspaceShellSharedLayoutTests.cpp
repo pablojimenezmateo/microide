@@ -92,6 +92,18 @@ using microide::workspace::TextGridVisualColumnAtX;
 using microide::workspace::VisibleTextGridLineAtY;
 using microide::workspace::VisibleLineRangeLayout;
 
+void TestALineRangeRectStaysInItsPane() {
+  const SDL_FRect pane{10.0f, 100.0f, 200.0f, 30.0f};
+  const workspace::VisibleLineRangeLayout lines{
+      .first_line_y = 104.0f, .line_height = 20.0f, .scroll_line = 0, .visible_rows = 4};
+  const auto cut = workspace::ComputeVisibleLineRangeRect(pane, lines, 0, 3);
+  Expect(cut.has_value() && cut->y == 103.0f && cut->y + cut->h == 130.0f,
+         "a range longer than its pane ends at the pane's bottom");
+  Expect(!workspace::ComputeVisibleLineRangeRect(pane, lines, 3, 4).has_value(), "a line below the pane has no rect");
+  const auto whole = workspace::ComputeVisibleLineRangeRect(pane, lines, 0, 1);
+  Expect(whole.has_value() && whole->y == 103.0f && whole->h == 20.0f, "one that fits is whole");
+}
+
 void TestWorkspaceSharedLayoutHelpers() {
   const auto layout = ComputeLayout(1280.0f, 720.0f, true, true, 300.0f, 180.0f);
   Expect(layout.menu_bar.h == microide::workspace::ui::kHeaderHeight, "the menu bar is a bar");
@@ -2071,6 +2083,7 @@ void TestDialogFooterButtonsStayInsideANarrowDialog() {
 }
 
 void RegisterWorkspaceShellSharedLayoutTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "WorkspaceShell/ALineRangeRectStaysInItsPane", TestALineRangeRectStaysInItsPane);
   AddTest(tests, "WorkspaceShared/DialogFooterButtonsStayInsideANarrowDialog",
           TestDialogFooterButtonsStayInsideANarrowDialog);
   AddTest(tests, "WorkspaceShared/EditorBannerButtonsStayInsideANarrowStrip",
