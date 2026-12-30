@@ -184,9 +184,30 @@ void TestWalkReportsWhatItCouldNotRead() {
   }
 }
 
+class RemovingVisitor final : public TreeWalkVisitor {
+ public:
+  WalkAction Visit(const WalkEntry& entry) override {
+    if (entry.name == "gone") {
+      std::filesystem::remove_all(std::filesystem::path(entry.path));
+    }
+    return WalkAction::Continue;
+  }
+};
+
+void TestAFolderThatVanishesDuringTheWalkIsNoError() {
+  TemporaryDirectory temp;
+  WriteFile(temp.path() / "tree" / "gone" / "a.txt", "a");
+  WriteFile(temp.path() / "tree" / "kept" / "b.txt", "b");
+  RemovingVisitor visitor;
+  const WalkStatus status = WalkDirectoryTree(temp.path() / "tree", WalkOptions{}, visitor);
+  Expect(!status.incomplete && !status.error, "a folder deleted after it was listed leaves the walk complete");
+}
+
 }
 
 void RegisterDirectoryWalkTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "DirectoryWalk/AFolderThatVanishesDuringTheWalkIsNoError",
+          TestAFolderThatVanishesDuringTheWalkIsNoError);
   AddTest(tests, "DirectoryWalk/VisitsEveryEntryPreOrderWithTypesAndDepths",
           TestWalkVisitsEveryEntryPreOrderWithTypesAndDepths);
   AddTest(tests, "DirectoryWalk/PrunesStopsAndFollowsWhenAsked", TestWalkPrunesStopsAndFollowsWhenAsked);

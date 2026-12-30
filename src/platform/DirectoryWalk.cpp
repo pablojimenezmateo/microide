@@ -136,7 +136,7 @@ class Walker {
     if (child_fd < 0) {
       if (errno == EACCES || errno == EPERM) {
         status_.permission_limited = true;
-      } else {
+      } else if (errno != ENOENT && errno != ENOTDIR) {
         NoteError(errno);
         status_.incomplete = true;
       }
