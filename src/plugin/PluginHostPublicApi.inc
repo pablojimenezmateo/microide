@@ -78,7 +78,9 @@ void PluginHost::ReloadAsync(const std::filesystem::path& project_root,
 
 void PluginHost::CloseProject() {
 #if MICROIDE_HAS_LUA_PLUGINS
+  impl_->LimitToolsTo(impl_->leave_hook_tool_budget_);
   impl_->DispatchProjectCallbacks(&runtime_types::PluginInstance::on_project_close_ref, "on_project_close");
+  impl_->LimitToolsTo(LuaRuntime::kHostWaitBudget);
   if (impl_->published_.status_item_order.size() == impl_->status_item_order.size()) {
     impl_->status_item_order = impl_->published_.status_item_order;
   }
@@ -378,55 +380,37 @@ const PluginHost::SidebarProviderInfo* PluginHost::FindSidebarProvider(std::stri
   return nullptr;
 }
 
-template <typename WorkerOp>
-bool PluginHost::DispatchSidebarQuery(std::string_view id,
-                                      std::string* error_message,
-                                      [[maybe_unused]] const char* unavailable_message,
-                                      [[maybe_unused]] WorkerOp worker_op) {
+void PluginHost::RunSidebarActionAsync(SidebarAction action, std::string id, SidebarItem item,
+                                       std::function<void(bool, std::string)> on_result) {
   if (FindSidebarProvider(id) == nullptr) {
-    return util::Fail(error_message, "unknown plugin sidebar: " + std::string(id));
+    on_result(false, "unknown plugin sidebar: " + id);
+    return;
   }
 #if MICROIDE_HAS_LUA_PLUGINS
-  bool ok = false;
-  impl_->RunOnWorkerBlocking(impl_->CaptureSnapshot(), [&]() {
-    const auto it = impl_->sidebars.find(std::string(id));
-    if (it == impl_->sidebars.end()) {
-      util::SetError(error_message, "unknown plugin sidebar: " + std::string(id));
-      ok = false;
-      return;
-    }
-    ok = worker_op(it->second, error_message);
-  });
-  return ok;
+  struct ActionResult {
+    bool done = false;
+    std::string error;
+  };
+  impl_->RunQueryAsync<ActionResult>(
+      {},
+      [this, action, id = std::move(id), item = std::move(item)]() {
+        ActionResult result;
+        const auto it = impl_->sidebars.find(id);
+        if (it == impl_->sidebars.end()) {
+          result.error = "unknown plugin sidebar: " + id;
+          return result;
+        }
+        result.done = action == SidebarAction::Confirm
+                          ? impl_->ConfirmSidebarProviderItem(it->second, item, &result.error)
+                          : impl_->ToggleSidebarProviderItem(it->second, item, &result.error);
+        return result;
+      },
+      [on_result = std::move(on_result)](ActionResult result) { on_result(result.done, std::move(result.error)); });
 #else
-  if (error_message != nullptr) {
-    if (unavailable_message != nullptr) {
-      *error_message = unavailable_message;
-    } else {
-      error_message->clear();
-    }
-  }
-  return false;
+  (void)action;
+  (void)item;
+  on_result(false, "Lua plugin runtime unavailable");
 #endif
-}
-
-bool PluginHost::ConfirmSidebarItem(std::string_view id,
-                                    const SidebarItem& item,
-                                    std::string* error_message) {
-  return DispatchSidebarQuery(
-      id, error_message, "Lua plugin runtime unavailable",
-      [&](auto& provider, std::string* worker_error) {
-        return impl_->ConfirmSidebarProviderItem(provider, item, worker_error);
-      });
-}
-
-bool PluginHost::ToggleSidebarItem(std::string_view id,
-                                   const SidebarItem& item,
-                                   std::string* error_message) {
-  return DispatchSidebarQuery(
-      id, error_message, nullptr, [&](auto& provider, std::string* worker_error) {
-        return impl_->ToggleSidebarProviderItem(provider, item, worker_error);
-      });
 }
 
 std::vector<std::filesystem::path> PluginHost::DataDirectories(std::string_view subdirectory) const {
@@ -504,6 +488,10 @@ std::function<PluginHost::SaveParticipantOutcome()> PluginHost::PrepareSaveParti
   (void)path;
   return [text = std::move(text)]() { return SaveParticipantOutcome{.text = text}; };
 #endif
+}
+
+void PluginHost::SetLeaveHookToolBudgetForTesting(std::chrono::milliseconds budget) {
+  impl_->leave_hook_tool_budget_ = budget;
 }
 
 void PluginHost::SetSaveParticipantDeadlineForTesting(std::chrono::milliseconds deadline) {

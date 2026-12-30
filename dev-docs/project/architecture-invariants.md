@@ -209,8 +209,12 @@ Policy invariants (no automated lint, but reviewers will reject):
   must not inspect shell or project state to decide whether compare content renders.
 - Per-frame preparation work executes once per frame. Per-clip entry points must not rebuild frame
   layout, normalize state, or rebuild render view models.
-- Plugin reload/shutdown must drain async process workers before plugin teardown using the bounded
-  drain seam; do not call teardown directly without the drain step.
+- Plugin reload/shutdown must drain async process workers before plugin teardown; do not call
+  teardown directly without the drain step. The drain is short because it ends what the worker waits
+  for: `PluginThread::Drain` and `Shutdown` cancel its `platform::RunCancellation` first, which kills
+  the tool of a running `ctx.process.run` and refuses another. Without it, leaving a project or
+  quitting waited for a plugin's linter or build for up to two minutes. The hooks that run on the way
+  out (`on_project_close`, `shutdown`) have two seconds for their tools.
 
 The 2026-05-02 `deferred-work-and-throughput-pass` added four further invariants:
 

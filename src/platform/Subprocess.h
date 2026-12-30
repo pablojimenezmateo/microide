@@ -9,6 +9,8 @@
 
 namespace microide::platform {
 
+class RunCancellation;
+
 struct SubprocessEnvironmentOverride {
   std::string name;
   std::optional<std::string> value;
@@ -22,6 +24,7 @@ struct SubprocessOptions {
   bool capture_stderr = true;
   bool silence_stderr = false;
   int timeout_ms = 0;
+  RunCancellation* cancellation = nullptr;
   SubprocessSandbox sandbox{};
 };
 
@@ -33,6 +36,7 @@ struct SubprocessResult {
   std::string stderr_text;
   bool timed_out = false;
   bool truncated = false;
+  bool cancelled = false;
 
   bool success() const { return exit_code == 0; }
 };

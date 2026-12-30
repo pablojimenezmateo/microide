@@ -5,6 +5,7 @@
 #include "platform/CrashDiagnostics.h"
 #include "platform/HostPlatform.h"
 #include "platform/OpenFileLimit.h"
+#include "platform/RunCancellation.h"
 #include "platform/Subprocess.h"
 #include "platform/SubprocessSandbox.h"
 #include "util/CoverageProfile.h"
@@ -763,6 +764,30 @@ void TestSubprocessTimeoutKillsChildThatClosedStdioThenHung() {
          "the timeout must fire promptly, not block on the closed-stdio child forever");
 }
 
+void TestACancelledRunEndsItsChild() {
+  TemporaryDirectory temp_dir;
+  for (const std::string closing : {"", "exec 1>&- 2>&- 0<&-; "}) {
+    const std::filesystem::path started = temp_dir.path() / "started";
+    std::filesystem::remove(started);
+    platform::RunCancellation cancellation;
+    const std::jthread canceller([&] {
+      Await([&] { return std::filesystem::exists(started); }, "the child runs");
+      cancellation.Cancel();
+    });
+    const auto result = RunSubprocess({"sh", "-c", closing + "touch started; exec sleep 1000"},
+                                      SubprocessOptions{.cwd = temp_dir.path(), .cancellation = &cancellation});
+    Expect(result.cancelled && !result.timed_out && !result.success(), "a cancelled run ends and says so");
+  }
+
+  platform::RunCancellation cancellation;
+  cancellation.Cancel();
+  const SubprocessOptions options{.cwd = temp_dir.path(), .cancellation = &cancellation};
+  Expect(RunSubprocess({"touch", "never"}, options).cancelled && !std::filesystem::exists(temp_dir.path() / "never"),
+         "a run asked for after the cancel never starts");
+  cancellation.Rearm();
+  Expect(RunSubprocess({"true"}, options).success(), "and runs again once rearmed");
+}
+
 void TestSubprocessCaptureCapTruncatesFirehose() {
   microide::platform::IgnoreBrokenPipeSignal();
   const auto start = std::chrono::steady_clock::now();
@@ -974,6 +999,7 @@ void TestAForkedChildRunsNoHandlerOfTheParents() {
 }
 
 void RegisterSubprocessTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "Subprocess/ACancelledRunEndsItsChild", TestACancelledRunEndsItsChild);
   AddTest(tests, "Subprocess/AForkedChildRunsNoHandlerOfTheParents", TestAForkedChildRunsNoHandlerOfTheParents);
   AddTest(tests, "Subprocess/AChildsEnvironmentNamesItsProgramAndLeavesTheParentsAlone", TestAChildsEnvironmentNamesItsProgramAndLeavesTheParentsAlone);
   AddTest(tests, "Subprocess/AClosedStdinIsReopenedBeforeTheFirstPipe",

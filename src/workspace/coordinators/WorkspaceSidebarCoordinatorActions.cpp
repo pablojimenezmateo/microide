@@ -402,19 +402,31 @@ bool SidebarCoordinator::OpenPluginItem(KeyboardAfterOpen keyboard) {
     return true;
   }
 
-  std::string error_message;
-  const bool confirmed =
-      plugin_runtime_.Host().ConfirmSidebarItem(state_.sidebar.view_id, item, &error_message);
-  if (!confirmed) {
-    ReportMessage(NotificationService::Tone::Warning, std::move(error_message));
-  }
-  if (confirmed && state_.sidebar.temporary) {
-    RestorePrevious();
-  }
-  if (confirmed && !item.path.empty()) {
-    state_.surface.focus = FocusAfterOpening(keyboard);
-  }
-  return confirmed;
+  RunPluginItemAction(plugin::PluginHost::SidebarAction::Confirm, item,
+                      [this, keyboard, opens_a_file = !item.path.empty()]() {
+                        if (state_.sidebar.temporary) {
+                          RestorePrevious();
+                        }
+                        if (opens_a_file) {
+                          state_.surface.focus = FocusAfterOpening(keyboard);
+                        }
+                        operations_.request_frame();
+                      });
+  return true;
+}
+
+void SidebarCoordinator::RunPluginItemAction(plugin::PluginHost::SidebarAction action,
+                                             const plugin::PluginHost::SidebarItem& item,
+                                             std::function<void()> done) {
+  plugin_runtime_.Host().RunSidebarActionAsync(
+      action, state_.sidebar.view_id, item,
+      [this, view_id = state_.sidebar.view_id, done = std::move(done)](bool ok, std::string error_message) {
+        if (!ok) {
+          ReportMessage(NotificationService::Tone::Warning, std::move(error_message));
+        } else if (state_.sidebar.view_id == view_id) {
+          done();
+        }
+      });
 }
 
 bool SidebarCoordinator::TogglePluginItem() {
@@ -431,14 +443,7 @@ bool SidebarCoordinator::TogglePluginItem() {
     RefreshHostView();
     return true;
   }
-  std::string error_message;
-  const bool toggled =
-      plugin_runtime_.Host().ToggleSidebarItem(state_.sidebar.view_id, item, &error_message);
-  if (!toggled) {
-    ReportMessage(NotificationService::Tone::Warning, std::move(error_message));
-    return false;
-  }
-  RefreshPlugin();
+  RunPluginItemAction(plugin::PluginHost::SidebarAction::Toggle, item, [this]() { RefreshPlugin(); });
   return true;
 }
 

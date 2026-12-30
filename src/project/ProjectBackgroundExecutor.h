@@ -30,9 +30,7 @@ class ProjectBackgroundExecutor {
 
   void Drain() { queue_.Drain(); }
 
-  void Shutdown(std::chrono::milliseconds deadline = std::chrono::milliseconds(2000)) {
-    queue_.Shutdown(deadline);
-  }
+  void Shutdown() { queue_.Shutdown(); }
 
  private:
   util::SerialWorkQueue queue_;

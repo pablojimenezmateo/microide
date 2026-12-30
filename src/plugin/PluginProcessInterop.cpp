@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "platform/RunCancellation.h"
 #include "platform/Subprocess.h"
 #include "platform/ProcessLauncher.h"
 #include "plugin/LuaError.h"
@@ -190,7 +191,12 @@ platform::SubprocessSandbox MakeSandbox(const PluginFsContext& fs) {
   return sandbox;
 }
 
+constexpr const char* kLeftMessage = "the project of this plugin call was left";
+
 const char* CheckProcessCapability(const PluginFsContext& fs, const ProcessRunArgs& parsed) {
+  if (fs.cancellation != nullptr && fs.cancellation->cancelled()) {
+    return kLeftMessage;
+  }
   if (!fs.caps.process_exec) {
     return "process execution not permitted; declare capabilities.process.exec";
   }
@@ -232,6 +238,7 @@ static platform::SubprocessResult RunPluginSubprocess(lua_State* state, const Pl
                        .capture_stdout = true,
                        .capture_stderr = true,
                        .timeout_ms = static_cast<int>(LuaRuntime::HostWaitLeft(state).count()),
+                       .cancellation = fs.cancellation,
                        .sandbox = MakeSandbox(fs),
                    });
 }
@@ -255,8 +262,11 @@ int LuaProcessRun(lua_State* state, const PluginFsContext& fs) {
     error = PrepareProcessRun(state, fs, &parsed);
     if (error == nullptr) {
       const platform::SubprocessResult result = RunPluginSubprocess(state, fs, parsed);
-      PushProcessResultTable(state, result);
-      return 1;
+      if (!result.cancelled) {
+        PushProcessResultTable(state, result);
+        return 1;
+      }
+      error = kLeftMessage;
     }
   }
   lua_error_util::PushMessage(state, error);
@@ -277,10 +287,14 @@ int LuaProcessRunAsync(lua_State* state, const PluginFsContext& fs) {
     error = PrepareProcessRun(state, fs, &parsed);
     if (error == nullptr) {
       const platform::SubprocessResult result = RunPluginSubprocess(state, fs, parsed);
-      lua_pushvalue(state, 3);
-      PushProcessResultTable(state, result);
-      LuaRuntime* runtime = *static_cast<LuaRuntime**>(lua_getextraspace(state));
-      callback_failed = runtime == nullptr || !runtime->PCallNested(1, 0, &callback_error);
+      if (result.cancelled) {
+        error = kLeftMessage;
+      } else {
+        lua_pushvalue(state, 3);
+        PushProcessResultTable(state, result);
+        LuaRuntime* runtime = *static_cast<LuaRuntime**>(lua_getextraspace(state));
+        callback_failed = runtime == nullptr || !runtime->PCallNested(1, 0, &callback_error);
+      }
     }
   }
   if (error != nullptr) {

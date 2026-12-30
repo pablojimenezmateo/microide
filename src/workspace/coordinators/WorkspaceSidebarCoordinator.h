@@ -152,6 +152,8 @@ class SidebarCoordinator {
   [[nodiscard]] bool SidebarFloats() const;
   [[nodiscard]] FocusTarget FocusAfterOpening(KeyboardAfterOpen keyboard) const;
   bool TogglePluginItem();
+  void RunPluginItemAction(plugin::PluginHost::SidebarAction action, const plugin::PluginHost::SidebarItem& item,
+                           std::function<void()> done);
   bool EndPluginItem();
   bool StageAllGitEntries();
   void OpenDiscardAllGitPrompt();

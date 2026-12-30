@@ -1224,7 +1224,7 @@ return ide.plugin({
   Expect(items.size() == 1 && items[0].label == "README",
          "plugin sidebar snapshots should return item rows");
   host.ClearMessages();
-  Expect(host.ConfirmSidebarItem("problems", items[0], &command_error),
+  Expect(RunSidebarAction(host, PluginHost::SidebarAction::Confirm, "problems", items[0], &command_error),
          "plugin host should dispatch sidebar confirm handlers");
   Expect(host.Messages().size() == 1 &&
              host.Messages().front() == "phase2: confirm:" +
@@ -4314,6 +4314,96 @@ void TestPluginRuntimeEntersAProjectOnlyWithLoadedPlugins() {
   runtime.Shutdown();
 }
 
+void TestLeavingAProjectEndsItsPluginsTools() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path project_root = temp_dir.path() / "project";
+  WriteFile(project_root / "README.md", "tools\n");
+  WritePluginInit(config_home / "microide" / "plugins", "tools", R"(local ide = require("microide")
+local function run(ctx, script)
+  ctx.process.run({ "sh", "-c", script }, { cwd = "." })
+end
+return ide.plugin({
+  id = "tools",
+  capabilities = { process = { exec = true } },
+  setup = function(ctx)
+    ctx.commands.add("tools.long", function(ctx)
+      pcall(run, ctx, "touch started; i=0; while [ $i -lt 300 ]; do sleep 0.01; i=$((i+1)); done")
+      run(ctx, "touch started-another")
+    end)
+    ctx.commands.add("tools.short", function(ctx) run(ctx, "touch short") end)
+  end,
+})
+)");
+  ScopedPluginConfigHomeEnv config_env(config_home);
+
+  workspace::WorkspacePluginRuntime runtime;
+  runtime.Host().SetCallbacks(MakePluginHostCallbacks());
+  runtime.Thread().SetWakeChannel(0);
+  runtime.Host().SetWorker(&runtime.Thread());
+  const auto drain = [&runtime] { runtime.DrainPluginThreadActions(); };
+  bool loaded = false;
+  runtime.ReloadAsync(project_root, {}, false, [&loaded](bool) { loaded = true; });
+  Await([&] { return drain(), loaded; }, "the plugins load");
+  const auto start_the_long_tool = [&] {
+    std::filesystem::remove(project_root / "started");
+    runtime.Host().ExecuteCommandAsync("tools.long", {}, [](bool, std::string, std::string) {});
+    Await([&] { return std::filesystem::exists(project_root / "started"); }, "the tool runs");
+  };
+  const auto nothing_went_on = [&project_root] { return !std::filesystem::exists(project_root / "started-another"); };
+
+  start_the_long_tool();
+  runtime.LeaveProject();
+  Expect(nothing_went_on(), "leaving ends the tool, and the call starts no other");
+
+  bool entered = false;
+  Expect(runtime.EnterProject(project_root, {}, [&entered] { entered = true; }), "the project is entered again");
+  Await([&] { return drain(), entered; }, "and opens");
+  bool ran = false;
+  runtime.Host().ExecuteCommandAsync("tools.short", {}, [&ran](bool ok, std::string, std::string) { ran = ok; });
+  Await([&] { return drain(), ran; }, "its plugins run tools again");
+  Expect(std::filesystem::exists(project_root / "short"), "to their end");
+
+  start_the_long_tool();
+  runtime.Shutdown();
+  Expect(nothing_went_on(), "a quit ends it too");
+}
+
+void TestAPluginsLeavingHooksWaitForItsToolsOnlyBriefly() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path project_root = temp_dir.path() / "project";
+  WriteFile(project_root / "README.md", "hooks\n");
+  WritePluginInit(config_home / "microide" / "plugins", "hooks", R"(local ide = require("microide")
+local function slow(ctx, file)
+  ctx.process.run({ "sh", "-c", "i=0; while [ $i -lt 300 ]; do sleep 0.01; i=$((i+1)); done; touch " .. file }, { cwd = "." })
+end
+return ide.plugin({
+  id = "hooks",
+  capabilities = { process = { exec = true } },
+  on_project_close = function(ctx) slow(ctx, "closed") end,
+  shutdown = function(ctx) slow(ctx, "shut-down") end,
+})
+)");
+  ScopedPluginConfigHomeEnv config_env(config_home);
+  PluginHost host;
+  host.SetCallbacks(MakePluginHostCallbacks());
+  host.SetLeaveHookToolBudgetForTesting(std::chrono::milliseconds(20));
+  Expect(host.Reload(project_root), "the plugin loads");
+  host.CloseProject();
+  Expect(!std::filesystem::exists(project_root / "closed"), "closing a project does not wait for a slow tool");
+  host.OpenProject(project_root, {}, [] {});
+  host.Shutdown();
+  Expect(!std::filesystem::exists(project_root / "closed") && !std::filesystem::exists(project_root / "shut-down"),
+         "nor does a quit");
+}
+
 void TestPluginHostReloadAsyncPublishesOnDrain() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -4987,6 +5077,9 @@ void RegisterPluginHostTests(std::vector<TestCase>& tests) {
   AddTest(tests, "PluginHost/ChangesItsProjectWithoutReloading", TestPluginHostChangesItsProjectWithoutReloading);
   AddTest(tests, "PluginHost/RegistrationsOfAProjectVisitEndWithIt",
           TestPluginHostRegistrationsOfAProjectVisitEndWithIt);
+  AddTest(tests, "PluginHost/LeavingAProjectEndsItsPluginsTools", TestLeavingAProjectEndsItsPluginsTools);
+  AddTest(tests, "PluginHost/APluginsLeavingHooksWaitForItsToolsOnlyBriefly",
+          TestAPluginsLeavingHooksWaitForItsToolsOnlyBriefly);
   AddTest(tests, "PluginHost/RuntimeEntersAProjectOnlyWithLoadedPlugins",
           TestPluginRuntimeEntersAProjectOnlyWithLoadedPlugins);
   AddTest(tests, "PluginHost/ReloadKeepsTheDisabledListItWasAskedWith",

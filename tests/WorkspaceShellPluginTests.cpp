@@ -1901,14 +1901,14 @@ return ide.plugin({
       return notice.message.find(why) != std::string::npos;
     });
   };
-  Expect(!WorkspaceShellTestAccess::TogglePluginSidebarItem(shell), "a toggle that raises does not toggle");
+  Expect(WorkspaceShellTestAccess::TogglePluginSidebarItem(shell), "a toggle raises");
   Expect(told("cannot fold"), "and says why, above the rows that stay");
-  Expect(!WorkspaceShellTestAccess::OpenSelectedPluginSidebarItem(shell), "a confirm that raises opens nothing");
+  Expect(WorkspaceShellTestAccess::OpenSelectedPluginSidebarItem(shell), "a confirm raises");
   Expect(told("cannot open"), "and says why");
   Expect(WorkspaceShellTestAccess::PluginSidebarItems(shell).size() == 1, "the rows are untouched");
 
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "sidebar-show plain"), "a view whose rows only group");
-  Expect(!WorkspaceShellTestAccess::OpenSelectedPluginSidebarItem(shell), "has nothing to open");
+  Expect(WorkspaceShellTestAccess::OpenSelectedPluginSidebarItem(shell), "is asked to open one");
   Expect(!told("no confirm action"), "and nothing to complain about");
 }
 
@@ -6506,6 +6506,96 @@ return ide.plugin({
          "restored diagnostics should match the project that originally published them");
 }
 
+void TestAPluginRemovedInOneProjectLeavesNothingInAnother() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path plugins_root = config_home / "microide" / "plugins";
+  const std::filesystem::path first = temp_dir.path() / "first";
+  const std::filesystem::path second = temp_dir.path() / "second";
+  WriteFile(first / "README.md", "alpha project\n");
+  WriteFile(second / "README.md", "beta project\n");
+  WritePluginInit(plugins_root, "marks", R"(local ide = require("microide")
+return ide.plugin({
+  id = "marks",
+  setup = function(ctx)
+    ctx.commands.add("marks.publish", function(ctx)
+      ctx.diagnostics.publish("README.md", { { message = "marked", line = 1, column = 1, severity = "error" } })
+      ctx.decorations.set("README.md", { text_styles = { { line = 1, whole_line = true, bg = "#335577" } } })
+    end)
+  end
+})
+)");
+  ScopedPluginConfigHomeEnv scoped_plugin_config_home(config_home);
+
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, first, false, false), "the first project opens");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "marks.publish"), "the plugin marks a file");
+  Expect(WorkspaceShellTestAccess::HasPluginPresentation(shell), "with a highlight");
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, second, false, false), "the second project opens");
+  std::filesystem::remove_all(plugins_root / "marks");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "plugins-reload"), "the plugin goes");
+
+  Expect(WorkspaceShellTestAccess::SwitchProject(shell, 0, false), "back in the first project");
+  Expect(WorkspaceShellTestAccess::DiagnosticsForPath(shell, first / "README.md") == nullptr,
+         "the problem of the plugin that is gone is gone too");
+  Expect(!WorkspaceShellTestAccess::HasPluginPresentation(shell), "and so is its highlight");
+}
+
+void TestAPluginsSidebarActionNeverBlocksTheWindow() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path project_root = temp_dir.path() / "project";
+  WriteFile(project_root / "README.md", "root\n");
+  WritePluginInit(config_home / "microide" / "plugins", "slow", R"(local ide = require("microide")
+return ide.plugin({
+  id = "slow",
+  capabilities = { process = { exec = true } },
+  setup = function(ctx)
+    local function wait_until_there_is(file)
+      ctx.process.run({ "sh", "-c", "i=0; until [ -e " .. file .. " ] || [ $i = 300 ]; do sleep 0.01; i=$((i+1)); done" },
+        { cwd = "." })
+    end
+    local collapsed = true
+    ctx.sidebar.add({
+      id = "slow",
+      label = "Slow",
+      snapshot = function() return { { id = "row", label = "Row", collapsible = true, collapsed = collapsed } } end,
+      on_toggle = function() wait_until_there_is("toggle"); collapsed = not collapsed; ctx.log("toggled") end,
+      on_confirm = function() wait_until_there_is("confirm"); ctx.log("confirmed") end,
+    })
+  end
+})
+)");
+  ScopedPluginConfigHomeEnv scoped_plugin_config_home(config_home);
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, project_root, false, false), "the project opens");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "sidebar-show slow"), "the view shows");
+  WorkspaceShellTestAccess::EnsurePluginWorkerStarted(shell);
+  const auto logged = [&shell](std::string_view what) {
+    return std::ranges::count(WorkspaceShellTestAccess::PluginMessages(shell), "slow: " + std::string(what)) == 1;
+  };
+  const auto drain = [&shell] { WorkspaceShellTestAccess::DrainPluginThreadActions(shell); };
+
+  Expect(WorkspaceShellTestAccess::TogglePluginSidebarItem(shell), "the toggle is asked for");
+  drain();
+  Expect(!logged("toggled"), "and the window goes on while the plugin works");
+  WriteFile(project_root / "toggle", "");
+  Await([&] { return drain(), !WorkspaceShellTestAccess::PluginSidebarItems(shell)[0].collapsed; },
+        "the row opens once it is done");
+
+  Expect(WorkspaceShellTestAccess::OpenSelectedPluginSidebarItem(shell), "the row is confirmed");
+  drain();
+  Expect(!logged("confirmed"), "and the window goes on");
+  WriteFile(project_root / "confirm", "");
+  Await([&] { return drain(), logged("confirmed"); }, "the plugin gets to it");
+}
+
 void TestWorkspaceShellSplitGroupHoverResolvesPaneViewport() {
   using microide::workspace::EditorSplitOrientation;
   TemporaryDirectory temp_dir;
@@ -7152,7 +7242,7 @@ void TestWorkspaceShellProblemsSidebarPersistsAcrossProjectSwitches() {
   Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, project_a, false, false),
          "problems project-switch fixture should open the first project");
   Expect(WorkspaceShellTestAccess::PublishDiagnostics(
-             shell, "lint-a", project_a / "README.md",
+             shell, "lsp", project_a / "README.md",
              {microide::editor::Diagnostic{
                  .range =
                      microide::editor::SelectionRange{
@@ -7170,7 +7260,7 @@ void TestWorkspaceShellProblemsSidebarPersistsAcrossProjectSwitches() {
   Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, project_b, false, false),
          "problems project-switch fixture should open the second project");
   Expect(WorkspaceShellTestAccess::PublishDiagnostics(
-             shell, "lint-b", project_b / "README.md",
+             shell, "lsp", project_b / "README.md",
              {microide::editor::Diagnostic{
                  .range =
                      microide::editor::SelectionRange{
@@ -9464,6 +9554,10 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellSidebarModeMenuListsPluginSidebars);
   AddTest(tests, "WorkspaceShell/PluginDiagnosticsPersistAcrossProjectSwitches",
           TestWorkspaceShellPluginDiagnosticsPersistAcrossProjectSwitches);
+  AddTest(tests, "WorkspaceShell/APluginRemovedInOneProjectLeavesNothingInAnother",
+          TestAPluginRemovedInOneProjectLeavesNothingInAnother);
+  AddTest(tests, "WorkspaceShell/APluginsSidebarActionNeverBlocksTheWindow",
+          TestAPluginsSidebarActionNeverBlocksTheWindow);
   AddTest(tests, "WorkspaceShell/SplitGroupHoverResolvesPaneViewport",
           TestWorkspaceShellSplitGroupHoverResolvesPaneViewport);
   AddTest(tests, "WorkspaceShell/DiagnosticHoverPopupShowsMessages",

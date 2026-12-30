@@ -454,12 +454,9 @@ class PluginHost {
   const std::vector<std::string>& CommandNames() const;
   const std::vector<SidebarProviderInfo>& SidebarProviders() const;
   const SidebarProviderInfo* FindSidebarProvider(std::string_view id) const;
-  bool ConfirmSidebarItem(std::string_view id,
-                          const SidebarItem& item,
-                          std::string* error_message = nullptr);
-  bool ToggleSidebarItem(std::string_view id,
-                         const SidebarItem& item,
-                         std::string* error_message = nullptr);
+  enum class SidebarAction : std::uint8_t { Confirm, Toggle };
+  void RunSidebarActionAsync(SidebarAction action, std::string id, SidebarItem item,
+                             std::function<void(bool, std::string)> on_result);
   std::vector<std::filesystem::path> DataDirectories(std::string_view subdirectory) const;
   const std::vector<ContributedMenuEntry>& ContributedMenuEntries() const;
   const std::vector<ContributedKeybinding>& ContributedKeybindings() const;
@@ -477,6 +474,7 @@ class PluginHost {
   };
   std::function<SaveParticipantOutcome()> PrepareSaveParticipants(const std::filesystem::path& path,
                                                                   std::string text) const;
+  void SetLeaveHookToolBudgetForTesting(std::chrono::milliseconds budget);
   void SetSaveParticipantDeadlineForTesting(std::chrono::milliseconds deadline);
   void QueryCompletionsAsync(
       std::string language_id,
@@ -564,12 +562,6 @@ class PluginHost {
  private:
   struct Impl;
   std::unique_ptr<Impl> impl_;
-
-  template <typename WorkerOp>
-  bool DispatchSidebarQuery(std::string_view id,
-                            std::string* error_message,
-                            const char* unavailable_message,
-                            WorkerOp worker_op);
 };
 
 }

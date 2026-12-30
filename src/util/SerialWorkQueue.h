@@ -54,7 +54,7 @@ class SerialWorkQueue {
   void Flush();
   void FlushKey(const std::string& key);
 
-  void Shutdown(std::chrono::milliseconds deadline = std::chrono::milliseconds(2000));
+  void Shutdown();
 
  private:
   void WorkerMain();

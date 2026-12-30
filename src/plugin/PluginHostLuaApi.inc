@@ -52,6 +52,7 @@
         host != nullptr ? *host->current_project_launcher : platform::LocalProcessLauncher(),
         host != nullptr ? *host->current_project_write_gate : project::LocalFileWriteGate(),
         host != nullptr ? host->user_environment : NoUserEnvironment(),
+        host != nullptr && host->worker_ != nullptr ? &host->worker_->cancellation() : nullptr,
     };
   }
 
@@ -1123,7 +1124,16 @@
         });
   }
 
+  void LimitToolsTo(std::chrono::milliseconds budget) {
+    for (PluginInstance& plugin : plugins) {
+      if (plugin.runtime != nullptr) {
+        plugin.runtime->set_host_wait_budget(budget);
+      }
+    }
+  }
+
   void TearDownPlugins() {
+    LimitToolsTo(leave_hook_tool_budget_);
     lifecycle_callback_interop::TearDownPlugins(
         &plugins, !current_project_root.empty(),
         [this](PluginInstance* plugin, int ref, const char* callback_name) {

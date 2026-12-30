@@ -1321,7 +1321,7 @@ return ide.plugin({
          "root row should be a collapsible depth-0 node");
   Expect(items[1].depth == 1, "child row should report depth 1");
 
-  Expect(host.ToggleSidebarItem("tree", items[0], &error),
+  Expect(RunSidebarAction(host, PluginHost::SidebarAction::Toggle, "tree", items[0], &error),
          "toggling a collapsible row should invoke on_toggle");
   Expect(SnapshotSidebar(host, "tree", &items, &error), "tree sidebar should re-snapshot");
   Expect(items.size() == 1 && items[0].collapsed,
@@ -1330,7 +1330,7 @@ return ide.plugin({
   std::vector<PluginHost::SidebarItem> flat_items;
   Expect(SnapshotSidebar(host, "flat", &flat_items, &error) && flat_items.size() == 1,
          "flat sidebar should snapshot its single row");
-  Expect(!host.ToggleSidebarItem("flat", flat_items[0], &error) && error.empty(),
+  Expect(!RunSidebarAction(host, PluginHost::SidebarAction::Toggle, "flat", flat_items[0], &error) && error.empty(),
          "toggling a sidebar without on_toggle should be a silent no-op");
 }
 

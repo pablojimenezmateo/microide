@@ -207,7 +207,7 @@ void SerialWorkQueue::FlushKey(const std::string& key) {
   });
 }
 
-void SerialWorkQueue::Shutdown(std::chrono::milliseconds deadline) {
+void SerialWorkQueue::Shutdown() {
   {
     std::lock_guard lock(mutex_);
     if (stop_) {
@@ -222,7 +222,6 @@ void SerialWorkQueue::Shutdown(std::chrono::milliseconds deadline) {
   cv_.notify_all();
   key_settled_.notify_all();
   if (worker_.joinable()) {
-    (void)deadline;
     worker_.join();
   } else if (hooks_.on_complete) {
     std::lock_guard lock(mutex_);

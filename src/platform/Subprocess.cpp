@@ -3,6 +3,7 @@
 #include "platform/ChildSignals.h"
 #include "platform/OpenFileLimit.h"
 #include "platform/PidFd.h"
+#include "platform/RunCancellation.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -98,14 +99,24 @@ bool DrainReadyPipe(UniqueFd* fd, std::string* output, std::size_t max_bytes) {
   }
 }
 
-bool PumpChildIo(UniqueFd* stdin_fd,
+enum class RunEnd { Finished, TimedOut, Truncated, Cancelled };
+
+bool Cancelled(const RunCancellation* cancellation) {
+  return cancellation != nullptr && cancellation->cancelled();
+}
+
+pollfd CancellationPoll(RunCancellation* cancellation) {
+  return {.fd = cancellation != nullptr ? cancellation->ReadableOnceCancelled() : -1, .events = POLLIN, .revents = 0};
+}
+
+RunEnd PumpChildIo(UniqueFd* stdin_fd,
                  const std::string& stdin_text,
                  UniqueFd* stdout_fd,
                  std::string* stdout_text,
                  UniqueFd* stderr_fd,
                  std::string* stderr_text,
                  int timeout_ms,
-                 bool* out_truncated) {
+                 RunCancellation* cancellation) {
   using Clock = std::chrono::steady_clock;
   const bool bounded = timeout_ms > 0;
   const Clock::time_point deadline =
@@ -125,7 +136,7 @@ bool PumpChildIo(UniqueFd* stdin_fd,
 
   std::size_t stdin_offset = 0;
   while (true) {
-    std::array<pollfd, 3> poll_fds{};
+    std::array<pollfd, 4> poll_fds{};
     nfds_t count = 0;
     int stdout_index = -1;
     int stderr_index = -1;
@@ -147,13 +158,17 @@ bool PumpChildIo(UniqueFd* stdin_fd,
     if (count == 0) {
       break;
     }
+    poll_fds[count++] = CancellationPoll(cancellation);
+    if (Cancelled(cancellation)) {
+      return RunEnd::Cancelled;
+    }
 
     int poll_timeout = -1;
     if (bounded) {
       const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
           deadline - Clock::now());
       if (remaining.count() <= 0) {
-        return true;
+        return RunEnd::TimedOut;
       }
       poll_timeout = static_cast<int>(remaining.count());
     }
@@ -166,21 +181,19 @@ bool PumpChildIo(UniqueFd* stdin_fd,
       break;
     }
     if (poll_result == 0) {
-      return true;
+      return RunEnd::TimedOut;
     }
 
     if (stdout_index >= 0 &&
         (poll_fds[stdout_index].revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
       if (DrainReadyPipe(stdout_fd, stdout_text, kMaxSubprocessCaptureBytes)) {
-        if (out_truncated != nullptr) *out_truncated = true;
-        return false;
+        return RunEnd::Truncated;
       }
     }
     if (stderr_index >= 0 &&
         (poll_fds[stderr_index].revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
       if (DrainReadyPipe(stderr_fd, stderr_text, kMaxSubprocessCaptureBytes)) {
-        if (out_truncated != nullptr) *out_truncated = true;
-        return false;
+        return RunEnd::Truncated;
       }
     }
     if (stdin_index >= 0 &&
@@ -198,7 +211,7 @@ bool PumpChildIo(UniqueFd* stdin_fd,
       }
     }
   }
-  return false;
+  return RunEnd::Finished;
 }
 
 void RecordSpawnPhaseNs(const char* phase, std::chrono::steady_clock::time_point start) {
@@ -266,6 +279,10 @@ SubprocessResult RunSubprocessUninstrumented(const std::vector<std::string>& arg
   if (argv.empty()) {
     return result;
   }
+  if (Cancelled(options.cancellation)) {
+    result.cancelled = true;
+    return result;
+  }
 
   std::array<UniqueFd, 2> stdout_pipe;
   std::array<UniqueFd, 2> stderr_pipe;
@@ -328,12 +345,11 @@ SubprocessResult RunSubprocessUninstrumented(const std::vector<std::string>& arg
   stdin_pipe[0].Reset();
 
   const auto wait_start = std::chrono::steady_clock::now();
-  bool output_truncated = false;
-  bool timed_out =
+  RunEnd end =
       PumpChildIo(&stdin_pipe[1], options.stdin_text,
                   options.capture_stdout ? &stdout_pipe[0] : nullptr, &result.stdout_text,
                   options.capture_stderr ? &stderr_pipe[0] : nullptr, &result.stderr_text,
-                  options.timeout_ms, &output_truncated);
+                  options.timeout_ms, options.cancellation);
   RecordSpawnPhaseNs("Pump", wait_start);
   const auto reap_start = std::chrono::steady_clock::now();
   const ScopeExit reap_scope([&reap_start]() { RecordSpawnPhaseNs("Reap", reap_start); });
@@ -342,8 +358,9 @@ SubprocessResult RunSubprocessUninstrumented(const std::vector<std::string>& arg
   stdout_pipe[0].Reset();
   stderr_pipe[0].Reset();
 
-  if (!timed_out && !output_truncated && options.timeout_ms > 0) {
-    const auto deadline = wait_start + std::chrono::milliseconds(options.timeout_ms);
+  if (end == RunEnd::Finished && (options.timeout_ms > 0 || options.cancellation != nullptr)) {
+    const auto deadline = options.timeout_ms > 0 ? wait_start + std::chrono::milliseconds(options.timeout_ms)
+                                                 : std::chrono::steady_clock::time_point::max();
     const auto reap_finished = [&](int probe_status) {
       if (WIFEXITED(probe_status)) {
         result.exit_code = WEXITSTATUS(probe_status);
@@ -363,26 +380,32 @@ SubprocessResult RunSubprocessUninstrumented(const std::vector<std::string>& arg
         result.exit_code = -1;
         return result;
       }
+      if (Cancelled(options.cancellation)) {
+        end = RunEnd::Cancelled;
+        break;
+      }
       const auto now = std::chrono::steady_clock::now();
       if (now >= deadline) {
-        timed_out = true;
+        end = RunEnd::TimedOut;
         break;
       }
       const auto remaining_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                                     deadline - now)
                                     .count();
       if (child_pidfd.IsValid()) {
-        pollfd child_poll{.fd = child_pidfd.Get(), .events = POLLIN, .revents = 0};
-        poll(&child_poll, 1, static_cast<int>(std::min<long long>(remaining_ms + 1, 1000)));
+        std::array<pollfd, 2> waits{pollfd{.fd = child_pidfd.Get(), .events = POLLIN, .revents = 0},
+                                    CancellationPoll(options.cancellation)};
+        poll(waits.data(), waits.size(), static_cast<int>(std::min<long long>(remaining_ms + 1, 1000)));
         continue;
       }
       poll(nullptr, 0, 1);
     }
   }
 
-  if (timed_out || output_truncated) {
-    result.timed_out = timed_out;
-    result.truncated = output_truncated;
+  if (end != RunEnd::Finished) {
+    result.timed_out = end == RunEnd::TimedOut;
+    result.truncated = end == RunEnd::Truncated;
+    result.cancelled = end == RunEnd::Cancelled;
     kill(pid, SIGKILL);
   }
 

@@ -1,10 +1,10 @@
 #pragma once
 
-#include <chrono>
 #include <functional>
 #include <string>
 #include <utility>
 
+#include "platform/RunCancellation.h"
 #include "plugin/PluginThreadTypes.h"
 #include "util/MainThreadMailbox.h"
 #include "util/SerialWorkQueue.h"
@@ -38,13 +38,21 @@ class PluginThread {
 
   int PendingMainThreadActionCount() const { return mailbox_.PendingCount(); }
 
-  void Shutdown(std::chrono::milliseconds deadline = std::chrono::milliseconds(2000)) {
-    inbound_.Shutdown(deadline);
+  platform::RunCancellation& cancellation() { return cancellation_; }
+
+  void Shutdown() {
+    cancellation_.Cancel();
+    inbound_.Shutdown();
   }
 
-  void Drain() { inbound_.Drain(); }
+  void Drain() {
+    cancellation_.Cancel();
+    inbound_.Drain();
+    cancellation_.Rearm();
+  }
 
  private:
+  platform::RunCancellation cancellation_;
   util::MainThreadMailbox mailbox_;
   util::SerialWorkQueue inbound_{util::SerialWorkQueue::StartMode::kLazy, {}, {}, "plugin"};
 };

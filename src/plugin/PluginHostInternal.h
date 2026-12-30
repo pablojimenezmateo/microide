@@ -66,6 +66,7 @@
 namespace microide::plugin {
 
 constexpr std::chrono::milliseconds kSaveParticipantDeadline{2000};
+constexpr std::chrono::milliseconds kLeaveHookToolBudget{2000};
 
 using OwnEditRevisions = std::map<std::pair<std::string, std::filesystem::path>, std::uint64_t>;
 
@@ -101,6 +102,7 @@ struct PluginHost::Impl {
   PluginThread* worker_ = nullptr;
 
   std::chrono::milliseconds save_participant_deadline_ = kSaveParticipantDeadline;
+  std::chrono::milliseconds leave_hook_tool_budget_ = kLeaveHookToolBudget;
 
   struct ContextGuard {
     PluginExecContext prev;

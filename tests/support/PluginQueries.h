@@ -27,6 +27,19 @@ inline bool SnapshotSidebar(plugin::PluginHost& host, std::string_view id,
   return ok;
 }
 
+inline bool RunSidebarAction(plugin::PluginHost& host, plugin::PluginHost::SidebarAction action, std::string_view id,
+                             const plugin::PluginHost::SidebarItem& item, std::string* error) {
+  bool delivered = false;
+  bool done = false;
+  host.RunSidebarActionAsync(action, std::string(id), item, [&](bool ok, std::string why) {
+    delivered = true;
+    done = ok;
+    *error = std::move(why);
+  });
+  Expect(delivered, "a host without a worker answers at once");
+  return done;
+}
+
 inline bool QueryHover(plugin::PluginHost& host, const std::filesystem::path& path, std::size_t line,
                        std::size_t column, plugin::PluginHost::HoverResult* result) {
   bool delivered = false;

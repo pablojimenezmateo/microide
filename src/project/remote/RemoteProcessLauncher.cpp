@@ -3,6 +3,7 @@
 #include "project/remote/RemoteConnection.h"
 #include "project/remote/RemoteSearchWire.h"
 #include "project/remote/RemoteTerminalChannel.h"
+#include "platform/RunCancellation.h"
 #include "platform/Subprocess.h"
 
 #include <algorithm>
@@ -502,7 +503,8 @@ platform::SubprocessResult RemoteProcessLauncher::Run(std::vector<std::string> a
   {
     constexpr auto kSlice = std::chrono::milliseconds(200);
     std::unique_lock lock(collected->mutex);
-    const auto finished = [&]() { return collected->status.has_value() || !client->connected(); };
+    const auto cancelled = [&]() { return options.cancellation != nullptr && options.cancellation->cancelled(); };
+    const auto finished = [&]() { return collected->status.has_value() || !client->connected() || cancelled(); };
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(options.timeout_ms);
     while (!collected->done.wait_for(lock, kSlice, finished)) {
       if (options.timeout_ms > 0 && std::chrono::steady_clock::now() >= deadline) {
@@ -510,6 +512,10 @@ platform::SubprocessResult RemoteProcessLauncher::Run(std::vector<std::string> a
         break;
       }
     }
+    result.cancelled = !collected->status.has_value() && cancelled();
+  }
+  if (result.cancelled) {
+    client->Signal(spawned.handle, "KILL");
   }
   if (result.timed_out) {
     client->Signal(spawned.handle, "KILL");
@@ -523,7 +529,7 @@ platform::SubprocessResult RemoteProcessLauncher::Run(std::vector<std::string> a
     result.stderr_text = std::move(collected->err);
     result.truncated = collected->truncated;
     result.exit_code = result.timed_out ? -1 : collected->status.value_or(-1);
-    if (!collected->status.has_value() && !result.timed_out) {
+    if (!collected->status.has_value() && !result.timed_out && !result.cancelled) {
       result.stderr_text += "\nthe connection to the host was lost";
     }
   }

@@ -34,6 +34,7 @@ struct PluginFsContext {
   const platform::ProcessLauncher& project_launcher;
   project::FileWriteGate& project_write_gate;
   const PluginUserEnvironment& user_environment;
+  platform::RunCancellation* cancellation = nullptr;
 
   [[nodiscard]] bool InProjectTree(const std::filesystem::path& path) const {
     return !project_root.empty() && util::NormalizedPathEqualsOrWithin(path, project_root);

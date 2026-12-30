@@ -24,6 +24,13 @@ bool GuardWithSnapshot(const PluginHostSnapshot& seen, PluginHost::WorkspaceEdit
   return true;
 }
 
+std::shared_ptr<OwnEditRevisions> OwnEditsOfThisCall() {
+  if (g_exec.own_edits == nullptr) {
+    g_exec.own_edits = std::make_shared<OwnEditRevisions>();
+  }
+  return g_exec.own_edits;
+}
+
 }
 
 void PluginHost::Impl::ApplyEditAfterItsCall(const std::string& owner, WorkspaceEditRequest request,
@@ -164,11 +171,8 @@ PluginHost::Callbacks PluginHost::Impl::BuildRoutedCallbacks() {
       if (g_exec.snapshot != nullptr && !GuardWithSnapshot(*g_exec.snapshot, &guarded)) {
         return false;
       }
-      if (g_exec.own_edits == nullptr) {
-        g_exec.own_edits = std::make_shared<OwnEditRevisions>();
-      }
       ApplyHostMutation([this, owner = std::string(owner), guarded = std::move(guarded),
-                         own_edits = g_exec.own_edits]() { ApplyEditAfterItsCall(owner, guarded, *own_edits); });
+                         own_edits = OwnEditsOfThisCall()]() { ApplyEditAfterItsCall(owner, guarded, *own_edits); });
       return true;
     };
   }

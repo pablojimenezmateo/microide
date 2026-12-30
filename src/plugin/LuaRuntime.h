@@ -36,6 +36,7 @@ class LuaRuntime {
 
   static bool CallBudgetSpent(lua_State* state);
 
+  static constexpr std::chrono::milliseconds kHostWaitBudget = std::chrono::minutes(2);
   void set_host_wait_budget(std::chrono::milliseconds budget) { host_wait_budget_ = budget; }
   static std::chrono::milliseconds HostWaitLeft(lua_State* state);
 
@@ -74,7 +75,7 @@ class LuaRuntime {
   std::chrono::steady_clock::duration call_budget_ = std::chrono::milliseconds(750);
   mutable std::chrono::steady_clock::time_point deadline_{};
   mutable std::chrono::steady_clock::duration host_wait_{};
-  std::chrono::milliseconds host_wait_budget_ = std::chrono::minutes(2);
+  std::chrono::milliseconds host_wait_budget_ = kHostWaitBudget;
   mutable std::chrono::steady_clock::duration host_wait_end_ = host_wait_budget_;
 #endif
 };

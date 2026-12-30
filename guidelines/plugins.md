@@ -409,6 +409,14 @@ run on click via the normal command path), and `progress` (`< 0` = no bar, else 
 `[0, 1]` sub-bar). `ctx.status.update(id, { … })` mutates any of `text`, `tooltip`,
 `icon`, `tone`, `progress` live.
 
+## Tools and leaving a project (`ctx.process`)
+
+A call may wait up to two minutes for its tools. Leaving the project or quitting ends
+the tool that runs and the call that waits for it: `ctx.process.run` raises, and starts
+nothing more. The hooks that run on the way out (`on_project_close`, `shutdown`) have two
+seconds for their tools. What a plugin published stays with a project while another one
+is in front, and goes once the plugin is no longer loaded.
+
 ## Content surfaces (`ctx.surface.set` / `ctx.surface.clear`)
 
 Phase E lets a plugin emit a whole **rendered content surface** — a chart, a REST
