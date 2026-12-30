@@ -70,6 +70,9 @@ std::uint64_t FileReadService::Begin(Request request, std::source_location begun
       return cancelled->load(std::memory_order_acquire);
     };
 
+    if (read_path && !is_cancelled()) {
+      completion.read_as = util::StatFileSignature(path);
+    }
     if (is_cancelled()) {
       completion.status = Status::Cancelled;
     } else if (!read_path) {
@@ -112,6 +115,7 @@ std::uint64_t FileReadService::Begin(Request request, std::source_location begun
         }
       }
     }
+    util::CrashPoint("read.taken", path.native());
     if (completion.status == Status::Ok && is_cancelled()) {
       completion.status = Status::Cancelled;
     }

@@ -31,6 +31,7 @@ class FileReadService {
     std::filesystem::path path;
     Status status = Status::Unreadable;
     std::string bytes;
+    util::FileSignature read_as;
 
     [[nodiscard]] bool ok() const { return status == Status::Ok; }
   };

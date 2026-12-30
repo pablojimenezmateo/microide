@@ -117,6 +117,7 @@ bool TextViewport::OpenFile(const std::filesystem::path& path) {
   util::PerformanceTrace::ScopeLabel perf_label("TextViewport::OpenFile");
   perf_label.Field("path", path);
   util::PerformanceTrace::Scope perf_scope(perf_label.View());
+  const util::FileSignature before_the_read = util::StatFileSignature(path);
   std::optional<std::string> content;
   {
     util::PerformanceTrace::Scope scope("TextViewport::OpenFile::ReadTextFile");
@@ -128,6 +129,7 @@ bool TextViewport::OpenFile(const std::filesystem::path& path) {
   if (!AdoptFileContent(path, std::move(*content))) {
     return false;
   }
+  RecordReadAs(before_the_read);
   TraceBufferIo("read");
   return true;
 }
@@ -652,6 +654,15 @@ void TextViewport::SetPath(const std::filesystem::path& path) {
 void TextViewport::AdoptDiskSignature(const util::FileSignature& signature) {
   EnsureDocument();
   document_->disk_signature = signature;
+}
+
+void TextViewport::RecordReadAs(const util::FileSignature& before_the_read) {
+  EnsureDocument();
+  const util::FileSignature adopted = document_->disk_signature;
+  document_->disk_signature = before_the_read;
+  if (adopted.has_content_hash) {
+    RecordOpenedContentHash(adopted.content_hash, adopted.size);
+  }
 }
 
 void TextViewport::RebindToPath(const std::filesystem::path& path,

@@ -371,6 +371,9 @@ std::uint64_t WorkspaceShell::BeginEditorFileRead(
       .on_complete =
           [loaded, landed = std::move(landed)](project::FileReadService::Completion completion) {
             const bool worker_done = completion.status != project::FileReadService::Status::Cancelled;
+            if (completion.ok() && !loaded->path().empty()) {
+              loaded->RecordReadAs(completion.read_as);
+            }
             landed(std::move(completion), worker_done ? std::move(*loaded) : editor::TextViewport{});
           },
   });
@@ -472,6 +475,9 @@ void WorkspaceShell::ApplyAsyncFileRead(project::FileReadService::Completion com
       }
       ShareLoadedBufferWithWaitingTabs(path, editor_state.viewport);
       RequestPreparedFrame();
+      if (!renamed && !util::StatFileSignature(path).SameStatAs(editor_state.viewport.disk_signature())) {
+        ReloadCleanEditorTabsForPath(path);
+      }
       return;
     }
   }

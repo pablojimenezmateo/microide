@@ -312,6 +312,7 @@ class TextViewport {
   bool HoldsSameFileContentAs(const TextViewport& other) const;
   void AdoptDiskBaselineOf(const TextViewport& other);
   void AdoptDiskSignature(const util::FileSignature& signature);
+  void RecordReadAs(const util::FileSignature& before_the_read);
   bool RevertToDiskContent(const TextViewport& disk);
   void NoteDiskChangedUnderEdits();
   void ReportDiskChangeUnderEdits(const util::FileSignature& on_disk);

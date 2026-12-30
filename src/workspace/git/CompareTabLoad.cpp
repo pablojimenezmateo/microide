@@ -154,6 +154,7 @@ void RunCompareTabLoad(const CompareTabLoadRequest& request, CompareTabLoadResul
   bool right_exists = true;
   bool right_adopted = false;
   if (request.right_is_working_tree()) {
+    const util::FileSignature before_the_read = util::StatFileSignature(right_path);
     util::PooledTextFileRead working = util::ReadTextFilePooled(right_path);
     if (working.is_error()) {
       return;
@@ -161,6 +162,9 @@ void RunCompareTabLoad(const CompareTabLoadRequest& request, CompareTabLoadResul
     right_exists = working.status != util::TextFileReadStatus::Missing;
     result.right_read = true;
     right_adopted = result.right.AdoptFileContent(request.path, std::move(working.content));
+    if (right_path == request.path) {
+      result.right.RecordReadAs(before_the_read);
+    }
   } else {
     std::optional<project::GitFileContentAtCommit> right =
         project::ReadGitFileAtCommit(request.root, *request.launcher, right_path, request.right_ref);
