@@ -8,6 +8,7 @@
 
 #include "compare/CompareModel.h"
 #include "project/PatchGenerator.h"
+#include "util/StringUtil.h"
 #include "util/TextFileIO.h"
 
 #include "project/GitCommandUtil.h"
@@ -124,6 +125,16 @@ std::string ModeOfWorkingTreeFile(const std::filesystem::path& path, std::string
   return (permissions & std::filesystem::perms::owner_exec) != std::filesystem::perms::none ? "100755" : "100644";
 }
 
+GitRepository::CommandResult TextAsGitStoresIt(const GitRepository& repo, const std::string& path, std::string text) {
+  GitRepository::CommandResult stored = repo.ExecuteWithStdin({"hash-object", "-w", "--stdin", "--path=" + path},
+                                                              std::move(text), true, gitutil::kGitWriteTimeoutMs);
+  if (!stored.success()) {
+    return stored;
+  }
+  util::TrimTrailingLineEndings(&stored.output);
+  return repo.Execute({"cat-file", "blob", stored.output});
+}
+
 std::variant<std::string, PatchApplyResult> RegenerateStagingPatch(
     const platform::ProcessLauncher& launcher,
     const PatchApplyRequest& request) {
@@ -147,6 +158,16 @@ std::variant<std::string, PatchApplyResult> RegenerateStagingPatch(
   }
   PatchGenerationOptions options;
   const std::string listed_path = target.relative_path.generic_string();
+  if (worktree_exists) {
+    GitRepository::CommandResult stored = TextAsGitStoresIt(repo, listed_path, std::move(worktree));
+    if (!stored.success() || stored.truncated) {
+      return PatchApplyResult{
+          .category = PatchApplyResultCategory::PatchDidNotApply,
+          .detail = "git could not read the file the way it stores it",
+      };
+    }
+    worktree = std::move(stored.output);
+  }
   if (!index_blob.has_value()) {
     options.added_file_mode =
         stage ? ModeOfWorkingTreeFile(target.repository_root / target.relative_path, options.added_file_mode)

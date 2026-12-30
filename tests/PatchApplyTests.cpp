@@ -1356,6 +1356,33 @@ void TestAHunkBesideALineWithAnotherEndingStages() {
   repo.ExpectEveryHunkStages("a\r\nb\r\n", "a\r\nb\r\nc\n", "an LF line added to a CRLF file");
 }
 
+void TestAStagedHunkIsStoredTheWayGitStoresTheFile() {
+  EndingsRepo repo;
+  WriteFile(repo.path / ".gitattributes", "f.txt text eol=crlf\n");
+  WriteFile(repo.file, "a\r\nb\r\nc\r\n");
+  CommitAll(repo.path, "base", "base");
+  Expect(repo.Index() == "a\nb\nc\n", "git keeps the file with LF endings");
+  const std::string modified = "a\r\nB\r\nc\r\n";
+  WriteFile(repo.file, modified);
+  const CompareModel model = BuildCompareModel("a\nb\nc\n", modified);
+  for (const bool from_an_open_file : {false, true}) {
+    const PatchApplyRequest request{
+        .operation = PatchOperationKind::StageHunk,
+        .target{.repository_root = repo.path,
+                .relative_path = std::filesystem::path("f.txt"),
+                .hunk = std::nullopt,
+                .line_selection = std::nullopt,
+                .change_span = microide::project::ChangeSpanForRows(model, 1, 1),
+                .working_tree_source =
+                    from_an_open_file ? model.right_source : microide::compare::CompareTextBuffer{}},
+    };
+    const auto result = ApplyPatchRequest(microide::platform::LocalProcessLauncher(), request, "unused");
+    Expect(result.category == PatchApplyResultCategory::Success, "the hunk stages: " + result.detail);
+    Expect(repo.Index() == "a\nB\nc\n", "with the endings git keeps, not those of the working file");
+    RequireGitCommandSuccess(repo.path, {"reset", "-q"}, "index reset");
+  }
+}
+
 void TestAHunkOfAFileWithLoneCarriageReturnsStages() {
   EndingsRepo repo;
   repo.ExpectEveryHunkStages("a\r", "a\n", "a text that ended in a lone carriage return");
@@ -1846,6 +1873,8 @@ void RegisterPatchApplyTests(std::vector<TestCase>& tests) {
                    TestPatchGeneratorSelectedLinesBesideBlankContext});
   tests.push_back({"PatchApply/CrlfContextLines", TestPatchGeneratorCrlfContextLines});
   tests.push_back({"PatchApply/StageCrlfFileApplies", TestPatchStageCrlfFileApplies});
+  tests.push_back({"PatchApply/AStagedHunkIsStoredTheWayGitStoresTheFile",
+                   TestAStagedHunkIsStoredTheWayGitStoresTheFile});
   tests.push_back({"PatchApply/FinishingInTheBackgroundStaysWithItsProject",
                    TestPatchApplyFinishingInTheBackgroundStaysWithItsProject});
   tests.push_back({"PatchApply/RejectsIgnoreWhitespace", TestPatchApplyRejectsIgnoreWhitespace});
