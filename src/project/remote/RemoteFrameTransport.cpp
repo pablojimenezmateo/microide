@@ -360,7 +360,7 @@ bool RemoteFrameTransport::ReadAvailable() {
       }
       continue;
     }
-    if (count == 0) {
+    if (count == 0 || errno == ECONNRESET) {
       Close("the peer closed the connection");
       return false;
     }

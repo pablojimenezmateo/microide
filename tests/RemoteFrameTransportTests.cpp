@@ -442,6 +442,19 @@ void TestPeerHangupCloses() {
   Expect(WaitUntil([&]() { return inbox.closes.load() == 1; }), "EOF closes the transport");
 }
 
+void TestAPeerThatLeavesWithBytesUnreadIsReportedAsClosed() {
+  SocketPair pair;
+  Inbox inbox;
+  RemoteFrameTransport transport;
+  WriteAll(pair.a, "unread");
+  Expect(transport.Start(pair.a, pair.a, inbox.Callbacks()), "start");
+  ::close(pair.b);
+  Await([&] { return inbox.closes.load() == 1; }, "a reset closes the transport");
+  std::lock_guard lock(inbox.mutex);
+  Expect(inbox.close_reason == "the peer closed the connection",
+         "and is the peer leaving, not a failed read: " + inbox.close_reason);
+}
+
 void TestWhatAPeerSentBeforeItLeftIsHeard() {
   std::string last_words;
   Expect(AppendFrame(last_words, FrameType::Notification, Lane::Interactive, 0, "close it"), "a frame");
@@ -649,6 +662,8 @@ void RegisterRemoteFrameTransportTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteFrameTransport/GarbageFromThePeerClosesOnce",
           TestGarbageFromThePeerClosesOnce);
   AddTest(tests, "RemoteFrameTransport/PeerHangupCloses", TestPeerHangupCloses);
+  AddTest(tests, "RemoteFrameTransport/APeerThatLeavesWithBytesUnreadIsReportedAsClosed",
+          TestAPeerThatLeavesWithBytesUnreadIsReportedAsClosed);
   AddTest(tests, "RemoteFrameTransport/WhatAPeerSentBeforeItLeftIsHeard", TestWhatAPeerSentBeforeItLeftIsHeard);
   AddTest(tests, "RemoteFrameTransport/WedgedPeerIsTornDown", TestWedgedPeerIsTornDown);
   AddTest(tests, "RemoteFrameTransport/FlushWaitsForQueuedFrames", TestFlushWaitsForQueuedFrames);
