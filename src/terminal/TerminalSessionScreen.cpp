@@ -99,8 +99,8 @@ void TerminalSession::RestoreSavedScreenLocked() {
   if (use_alternate_screen_ && rows_ > 0) {
     cursor_row_ = std::min(cursor_row_, rows_ - 1);
   } else {
-    const std::size_t max_row = max_scrollback_lines_ + std::max<std::size_t>(1, rows_);
-    cursor_row_ = std::min(cursor_row_, max_row);
+    const std::size_t budget = max_scrollback_lines_ + std::max<std::size_t>(1, rows_);
+    cursor_row_ = std::min(cursor_row_, std::max(budget, lines_.size() - std::min<std::size_t>(1, lines_.size())));
   }
   ClampScrollRegionLocked();
   EnsureCursorLineExistsLocked();
@@ -185,7 +185,7 @@ void TerminalSession::AdvanceCursorRowLocked(bool wrapped_from_previous) {
     const std::size_t region_bottom_abs = screen_top + rel_bottom;
     if (cursor_row_ >= region_top_abs && cursor_row_ <= region_bottom_abs) {
       if (cursor_row_ == region_bottom_abs) {
-        ScrollRegionLocked(rel_top, rel_bottom, 1, ScrollDirection::Up);
+        ScrollUpLocked(1);
         EnsureCursorLineExistsLocked();
         lines_[cursor_row_].wrapped_from_previous = wrapped_from_previous;
         return;
@@ -400,6 +400,9 @@ void TerminalSession::ClearLineRangeLocked(TerminalLine& line, std::size_t start
 void TerminalSession::EraseInLineLocked(int mode) {
   EnsureCursorLineExistsLocked();
   auto& line = lines_[cursor_row_];
+  if (mode != 1 && cursor_row_ + 1 < lines_.size()) {
+    lines_[cursor_row_ + 1].wrapped_from_previous = false;
+  }
   switch (mode) {
     case 1: {
       const std::size_t end =
@@ -437,6 +440,7 @@ void TerminalSession::BlankLineToCurrentBackgroundLocked(TerminalLine& line) {
     return;
   }
   line.cells.assign(columns_, MakeAsciiTerminalCell(' ', ErasedStyleLocked()));
+  line.wrapped_from_previous = false;
 }
 
 void TerminalSession::EraseInDisplayLocked(int mode) {

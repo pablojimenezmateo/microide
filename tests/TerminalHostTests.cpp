@@ -369,6 +369,22 @@ void TestClientMirrorsClearsAndRewrites() {
   mirror.ExpectSame("after rewriting a row in place");
 }
 
+void TestClientMirrorsALogAboveAPinnedRow() {
+  Mirror mirror(6, 20);
+  mirror.Write("\x1b[1;5r\x1b[6;1Hprogress\x1b[1;1H");
+  Expect(mirror.Sync(), "the first frame applies");
+  for (int i = 0; i < 40; ++i) {
+    mirror.Write("package " + std::to_string(i) + "\r\n");
+    if (i % 7 == 0) {
+      Expect(mirror.Sync(), "a frame applies");
+      mirror.ExpectSame("after package " + std::to_string(i));
+    }
+  }
+  Expect(mirror.Sync(), "the last frame applies");
+  mirror.ExpectSame("at the end");
+  Expect(LineText(mirror.client.SnapshotLines().front()) == "package 0", "the whole log can be scrolled back to");
+}
+
 void TestClientMirrorsTheAlternateScreen() {
   Mirror mirror(4, 16);
   mirror.Write("shell 1\r\nshell 2\r\nshell 3\r\nshell 4\r\nshell 5\r\n$ vim");
@@ -1259,6 +1275,7 @@ void RegisterTerminalHostTests(std::vector<TestCase>& tests) {
   AddTest(tests, "TerminalHost/ClientMirrorsReverseVideo", TestClientMirrorsReverseVideo);
   AddTest(tests, "TerminalHost/ClientMirrorsThePointerShape", TestClientMirrorsThePointerShape);
   AddTest(tests, "TerminalHost/ClientMirrorsClearsAndRewrites", TestClientMirrorsClearsAndRewrites);
+  AddTest(tests, "TerminalHost/ClientMirrorsALogAboveAPinnedRow", TestClientMirrorsALogAboveAPinnedRow);
   AddTest(tests, "TerminalHost/ClientMirrorsTheAlternateScreen", TestClientMirrorsTheAlternateScreen);
   AddTest(tests, "TerminalHost/ClientMirrorsAResize", TestClientMirrorsAResize);
   AddTest(tests, "TerminalHost/CreditWindowWithholdsScrollbackAsOneCountedGap",

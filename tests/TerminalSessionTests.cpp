@@ -411,6 +411,60 @@ void TestTerminalSessionScrollUpSequenceUsesScrollRegion() {
   ExpectLineText(lines, 3, "", "scroll-up should blank-fill the freed bottom row");
 }
 
+void TestLinesLeavingARegionAtTheTopAreKept() {
+  for (const char* scroll : {"\r\nd", "\x1b[S\x1b[3;1Hd"}) {
+    microide::terminal::TerminalSession session;
+    TerminalSessionTestAccess::Reset(session, 4, 8);
+    TerminalSessionTestAccess::AppendOutput(session, "\x1b[1;3r\x1b[4;1Hbar\x1b[1;1Ha\r\nb\r\nc");
+    TerminalSessionTestAccess::AppendOutput(session, scroll);
+    const auto lines = session.SnapshotLines();
+    Expect(lines.size() == 5, "one line went to the scrollback");
+    ExpectLineText(lines, 0, "a", "it is the one that left the region");
+    ExpectLineText(lines, 1, "b", "the region moved up");
+    ExpectLineText(lines, 3, "d", "the new line is its last");
+    ExpectLineText(lines, 4, "bar", "the row below it stayed in place");
+    Expect(session.cursor_row() == 3, "the cursor stays on its screen row");
+  }
+}
+
+void TestErasingToTheEndOfARowEndsItsWrap() {
+  microide::terminal::TerminalSession session;
+  TerminalSessionTestAccess::Reset(session, 4, 4);
+  TerminalSessionTestAccess::AppendOutput(session, "ABCDE\x1b[K\x1b[A\r\x1b[Kx\r\ny");
+  Expect(!session.SnapshotLines()[1].wrapped_from_previous, "the next row is a line of its own");
+
+  TerminalSessionTestAccess::Reset(session, 4, 4);
+  TerminalSessionTestAccess::AppendOutput(session, "ABCDE\x1b[1;1H\x1b[44m\x1b[2;3r\x1b[2;1H\x1b[M\x1b[3;1H\x1b[M");
+  Expect(!session.SnapshotLines()[1].wrapped_from_previous && !session.SnapshotLines()[2].wrapped_from_previous,
+         "a row blanked in a colour continues nothing");
+}
+
+void TestLongTitlesAndNotificationsEndOnAWholeCharacter() {
+  microide::terminal::TerminalSession session;
+  TerminalSessionTestAccess::Reset(session, 4, 20);
+  std::string wide;
+  for (int i = 0; i < 300; ++i) {
+    wide += "\xE6\x97\xA5";
+  }
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b]0;" + wide + "\x07\x1b]9;" + wide + "\x07");
+  Expect(session.Title() == wide.substr(0, 255), "the title is cut between characters");
+  const auto notification = session.ConsumeNotification();
+  Expect(notification.has_value() && notification->body == wide.substr(0, 510), "and so is the notification");
+}
+
+void TestLeavingTheAlternateScreenKeepsTheCursorAtTheEnd() {
+  microide::terminal::TerminalSession session;
+  TerminalSessionTestAccess::Reset(session, 4, 8);
+  session.SetMaxScrollbackLines(200);
+  std::string output;
+  for (int i = 0; i < 220; ++i) {
+    output += "row\r\n";
+  }
+  TerminalSessionTestAccess::AppendOutput(session, output + "\x1b[?1047h\x1b[?1047lX");
+  const auto lines = session.SnapshotLines();
+  ExpectLineText(lines, lines.size() - 1, "X", "the next output is written at the end");
+}
+
 void TestTerminalSessionScrollDownSequenceUsesScrollRegion() {
   microide::terminal::TerminalSession session;
   ResetAlternateScreenFixture(session);
@@ -3327,6 +3381,12 @@ void RegisterTerminalSessionTests(std::vector<TestCase>& tests) {
           TestTerminalSessionSwallowsUnknownCsiFinals);
   AddTest(tests, "TerminalSession/AsciiRunFastPathMatchesPerByte",
           TestTerminalSessionAsciiRunFastPathMatchesPerByte);
+  AddTest(tests, "TerminalSession/LinesLeavingARegionAtTheTopAreKept", TestLinesLeavingARegionAtTheTopAreKept);
+  AddTest(tests, "TerminalSession/ErasingToTheEndOfARowEndsItsWrap", TestErasingToTheEndOfARowEndsItsWrap);
+  AddTest(tests, "TerminalSession/LongTitlesAndNotificationsEndOnAWholeCharacter",
+          TestLongTitlesAndNotificationsEndOnAWholeCharacter);
+  AddTest(tests, "TerminalSession/LeavingTheAlternateScreenKeepsTheCursorAtTheEnd",
+          TestLeavingTheAlternateScreenKeepsTheCursorAtTheEnd);
   AddTest(tests, "TerminalSession/RestoreClampsOversizedCursorRow",
           TestTerminalSessionRestoreClampsOversizedCursorRow);
   AddTest(tests, "TerminalSession/RejectedWakeLatchesOwedBit",

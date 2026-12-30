@@ -354,20 +354,22 @@ void TerminalSession::EraseCharactersLocked(std::size_t count) {
 }
 
 void TerminalSession::ScrollUpLocked(std::size_t count) {
-  if (use_alternate_screen_ || HasCustomScrollRegionLocked()) {
+  if (use_alternate_screen_ || ActiveScrollRegionTopLocked() != 0) {
     ScrollRegionLocked(ActiveScrollRegionTopLocked(), ActiveScrollRegionBottomLocked(), count,
                        ScrollDirection::Up);
     return;
   }
   const std::size_t screen_rows = std::max<std::size_t>(1, rows_);
-  const std::size_t shift = std::min(count, screen_rows);
-  const std::size_t screen_end = PrimaryScreenTopLocked() + screen_rows;
-  while (lines_.size() < screen_end) {
+  const std::size_t region_rows = rows_ == 0 ? 1 : ActiveScrollRegionBottomLocked() + 1;
+  const std::size_t shift = std::min(count, region_rows);
+  const std::size_t screen_top = PrimaryScreenTopLocked();
+  while (lines_.size() < screen_top + screen_rows) {
     lines_.push_back(line_buffer_pool_.Take());
   }
   for (std::size_t i = 0; i < shift; ++i) {
-    lines_.push_back(line_buffer_pool_.Take());
-    BlankLineToCurrentBackgroundLocked(lines_.back());
+    const auto blank = lines_.insert(lines_.begin() + static_cast<std::ptrdiff_t>(screen_top + region_rows),
+                                     line_buffer_pool_.Take());
+    BlankLineToCurrentBackgroundLocked(*blank);
   }
   cursor_row_ += shift;
 }
