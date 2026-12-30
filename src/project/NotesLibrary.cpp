@@ -1023,7 +1023,14 @@ NoteMoveResult MoveNote(const std::filesystem::path& note, const std::filesystem
     }
   }
   if (!moved.renamed_attachments.empty() && text.has_value() && !IsOpen(from, open_notes)) {
-    moved.rewrote_note = util::WriteTextFileAtomically(to, RewriteAttachmentLinks(*text, moved.renamed_attachments));
+    moved.rewrote_note =
+        util::WriteTextFileAtomically(to, RewriteAttachmentLinks(*text, moved.renamed_attachments), &why);
+    if (!moved.rewrote_note) {
+      if (std::error_code stays; RenameEntryExclusive(to, from, &stays)) {
+        DiscardCopies(target_attachments, carried);
+      }
+      return NoteMoveResult{.moved = std::nullopt, .error = why};
+    }
   }
   for (const CarriedAttachment& entry : carried) {
     std::error_code removal;

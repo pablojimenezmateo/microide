@@ -2,6 +2,7 @@
 #include "TestSupport.h"
 
 #include "project/NotesLibrary.h"
+#include "support/ScopedFileSizeLimit.h"
 #include "util/CrashPoint.h"
 #include "util/DurableFile.h"
 #include "util/StringUtil.h"
@@ -702,6 +703,24 @@ void TestFolderPathsAreJudgedSegmentBySegment() {
          "a dot file name alone does not put a file in a dot folder");
 }
 
+void TestANoteWhoseLinksCannotBeRewrittenStaysWhereItWas() {
+  MoveFixture fixture;
+  const std::string text = "![d](attachments/diagram.png)\n" + std::string(4096, 'x') + "\n";
+  WriteFile(fixture.acme, text);
+  WriteFile(fixture.general / "attachments" / "diagram.png", "mine");
+  WriteFile(fixture.work / "attachments" / "diagram.png", "theirs");
+  const notes::NoteMoveResult result = [&] {
+    const ScopedFileSizeLimit no_room_for_the_note(1024);
+    return fixture.Move();
+  }();
+  Expect(!result.moved.has_value() && result.error, "the move is refused with the reason");
+  Expect(ReadFile(fixture.acme) == text && !std::filesystem::exists(fixture.work / "acme.md"),
+         "the note is in its old folder");
+  Expect(ReadFile(fixture.general / "attachments" / "diagram.png") == "mine",
+         "with the attachment its link names");
+  Expect(!std::filesystem::exists(fixture.work / "attachments" / "diagram-2.png"), "and no copy is left behind");
+}
+
 }
 
 void RegisterNotesLibraryTests(std::vector<TestCase>& tests) {
@@ -756,6 +775,8 @@ void RegisterNotesLibraryTests(std::vector<TestCase>& tests) {
           TestOrphanedAttachmentsNeverNameAFileThatIsNotThere);
   AddTest(tests, "NotesLibrary/OrphanedAttachmentsKeepEverythingWhenANoteCannotBeRead",
           TestOrphanedAttachmentsKeepEverythingWhenANoteCannotBeRead);
+  AddTest(tests, "NotesLibrary/ANoteWhoseLinksCannotBeRewrittenStaysWhereItWas",
+          TestANoteWhoseLinksCannotBeRewrittenStaysWhereItWas);
 }
 
 }
