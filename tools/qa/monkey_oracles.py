@@ -675,6 +675,17 @@ class DataOracle:
             # death is the crash oracle's finding.
             return out
         saved_before_kill: set[str] = {os.path.realpath(path) for path in logged_saves}
+        # A buffer clean at the kill whose edit was undone, or discarded, since the
+        # last flush: a kill with no wait restores what that flush had stored. The
+        # flush that follows owes its removal.
+        unsaved_paths = {os.path.realpath(doc["path"]) for doc in dirty if doc.get("path")}
+        taken_back = [doc for doc in before
+                      if doc.get("path") and not doc.get("dirty") and doc["path"] in disk_before
+                      and os.path.realpath(doc["path"]) not in unsaved_paths
+                      and (_back_of(doc, after) or {}).get("dirty")]
+        if waited:
+            out += [("data", f"the clean buffer {Path(doc['path']).name} came back after a kill -9 with unsaved "
+                             f"text{killed_at}") for doc in taken_back]
         if waited:
             for doc in dirty:
                 key = doc.get("path") or doc.get("title")
@@ -759,7 +770,7 @@ class DataOracle:
         # back unsaved in the active project, which the lap leaves first (soak
         # e0bb186aee2b: rtl.txt back unsaved, saved as the lap left its project,
         # and a second project's clean tab on the same file "changed on disk").
-        saved_files = {os.path.realpath(doc["path"]) for doc in dirty
+        saved_files = {os.path.realpath(doc["path"]) for doc in [*dirty, *([] if waited else taken_back)]
                        if doc.get("path") and saving and doc.get("project") in saving
                        and ((first := _back_of(doc, restored)) is None or first.get("dirty"))
                        and (last := _back_of(doc, lapped)) is not None
@@ -835,9 +846,18 @@ class DataOracle:
                     if now:
                         saving.add(now)
                 self.app.send_line("project-next")
+            if saving:
+                self._wait_file_writes()
         except Exception:  # noqa: BLE001 - as above
             pass
         return saving
+
+    def _wait_file_writes(self) -> None:
+        """Until no save is being written: an autosave runs on a worker, and until
+        it lands its buffer is unsaved and its file is either text."""
+        deadline = time.monotonic() + 10 * q.SLOW_FACTOR
+        while self.app.query("persistence").get("fileWritesInFlight") and not _past(deadline):
+            time.sleep(0.05)
 
     def wait_staged(self, limit_s: float) -> bool | None:
         """Polls the `persistence` query until it answers staged: True when it did,
@@ -2642,6 +2662,7 @@ class ColdStartSpec:
     def run(self, spec: dict[str, Any]) -> list[tuple[str, str]]:
         app = self.app
         try:
+            same_project = app.query("status").get("projectRoot") == str(app.project)
             before = self._settings()
             path = Path(app.work) / "cold-start-spec.json"
             path.write_text(json.dumps(spec))
@@ -2660,7 +2681,7 @@ class ColdStartSpec:
             app.restart(record=False)
             after = self._settings()
             found += [f"a control spec's setting outlived its start: {key} is {after.get(key)!r}, was {value!r}"
-                      for key, value in sorted(before.items()) if key in spec.get("settings", {})
+                      for key, value in sorted(before.items()) if same_project and key in spec.get("settings", {})
                       and after.get(key) != value]
         except q.QaFailure:
             self.outcomes["no answer"] += 1

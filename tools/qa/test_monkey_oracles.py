@@ -3755,6 +3755,68 @@ class Kill9LapTests(Kill9ProcedureTests):
         _, found, _ = self.run_kill(app, between=lambda: target.write_bytes(b"changed\n"))
         self.assertIn("link.txt changed on disk across a kill -9 and relaunch, and nothing saved it", found)
 
+    def taken_back(self, *, waited, autosave="on_focus_change"):
+        """A buffer clean at the kill (its edit undone) that comes back unsaved."""
+        source = self.dir / "u.txt"
+        source.write_bytes(b"before\n")
+        app = self.app()
+        app.autosave = autosave
+        clean = {"path": str(source), "dirty": False, "sha256": hashlib.sha256(b"before\n").hexdigest(), "bytes": 7,
+                 "project": "/p/b"}
+        app.docs[1].append(clean)
+        relaunch, send = app.crash_and_relaunch, app.send_line
+
+        def crash(*args, **kwargs):
+            relaunch(*args, **kwargs)
+            app.docs[1] = [doc for doc in app.docs[1] if doc.get("path") != str(source)]
+            app.docs[1].append({**clean, "dirty": True, "sha256": "undone", "bytes": 9})
+
+        def lap(line, timeout=15.0, record=True):
+            if line == "project-next" and app.active == 1 and autosave == "on_focus_change":
+                source.write_bytes(b"undone\n")
+            return send(line, timeout, record)
+        app.crash_and_relaunch, app.send_line = crash, lap
+        return self.run_kill(app, waited=waited)[1]
+
+    def test_text_taken_back_before_the_flush_could_run_may_come_back(self):
+        # Soak 5d03b8e57444: undone 0.1 s before the kill, back from the session
+        # and saved by the lap's autosave.
+        self.assertEqual(self.taken_back(waited=False), [])
+
+    def test_text_taken_back_and_flushed_does_not_come_back(self):
+        said = "the clean buffer u.txt came back after a kill -9 with unsaved text"
+        for autosave in ("off", "on_focus_change"):
+            self.assertIn(said, self.taken_back(waited=True, autosave=autosave))
+
+    def test_the_laps_autosave_is_waited_for(self):
+        # Soaks f39152a8f936, c1e524d8ff5b: the save was still being written when
+        # the buffers were read, so the buffer was unsaved and its file changed.
+        target = self.dir / "x.txt"
+        target.write_bytes(b"before\n")
+        app = self.app()
+        app.autosave = "on_focus_change"
+        app.docs[0] = [{"path": str(target), "dirty": True, "sha256": "xx", "bytes": 2, "project": "/p/a"}]
+        app.docs[1].append({"path": str(target), "dirty": False, "sha256": hashlib.sha256(b"before\n").hexdigest(),
+                            "bytes": 7, "project": "/p/b"})
+        app.keeps = {str(target)}
+        send, query = app.send_line, app.query
+        asked = []
+
+        def lap(line, timeout=15.0, record=True):
+            if line == "project-next" and app.active == 0:
+                target.write_bytes(b"autosaved\n")
+            return send(line, timeout, record)
+
+        def settling(what, *args):
+            if what != "persistence" or target.read_bytes() == b"before\n":
+                return query(what, *args)
+            asked.append(what)
+            if len(asked) > 1:
+                app.docs[0][0] = {**app.docs[0][0], "dirty": False}
+            return {"staged": True, "fileWritesInFlight": int(len(asked) < 2)}
+        app.send_line, app.query = lap, settling
+        self.assertEqual(self.run_kill(app)[1], [])
+
     def test_every_clean_file_is_checked_past_one_a_save_explains(self):
         saved = self.dir / "s.txt"
         saved.write_bytes(b"s\n")
@@ -8032,6 +8094,7 @@ class _ColdStartApp:
         self.project = work / "project"
         self.wrong = wrong
         self._extra_args = ["--size", "800x600"]
+        self.front = str(self.project)
         self.log_path = work / "app.log"
         self.log_path.write_text("")
         self.values = {"editor.tab_size": "4", "editor.wrap": "off"}
@@ -8048,6 +8111,8 @@ class _ColdStartApp:
     def query(self, what, args=None):
         if self.wrong == "does not answer":
             raise monkey_oracles.q.QaFailure("no answer")
+        if what == "status":
+            return {"projectRoot": self.front}
         if what == "settings":
             return [{"id": key, "value": value} for key, value in self.values.items()]
         if what == "tabs":
@@ -8064,6 +8129,7 @@ class _ColdStartApp:
         assert record is False, "the row of the cold start redoes its restarts in a replay"
         self.starts.append(list(self._extra_args))
         self.values = dict(self.saved)
+        self.front = str(self.project)
         if self.wrong == "does not start":
             self.running = False
             return
@@ -8151,6 +8217,15 @@ class ColdStartSpecTest(unittest.TestCase):
             found, outcomes, _ = self.judge(wrong)
             self.assertEqual(outcomes, {"disagreed": 1}, wrong)
             self.assertTrue(any(said in detail for detail in found), f"{wrong}: {found}")
+
+    def test_the_settings_before_are_read_in_the_project_the_start_opens(self) -> None:
+        # Soak d68248c44dad: another project was in front, with its own
+        # editor.wrap, and the app starts on the run's.
+        app = _ColdStartApp(Path(tempfile.mkdtemp(dir=self.tmp.name)))
+        app.values = {**app.values, "editor.wrap": "word"}
+        app.front = "/another/project"
+        oracle = monkey_oracles.ColdStartSpec(app)
+        self.assertEqual(oracle.run(json.loads(json.dumps(self.SPEC))), [])
 
     def test_a_disabled_breakpoint_left_enabled_is_reported(self) -> None:
         found = monkey_oracles.ColdStartSpec.judge(
