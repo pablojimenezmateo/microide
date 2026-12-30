@@ -239,7 +239,11 @@ block with no event queued and no redraw owed (`WorkspaceShell::CurrentIdleWaitS
 releases the waiters) -- rather than when it is read. A driver that sent input
 waits on it instead of guessing from a quiet log; the QA driver's `settle_quiet`
 does (a blinking caret still counts as idle). Without `wait` it answers at once,
-`{idle: false}`: an app serving a query is busy serving it. Its own background
+`{idle: false}`: an app serving a query is busy serving it, and the connection's
+earlier waits are withdrawn. While a wait is held over background work the app
+looks for its idle point every 4 ms, so a driver that stops waiting withdraws it
+(the QA driver's settle does): left open it kept an app with a long search awake,
+and the idle check counted those looks (soak a64655101a5a). Its own background
 work holds the answer back until its results are applied: git gathers, file reads
 and writes, compare builds, save formatters, searches and project background tasks,
 and what waits out a debounce: a search as you type, a plugin's editor event.

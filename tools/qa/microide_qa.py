@@ -2843,7 +2843,8 @@ class App:
     def _wait_idle(self, deadline: float) -> bool | None:
         """Waits for the app's next idle point (`idle` with wait) until `deadline`:
         True when it came, False when the deadline did first (the app is busier
-        than the settle allows -- not a stall; its late answer is skipped by id),
+        than the settle allows -- not a stall; the wait is withdrawn, so the app
+        does not go on looking for the idle point nobody waits for),
         None when the app does not know the query. Never raises."""
         try:
             self._await_typed_input()
@@ -2852,23 +2853,22 @@ class App:
                 if not path:
                     return None
                 self._socket = self._connect(path, deadline - time.monotonic())
-            request_id = self._next_id
-            self._next_id += 1
             # `verify` has the app prepare a frame before it answers: with the redraw
             # verifier on, a scene nothing asked to repaint is still compared with a
             # full render, so a step that changed state and requested no frame is found.
-            self._socket.sendall(json.dumps({"id": request_id, "query": "idle",
-                                             "args": {"wait": True, "verify": True}}).encode() + b"\n")
+            request_id = self._ask_idle({"wait": True, "verify": True})
             while True:
                 newline = self._socket_buffer.find(b"\n")
                 if newline < 0:
                     left = deadline - time.monotonic()
                     if left <= 0:
+                        self._ask_idle({})
                         return False
                     self._socket.settimeout(left)
                     try:
                         chunk = self._socket.recv(65536)
                     except socket.timeout:
+                        self._ask_idle({})
                         return False
                     if not chunk:
                         return None
@@ -2884,6 +2884,14 @@ class App:
                         return True
         except (OSError, QaFailure):
             return None
+
+    def _ask_idle(self, args: dict[str, Any]) -> int:
+        """Sends the `idle` query and returns its id. Without `wait` it withdraws
+        this connection's earlier waits, and its own answer is skipped by id."""
+        request_id = self._next_id
+        self._next_id += 1
+        self._socket.sendall(json.dumps({"id": request_id, "query": "idle", "args": args}).encode() + b"\n")
+        return request_id
 
     def grab_raw(self) -> "bytes | xtest.Shot | None":
         """The screen as xwd bytes (converted only if a finding needs it: the

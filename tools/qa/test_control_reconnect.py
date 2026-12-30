@@ -165,6 +165,20 @@ class DeafAppTests(unittest.TestCase):
         self.assertIsNone(app._socket, "and the next request connects afresh")
         deaf.server.close()
 
+    def test_a_wait_for_idle_that_gives_up_is_withdrawn(self):
+        """Left open, the app looked for its idle point every 4 ms for as long as
+        a search ran, and the idle oracle counted that (soak a64655101a5a)."""
+        ours, theirs = socket.socketpair()
+        self.addCleanup(ours.close)
+        self.addCleanup(theirs.close)
+        app = self.app(Path("/nonexistent"))
+        app._socket = ours
+        for deadline in (0.0, q.time.monotonic() + 0.01):
+            self.assertIs(app._wait_idle(deadline), False)
+            asked = [json.loads(line) for line in theirs.recv(65536).splitlines()]
+            self.assertEqual([row["args"] for row in asked], [{"wait": True, "verify": True}, {}])
+            self.assertEqual({row["query"] for row in asked}, {"idle"})
+
 
 class ComputingAppTests(unittest.TestCase):
     """An answer that is late because the build computes slowly is waited for

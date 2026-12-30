@@ -327,6 +327,9 @@ void ControlChannelService::ConsumeControlCallbacks() {
       idle_waiters_.emplace_back(message.connection_id, request.id);
       continue;
     } else {
+      if (request.query == "idle") {
+        std::erase_if(idle_waiters_, [&](const auto& waiter) { return waiter.first == message.connection_id; });
+      }
       bool ok = false;
       std::string error;
       util::JsonValue result = HandleQuery(request.query, request.args, &ok, &error);

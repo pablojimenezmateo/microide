@@ -420,6 +420,15 @@ void TestAnIdleWaitIsAnsweredAtTheNextIdlePoint() {
   read_some(std::chrono::seconds(3));
   Expect(received.find("\"id\":3") != std::string::npos, "which answers it: " + received);
 
+  received.clear();
+  ::send(fd, wait.data(), wait.size(), 0);
+  Await([&] {
+    service.ConsumeControlCallbacks();
+    return service.HasIdleWaiters();
+  }, "the wait is held");
+  (void)ExchangeLine(service, fd, R"({"id":4,"query":"idle"})");
+  Expect(!service.HasIdleWaiters(), "asking without waiting withdraws the wait: the app watches for no idle point");
+
   ::close(fd);
   service.Stop();
   std::filesystem::remove_all(runtime, ec);
