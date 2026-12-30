@@ -2141,6 +2141,25 @@ void TestTheGitMenuGroupsTheReviewCommands() {
          "the Git menu starts every review from one group: " + Joined(git_menu));
 }
 
+void TestACheckpointHoldsAFileTrackedDespiteTheIgnoreRules() {
+  TemporaryDirectory temp_dir;
+  const auto repo_path = temp_dir.path() / "repo";
+  WriteFile(repo_path / ".gitignore", "*.log\n");
+  InitializeGitRepo(repo_path);
+  CommitAll(repo_path, "base", "base commit");
+  const auto& launcher = microide::platform::LocalProcessLauncher();
+  Expect(microide::project::MarkGitReviewCheckpoint(repo_path, launcher).ok(), "a first checkpoint");
+  WriteFile(repo_path / "kept.log", "one\n");
+  RequireGitCommandSuccess(repo_path, {"add", "--force", "kept.log"}, "track the ignored file");
+  WriteFile(repo_path / "kept.log", "two\n");
+  const auto marked = microide::project::MarkGitReviewCheckpoint(repo_path, launcher);
+  Expect(marked.ok(), "the next checkpoint is marked: " + marked.error);
+  const std::string held = microide::project::GitRepository(repo_path, launcher)
+                               .Execute({"show", marked.commit + ":kept.log"})
+                               .output;
+  Expect(held == "two\n", "it holds the tracked file as it is on disk: " + held);
+}
+
 void RegisterReviewSessionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ReviewSession/EveryReviewNamesItselfAndListsItsFilesInTreeOrder",
           TestEveryReviewNamesItselfAndListsItsFilesInTreeOrder);
@@ -2234,6 +2253,8 @@ void RegisterReviewSessionTests(std::vector<TestCase>& tests) {
           TestReviewConflictsOpensMergeTabsPerConflict);
   AddTest(tests, "ReviewSession/AReviewThatLandsUnderAnOverlayEndsIt",
           TestAReviewThatLandsUnderAnOverlayEndsIt);
+  AddTest(tests, "ReviewSession/ACheckpointHoldsAFileTrackedDespiteTheIgnoreRules",
+          TestACheckpointHoldsAFileTrackedDespiteTheIgnoreRules);
 }
 
 }

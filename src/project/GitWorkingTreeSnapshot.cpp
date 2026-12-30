@@ -6,6 +6,7 @@
 
 #include "platform/Subprocess.h"
 #include "project/GitCommandUtil.h"
+#include "project/GitPorcelainParser.h"
 #include "project/GitRepository.h"
 #include "util/DurableFile.h"
 #include "util/StringUtil.h"
@@ -19,6 +20,23 @@ std::string FirstLine(const std::string& output) {
 
 GitSnapshotResult Failed(std::string why) {
   return GitSnapshotResult{.commit = {}, .error = std::move(why)};
+}
+
+[[nodiscard]] bool AddTrackedIgnoredFiles(const GitRepository& repo,
+                                          const std::vector<platform::SubprocessEnvironmentOverride>& snapshot_index) {
+  const auto tracked = repo.Execute({"ls-files", "-z", "--cached", "--ignored", "--exclude-standard"});
+  if (!tracked.success()) {
+    return false;
+  }
+  std::vector<std::string> add = {"update-index", "--add", "--remove", "--"};
+  const std::size_t first_path = add.size();
+  for (const std::string_view path : util::SplitNulDelimited(tracked.output, kMaxGitStatusEntries)) {
+    if (!path.empty()) {
+      add.emplace_back(path);
+    }
+  }
+  return add.size() == first_path ||
+         repo.ExecuteWithEnvironment(add, snapshot_index, internal::kGitWriteTimeoutMs).success();
 }
 
 [[nodiscard]] bool DropSaveTemporaries(const GitRepository& repo,
@@ -76,6 +94,9 @@ GitSnapshotResult SnapshotGitWorkingTree(const std::filesystem::path& repository
                                                  internal::kGitWriteTimeoutMs);
   if (!added.success() && (added.exit_code != 1 || added.timed_out)) {
     return Failed("Git could not read the working tree");
+  }
+  if (!AddTrackedIgnoredFiles(repo, snapshot_index)) {
+    return Failed("Git could not add the tracked files its ignore rules name");
   }
   const bool has_head = repo.ExecuteSucceeds({"rev-parse", "--verify", "--quiet", "HEAD^{commit}"});
   if (!DropSaveTemporaries(repo, snapshot_index, has_head)) {
