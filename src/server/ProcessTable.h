@@ -63,12 +63,13 @@ class ProcessTable {
   static std::optional<SpawnRequest> ParseSpawn(const util::JsonValue& params, std::string* error);
 
   SpawnResult Spawn(std::uint64_t connection, SpawnRequest request);
-  bool WriteStdin(std::uint64_t handle, std::string_view bytes);
-  bool CloseStdin(std::uint64_t handle);
+  bool WriteStdin(std::uint64_t connection, std::uint64_t handle, std::string_view bytes);
+  bool CloseStdin(std::uint64_t connection, std::uint64_t handle);
+  std::optional<std::uint64_t> StdinToConfirm(std::uint64_t connection, std::uint64_t handle);
   bool Signal(std::uint64_t handle, int signal);
   void Ack(std::uint64_t handle, std::uint64_t stdout_offset, std::uint64_t stderr_offset);
-  bool Attach(std::uint64_t connection, std::uint64_t handle, std::uint64_t stdout_offset,
-              std::uint64_t stderr_offset, std::string* error);
+  std::optional<std::uint64_t> Attach(std::uint64_t connection, std::uint64_t handle, std::uint64_t stdout_offset,
+                                      std::uint64_t stderr_offset, std::string* error);
   void Release(std::uint64_t handle);
   bool End(std::uint64_t handle);
   void Detach(std::uint64_t connection);
@@ -110,6 +111,7 @@ class ProcessTable {
     int pid = -1;
     int pid_fd = -1;
     Stream in;
+    std::uint64_t stdin_confirmed = 0;
     Stream out;
     Stream err;
     bool keep_on_detach = false;

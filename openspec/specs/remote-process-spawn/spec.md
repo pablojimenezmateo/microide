@@ -13,7 +13,7 @@ Define how processes run on a host through `microide-server` (`proc/spawn` with 
 - **THEN** the process's stdout is byte-identical to that argument
 
 ### Requirement: Process stdio is resumable
-Each stdio stream of a spawned process SHALL carry a byte offset. A reattaching client SHALL state the offset it has through for each stream of each kept handle, and the server SHALL send from that offset with nothing duplicated and nothing skipped. `proc/stdin` and `proc/signal` SHALL be accepted for a live handle.
+Each stdio stream of a spawned process SHALL carry a byte offset. A reattaching client SHALL state the offset it has through for each stream of each kept handle, and the server SHALL send from that offset with nothing duplicated and nothing skipped. The server SHALL answer with the offset of the input it took for the process, and the client SHALL keep input until the server confirms it and send again whatever lies past that offset; input from a connection the process no longer belongs to SHALL be ignored. `proc/stdin` and `proc/signal` SHALL be accepted for a live handle.
 
 #### Scenario: A build keeps building through a dropped link
 - **WHEN** a process spawned with `keep_on_detach` is producing output and the link dies, and the client reattaches a minute later

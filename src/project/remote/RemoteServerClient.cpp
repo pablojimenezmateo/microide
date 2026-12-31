@@ -236,6 +236,9 @@ void RemoteServerClient::InstallRouting() {
   peer_.OnNotification("proc/exit", [this](std::uint64_t handle, const util::JsonValue& params) {
     DeliverExit(handle, params);
   });
+  peer_.OnNotification(method::kProcStdinTaken, [this](std::uint64_t handle, const util::JsonValue& params) {
+    DeliverStdinTaken(handle, params);
+  });
   peer_.OnNotification("search/results", [this](std::uint64_t id, const util::JsonValue& params) {
     std::shared_ptr<std::function<void(const util::JsonValue&)>> route;
     {
@@ -545,18 +548,20 @@ void RemoteServerClient::RegisterProcess(std::uint64_t handle, ProcessEvents eve
   }
 }
 
-bool RemoteServerClient::AttachProcess(std::uint64_t handle, std::uint64_t stdout_offset,
-                                       std::uint64_t stderr_offset, std::string* error) {
+std::optional<std::uint64_t> RemoteServerClient::AttachProcess(std::uint64_t handle, std::uint64_t stdout_offset,
+                                                               std::uint64_t stderr_offset, std::string* error) {
   util::JsonObject params;
   params["handle"] = util::JsonValue(static_cast<std::int64_t>(handle));
   params["stdout"] = util::JsonValue(static_cast<std::int64_t>(stdout_offset));
   params["stderr"] = util::JsonValue(static_cast<std::int64_t>(stderr_offset));
   std::string why;
-  const bool ok = Call("proc/attach", util::JsonValue(std::move(params)), &why).has_value();
-  if (!ok && error != nullptr) {
+  const std::optional<util::JsonValue> attached = Call("proc/attach", util::JsonValue(std::move(params)), &why);
+  const std::optional<std::uint64_t> stdin_taken =
+      attached.has_value() ? StdinTakenFromJson(*attached) : std::nullopt;
+  if (!stdin_taken.has_value() && error != nullptr) {
     *error = why;
   }
-  return ok;
+  return stdin_taken;
 }
 
 void RemoteServerClient::Deliver(std::uint64_t handle, FrameType type, std::string bytes) {
@@ -608,6 +613,19 @@ void RemoteServerClient::DeliverExit(std::uint64_t handle, const util::JsonValue
       code = static_cast<int>(params["code"].AsInt(-1));
     }
     events->exit(code, signal);
+  }
+}
+
+void RemoteServerClient::DeliverStdinTaken(std::uint64_t handle, const util::JsonValue& params) {
+  std::shared_ptr<ProcessEvents> events;
+  {
+    std::lock_guard lock(mutex_);
+    if (const auto it = processes_.find(handle); it != processes_.end()) {
+      events = it->second;
+    }
+  }
+  if (const std::optional<std::uint64_t> taken = StdinTakenFromJson(params); events != nullptr && taken.has_value()) {
+    util::InvokeIfSet(events->stdin_taken, *taken);
   }
 }
 

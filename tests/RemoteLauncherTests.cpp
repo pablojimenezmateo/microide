@@ -87,6 +87,7 @@ struct FakeHost {
   std::string stdin_seen;
   bool stdin_closed = false;
   bool attached = false;
+  std::uint64_t stdin_taken = 0;
 
   explicit FakeHost(const std::string& epoch = "one") {
     server.OnRequest(remote::method::kServerHello, [this, epoch](std::uint64_t id, const util::JsonValue&) {
@@ -108,7 +109,7 @@ struct FakeHost {
       if (on_attach) {
         on_attach();
       }
-      server.Reply(id, util::JsonValue(true));
+      server.Reply(id, remote::StdinTakenJson(stdin_taken));
     });
     server.OnRequest("test/poke", [this](std::uint64_t id, const util::JsonValue&) {
       if (on_poke) {
@@ -254,6 +255,19 @@ void TestOutputOfAReleasedProgramIsNotKept() {
   Expect(bytes_seen == 0, "what a released program still said was dropped, not held for as long as the link lives");
 }
 
+void TestTypingTheDyingLinkSwallowedIsSentAgain() {
+  KeptProcess kept;
+  kept.Type("one two ");
+  Await([&] { return kept.before.StdinSeen() == "one two "; }, "the text goes out");
+  kept.before.DropLink();
+  kept.Type("three");
+  FakeHost after;
+  after.stdin_taken = 4;
+  kept.connection->Replace(after.client);
+  Await([&] { return after.StdinSeen().size() >= 9; }, "the rest is sent over the next link");
+  Expect(after.StdinSeen() == "two three", "from where the host stopped hearing it: " + after.StdinSeen());
+}
+
 void TestTypingHeldThroughAnOutageComesFirst() {
   KeptProcess kept;
   kept.before.DropLink();
@@ -274,6 +288,18 @@ void TestAnInputEndedInAnOutageEndsOnTheHost() {
   kept.connection->Replace(after.client);
   Expect(WaitUntil([&] { return after.StdinClosed(); }, std::chrono::seconds(30)), "the program's input ends");
   Expect(after.StdinSeen() == "last", "after what was typed before: " + after.StdinSeen());
+}
+
+void TestAProgramOutlivesALinkThatDropsWhileItReattaches() {
+  KeptProcess kept;
+  kept.before.DropLink();
+  FakeHost dropped;
+  dropped.on_attach = [&] { dropped.server.Fail("the link dropped again"); };
+  kept.connection->Replace(dropped.client);
+  Expect(kept.process.IsRunning(), "a link that dropped says nothing about the program");
+  FakeHost after;
+  kept.connection->Replace(after.client);
+  Expect(kept.process.IsRunning() && after.Attached(), "the next link attaches to it");
 }
 
 void TestAProgramIsNotReattachedToARestartedServer() {
@@ -685,6 +711,8 @@ void TestRunReturnsWhenTheLinkDrops() {
 }
 
 void RegisterRemoteLauncherTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "RemoteLauncher/AProgramOutlivesALinkThatDropsWhileItReattaches",
+          TestAProgramOutlivesALinkThatDropsWhileItReattaches);
   AddTest(tests, "RemoteLauncher/PathMapReRootsUnderARootWithATrailingSeparator",
           TestPathMapReRootsUnderARootWithATrailingSeparator);
   AddTest(tests, "RemoteLauncher/ACancelledRunEndsItsHostProcess", TestACancelledRunEndsItsHostProcess);
@@ -694,6 +722,7 @@ void RegisterRemoteLauncherTests(std::vector<TestCase>& tests) {
           TestOutputOfAProgramBeingRegisteredKeepsItsOrder);
   AddTest(tests, "RemoteLauncher/OutputOfAReleasedProgramIsNotKept", TestOutputOfAReleasedProgramIsNotKept);
   AddTest(tests, "RemoteLauncher/AProgramStartedTooLateIsEnded", TestAProgramStartedTooLateIsEnded);
+  AddTest(tests, "RemoteLauncher/TypingTheDyingLinkSwallowedIsSentAgain", TestTypingTheDyingLinkSwallowedIsSentAgain);
   AddTest(tests, "RemoteLauncher/TypingHeldThroughAnOutageComesFirst", TestTypingHeldThroughAnOutageComesFirst);
   AddTest(tests, "RemoteLauncher/AnInputEndedInAnOutageEndsOnTheHost", TestAnInputEndedInAnOutageEndsOnTheHost);
   AddTest(tests, "RemoteLauncher/AProgramIsNotReattachedToARestartedServer",

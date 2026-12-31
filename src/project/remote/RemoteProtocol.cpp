@@ -732,4 +732,13 @@ bool IsGitMutation(const std::vector<std::string>& argv) {
   return false;
 }
 
+util::JsonValue StdinTakenJson(std::uint64_t offset) {
+  return util::JsonValue(util::JsonObject{{"stdin", util::JsonValue(static_cast<std::int64_t>(offset))}});
+}
+
+std::optional<std::uint64_t> StdinTakenFromJson(const util::JsonValue& value) {
+  const std::int64_t offset = value["stdin"].AsInt(-1);
+  return offset >= 0 ? std::optional(static_cast<std::uint64_t>(offset)) : std::nullopt;
+}
+
 }

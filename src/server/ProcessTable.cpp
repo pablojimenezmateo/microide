@@ -41,6 +41,7 @@ constexpr std::size_t kMaxEnv = 256;
 constexpr std::size_t kReadBytes = 64 * 1024;
 
 constexpr auto kKillGrace = std::chrono::seconds(2);
+constexpr std::uint64_t kStdinConfirmBytes = 64 * 1024;
 
 bool ValidEnvName(std::string_view name) {
   if (name.empty() || name.size() > 256 || (std::isdigit(static_cast<unsigned char>(name[0])) != 0)) {
@@ -273,15 +274,19 @@ void ProcessTable::WriteInput(Process& process) {
   }
 }
 
-bool ProcessTable::WriteStdin(std::uint64_t handle, std::string_view bytes) {
+bool ProcessTable::WriteStdin(std::uint64_t connection, std::uint64_t handle, std::string_view bytes) {
   bool taken = true;
   {
     std::lock_guard lock(mutex_);
     const auto it = processes_.find(handle);
-    if (it == processes_.end() || it->second->in.fd < 0 || it->second->in.eof) {
+    if (it == processes_.end() || it->second->connection != connection) {
       return false;
     }
     Process& process = *it->second;
+    if (process.in.fd < 0 || process.in.eof) {
+      process.in.base += bytes.size();
+      return false;
+    }
     if (process.in.held() + bytes.size() > limits_.input_bytes) {
       util::Log("process table: a program does not read its input; ending it");
       Terminate(process);
@@ -298,10 +303,21 @@ bool ProcessTable::WriteStdin(std::uint64_t handle, std::string_view bytes) {
   return taken;
 }
 
-bool ProcessTable::CloseStdin(std::uint64_t handle) {
+std::optional<std::uint64_t> ProcessTable::StdinToConfirm(std::uint64_t connection, std::uint64_t handle) {
   std::lock_guard lock(mutex_);
   const auto it = processes_.find(handle);
-  if (it == processes_.end() || it->second->in.fd < 0) {
+  if (it == processes_.end() || it->second->connection != connection ||
+      it->second->in.total() - it->second->stdin_confirmed < kStdinConfirmBytes) {
+    return std::nullopt;
+  }
+  it->second->stdin_confirmed = it->second->in.total();
+  return it->second->stdin_confirmed;
+}
+
+bool ProcessTable::CloseStdin(std::uint64_t connection, std::uint64_t handle) {
+  std::lock_guard lock(mutex_);
+  const auto it = processes_.find(handle);
+  if (it == processes_.end() || it->second->connection != connection || it->second->in.fd < 0) {
     return false;
   }
   it->second->in.eof = true;
@@ -353,22 +369,23 @@ void ProcessTable::Ack(std::uint64_t handle, std::uint64_t stdout_offset,
   wake_.Wake();
 }
 
-bool ProcessTable::Attach(std::uint64_t connection, std::uint64_t handle,
-                          std::uint64_t stdout_offset, std::uint64_t stderr_offset,
-                          std::string* error) {
+std::optional<std::uint64_t> ProcessTable::Attach(std::uint64_t connection, std::uint64_t handle,
+                                                  std::uint64_t stdout_offset, std::uint64_t stderr_offset,
+                                                  std::string* error) {
+  std::uint64_t stdin_taken = 0;
   {
     std::lock_guard lock(mutex_);
     const auto it = processes_.find(handle);
     if (it == processes_.end()) {
       *error = "no process with that handle";
-      return false;
+      return std::nullopt;
     }
     Process& process = *it->second;
     for (auto [stream, offset] : {std::pair{&process.out, stdout_offset},
                                   std::pair{&process.err, stderr_offset}}) {
       if (offset < stream->base || offset > stream->total()) {
         *error = "offset outside the output this server still holds";
-        return false;
+        return std::nullopt;
       }
     }
     for (auto [stream, offset] : {std::pair{&process.out, stdout_offset},
@@ -379,9 +396,11 @@ bool ProcessTable::Attach(std::uint64_t connection, std::uint64_t handle,
     process.connection = connection;
     process.detached_at.reset();
     process.exit_sent = false;
+    stdin_taken = process.in.total();
+    process.stdin_confirmed = stdin_taken;
   }
   wake_.Wake();
-  return true;
+  return stdin_taken;
 }
 
 void ProcessTable::Release(std::uint64_t handle) {

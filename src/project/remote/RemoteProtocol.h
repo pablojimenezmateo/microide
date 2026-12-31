@@ -27,6 +27,7 @@ inline constexpr std::string_view kActivitySubscribe = "activity/subscribe";
 inline constexpr std::string_view kActivityUnsubscribe = "activity/unsubscribe";
 inline constexpr std::string_view kActivityChanged = "activity/changed";
 inline constexpr std::string_view kProcEnd = "proc/end";
+inline constexpr std::string_view kProcStdinTaken = "proc/stdin_taken";
 inline constexpr std::string_view kLinkPing = "link/ping";
 inline constexpr std::string_view kLinkScope = "link/scope";
 inline constexpr std::string_view kOpCancel = "op/cancel";
@@ -278,5 +279,8 @@ std::optional<std::string> CheckProtocolCompatibility(const ProtocolSide& client
 bool ReleaseIsOlder(std::string_view a, std::string_view b);
 
 bool IsGitMutation(const std::vector<std::string>& argv);
+
+util::JsonValue StdinTakenJson(std::uint64_t offset);
+std::optional<std::uint64_t> StdinTakenFromJson(const util::JsonValue& value);
 
 }

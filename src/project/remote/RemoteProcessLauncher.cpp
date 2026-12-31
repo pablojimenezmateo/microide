@@ -78,11 +78,16 @@ class RemoteAsyncProcess final : public platform::AsyncProcessController,
     }
     client->RegisterProcess(handle_, Events());
     std::string error;
-    if (!client->AttachProcess(handle_, stdout_offset, stderr_offset, &error)) {
-      Ended();
+    const std::optional<std::uint64_t> stdin_taken =
+        client->AttachProcess(handle_, stdout_offset, stderr_offset, &error);
+    if (!stdin_taken.has_value()) {
+      if (client->connected()) {
+        Ended();
+      }
       return;
     }
-    SendHeldStdin(*client);
+    ConfirmStdin(*stdin_taken);
+    ResendStdin(*client);
     wake_.Wake();
   }
 
@@ -135,6 +140,12 @@ class RemoteAsyncProcess final : public platform::AsyncProcessController,
             [weak = weak_from_this()](std::optional<int> code, std::optional<int> signal) {
               if (const auto process = weak.lock()) {
                 process->TakeExit(ExitStatus(code, signal));
+              }
+            },
+        .stdin_taken =
+            [weak = weak_from_this()](std::uint64_t offset) {
+              if (const auto process = weak.lock()) {
+                process->ConfirmStdin(offset);
               }
             },
     };
@@ -198,9 +209,16 @@ class RemoteAsyncProcess final : public platform::AsyncProcessController,
   void SendStdin(std::string_view bytes) {
     std::lock_guard lock(stdin_mutex_);
     const std::shared_ptr<RemoteServerClient> client = Client();
-    if (stdin_held_ || client == nullptr || !client->WriteStdin(handle_, bytes)) {
-      stdin_held_ = true;
-      held_stdin_.append(bytes);
+    unconfirmed_stdin_.append(bytes);
+    stdin_held_ = stdin_held_ || client == nullptr || !client->WriteStdin(handle_, bytes);
+  }
+
+  void ConfirmStdin(std::uint64_t offset) {
+    std::lock_guard lock(stdin_mutex_);
+    if (offset > confirmed_stdin_) {
+      const std::size_t taken = std::min<std::size_t>(offset - confirmed_stdin_, unconfirmed_stdin_.size());
+      unconfirmed_stdin_.erase(0, taken);
+      confirmed_stdin_ += taken;
     }
   }
 
@@ -211,12 +229,11 @@ class RemoteAsyncProcess final : public platform::AsyncProcessController,
     stdin_held_ = stdin_held_ || client == nullptr || !client->CloseStdin(handle_);
   }
 
-  void SendHeldStdin(RemoteServerClient& client) {
+  void ResendStdin(RemoteServerClient& client) {
     std::lock_guard lock(stdin_mutex_);
-    if (!client.WriteStdin(handle_, held_stdin_)) {
+    if (!client.WriteStdin(handle_, unconfirmed_stdin_)) {
       return;
     }
-    held_stdin_.clear();
     stdin_held_ = stdin_ended_ && !client.CloseStdin(handle_);
   }
 
@@ -322,7 +339,8 @@ class RemoteAsyncProcess final : public platform::AsyncProcessController,
   std::optional<int> exit_status_;
 
   std::mutex stdin_mutex_;
-  std::string held_stdin_;
+  std::string unconfirmed_stdin_;
+  std::uint64_t confirmed_stdin_ = 0;
   bool stdin_held_ = false;
   bool stdin_ended_ = false;
 };

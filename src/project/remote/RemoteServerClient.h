@@ -33,6 +33,7 @@ class RemoteServerClient {
   struct ProcessEvents {
     std::function<void(FrameType stream, std::string_view bytes)> output;
     std::function<void(std::optional<int> code, std::optional<int> signal)> exit;
+    std::function<void(std::uint64_t offset)> stdin_taken = {};
   };
 
   struct Spawned {
@@ -75,8 +76,8 @@ class RemoteServerClient {
                 const std::vector<std::pair<std::string, std::optional<std::string>>>& env,
                 bool keep_on_detach, ProcessEvents events, std::chrono::milliseconds timeout = std::chrono::seconds(30));
   void RegisterProcess(std::uint64_t handle, ProcessEvents events);
-  bool AttachProcess(std::uint64_t handle, std::uint64_t stdout_offset,
-                     std::uint64_t stderr_offset, std::string* error);
+  std::optional<std::uint64_t> AttachProcess(std::uint64_t handle, std::uint64_t stdout_offset,
+                                             std::uint64_t stderr_offset, std::string* error);
   bool WriteStdin(std::uint64_t handle, std::string_view bytes);
   bool CloseStdin(std::uint64_t handle);
   bool Signal(std::uint64_t handle, std::string_view signal);
@@ -156,6 +157,7 @@ class RemoteServerClient {
   void EndTerminalRequest();
   bool Handshake(const HelloRequest& hello, std::string* error);
   void Deliver(std::uint64_t handle, FrameType type, std::string bytes);
+  void DeliverStdinTaken(std::uint64_t handle, const util::JsonValue& params);
   void DeliverExit(std::uint64_t handle, const util::JsonValue& params);
   void DeliverTerminalFrame(std::uint64_t handle, std::string bytes);
 

@@ -961,11 +961,31 @@ void TestAProgramThatAnswersAsItReadsGetsAllItsInput() {
   server::ProcessTable table(collected.Sink());
   const std::string input = DistinctBytes(2u * 1024 * 1024);
   const auto spawned = table.Spawn(1, server::ProcessTable::SpawnRequest{.argv = {"cat"}, .cwd = "/"});
-  Expect(table.WriteStdin(spawned.handle, input), "the input is taken");
-  Expect(table.CloseStdin(spawned.handle), "and its end");
+  Expect(table.WriteStdin(1, spawned.handle, input), "the input is taken");
+  Expect(table.CloseStdin(1, spawned.handle), "and its end");
   Expect(collected.WaitForExit(table, spawned.handle), "the program reaches the end of its input");
   Expect(collected.output() == input,
          [&] { return "all of it came back, not " + std::to_string(collected.output().size()) + " bytes"; });
+}
+
+void TestTheHostSaysHowMuchInputItTook() {
+  CollectedProcess collected;
+  server::ProcessTable table(collected.Sink());
+  const auto spawned =
+      table.Spawn(1, server::ProcessTable::SpawnRequest{.argv = {"cat"}, .cwd = "/", .keep_on_detach = true});
+  Expect(table.WriteStdin(1, spawned.handle, "one "), "the input is taken");
+  Expect(!table.StdinToConfirm(1, spawned.handle).has_value(), "a few bytes are not confirmed one by one");
+  Expect(table.WriteStdin(1, spawned.handle, std::string(64 * 1024, 'x')) &&
+             table.StdinToConfirm(1, spawned.handle) == 4u + 64u * 1024,
+         "a lot of them is");
+  table.Detach(1);
+  std::string error;
+  Expect(table.Attach(2, spawned.handle, 0, 0, &error) == 4u + 64u * 1024,
+         "the next link hears how far the last one got: " + error);
+  Expect(!table.WriteStdin(1, spawned.handle, "late") && !table.CloseStdin(1, spawned.handle),
+         "what the old link still carries is not taken a second time");
+  Expect(table.WriteStdin(2, spawned.handle, "two") && table.CloseStdin(2, spawned.handle), "the new one goes on");
+  Expect(collected.WaitForExit(table, spawned.handle), "the program ends");
 }
 
 void TestInputWaitsForAProgramThatIsNotReading() {
@@ -974,8 +994,8 @@ void TestInputWaitsForAProgramThatIsNotReading() {
   const std::string input = DistinctBytes(1024 * 1024);
   const auto spawned = table.Spawn(
       1, server::ProcessTable::SpawnRequest{.argv = {"sh", "-c", "kill -STOP $$; exec cat"}, .cwd = "/"});
-  Expect(table.WriteStdin(spawned.handle, input), "the input is taken while nobody reads");
-  Expect(table.CloseStdin(spawned.handle), "and its end");
+  Expect(table.WriteStdin(1, spawned.handle, input), "the input is taken while nobody reads");
+  Expect(table.CloseStdin(1, spawned.handle), "and its end");
   Expect(WaitUntil([&] { return !table.Signal(spawned.handle, SIGCONT) || !collected.output().empty(); },
                    std::chrono::seconds(30), std::chrono::milliseconds(5)),
          "the program goes on");
@@ -987,7 +1007,7 @@ void TestAProgramThatNeverReadsItsInputIsEndedNotCutShort() {
   CollectedProcess collected;
   server::ProcessTable table(collected.Sink(), server::ProcessTable::Limits{.input_bytes = 256 * 1024});
   const auto spawned = table.Spawn(1, server::ProcessTable::SpawnRequest{.argv = {"sleep", "600"}, .cwd = "/"});
-  Expect(!table.WriteStdin(spawned.handle, std::string(1024 * 1024, 'x')), "more than the host holds is refused");
+  Expect(!table.WriteStdin(1, spawned.handle, std::string(1024 * 1024, 'x')), "more than the host holds is refused");
   Expect(collected.WaitForExit(table, spawned.handle), "and the program does not go on with a hole in its input");
   Expect(collected.exit()["signal"].AsInt(0) == SIGTERM, "the client sees that it was ended");
 }
@@ -1004,7 +1024,7 @@ void TestWhatAProgramLeftInItsPipeIsStillDelivered() {
   Expect(WaitUntil([&] { return table.List().front().buffered_bytes == kHeld; }, std::chrono::seconds(30),
                    std::chrono::milliseconds(5)),
          "the host holds as much as it may");
-  Expect(table.WriteStdin(spawned.handle, "\n"), "the program goes on");
+  Expect(table.WriteStdin(1, spawned.handle, "\n"), "the program goes on");
   Expect(WaitUntil([&] { return table.List().front().exited; }, std::chrono::seconds(30),
                    std::chrono::milliseconds(5)),
          "the program ends while its client has acked nothing");
@@ -1588,6 +1608,7 @@ void RegisterRemoteServerTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteServer/AProcessTableWithNothingRunningSleeps", TestAProcessTableWithNothingRunningSleeps);
   AddTest(tests, "RemoteServer/AProgramThatAnswersAsItReadsGetsAllItsInput",
           TestAProgramThatAnswersAsItReadsGetsAllItsInput);
+  AddTest(tests, "RemoteServer/TheHostSaysHowMuchInputItTook", TestTheHostSaysHowMuchInputItTook);
   AddTest(tests, "RemoteServer/InputWaitsForAProgramThatIsNotReading", TestInputWaitsForAProgramThatIsNotReading);
   AddTest(tests, "RemoteServer/AProgramThatNeverReadsItsInputIsEndedNotCutShort",
           TestAProgramThatNeverReadsItsInputIsEndedNotCutShort);

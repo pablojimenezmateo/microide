@@ -492,22 +492,24 @@ void RemoteServer::InstallProcessHandlers(Connection& connection) {
     const std::int64_t out = params["stdout"].AsInt(-1);
     const std::int64_t err = params["stderr"].AsInt(-1);
     std::string error;
-    if (handle <= 0 || out < 0 || err < 0 ||
-        !processes_->Attach(connection.id, static_cast<std::uint64_t>(handle),
-                            static_cast<std::uint64_t>(out), static_cast<std::uint64_t>(err),
-                            &error)) {
+    const std::optional<std::uint64_t> stdin_taken =
+        handle > 0 && out >= 0 && err >= 0
+            ? processes_->Attach(connection.id, static_cast<std::uint64_t>(handle), static_cast<std::uint64_t>(out),
+                                 static_cast<std::uint64_t>(err), &error)
+            : std::nullopt;
+    if (!stdin_taken.has_value()) {
       connection.peer.ReplyError(id, remote::kErrorInvalidParams,
                                  error.empty() ? "bad proc/attach" : error);
       return;
     }
-    connection.peer.Reply(id, util::JsonValue(true));
+    connection.peer.Reply(id, remote::StdinTakenJson(*stdin_taken));
   });
   const auto handle_of = [](const util::JsonValue& params) -> std::uint64_t {
     const std::int64_t handle = params["handle"].AsInt(0);
     return handle > 0 ? static_cast<std::uint64_t>(handle) : 0;
   };
-  peer.OnNotification("proc/stdin_close", [this, handle_of](std::uint64_t, const util::JsonValue& params) {
-    processes_->CloseStdin(handle_of(params));
+  peer.OnNotification("proc/stdin_close", [this, &connection, handle_of](std::uint64_t, const util::JsonValue& params) {
+    processes_->CloseStdin(connection.id, handle_of(params));
   });
   peer.OnNotification("proc/signal", [this, handle_of](std::uint64_t, const util::JsonValue& params) {
     static const std::map<std::string, int, std::less<>> kSignals = {
@@ -533,7 +535,12 @@ void RemoteServer::InstallProcessHandlers(Connection& connection) {
   });
   peer.OnContent([this, &connection](remote::FrameType type, std::uint64_t handle, std::string bytes) {
     if (type == remote::FrameType::ProcStdin) {
-      processes_->WriteStdin(handle, bytes);
+      processes_->WriteStdin(connection.id, handle, bytes);
+      if (const std::optional<std::uint64_t> taken = processes_->StdinToConfirm(connection.id, handle);
+          taken.has_value()) {
+        connection.peer.Notify(remote::method::kProcStdinTaken, remote::StdinTakenJson(*taken), remote::Lane::Interactive,
+                               handle);
+      }
     } else if (type == remote::FrameType::WriteData) {
       if (connection.upload_bytes + bytes.size() > kMaxUploadBytes) {
         connection.peer.Fail("too much unclaimed file/write content");
