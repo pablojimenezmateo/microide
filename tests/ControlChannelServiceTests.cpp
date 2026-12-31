@@ -67,6 +67,45 @@ std::string ExchangeLine(microide::workspace::ControlChannelService& service, in
   return received;
 }
 
+void TestTheCommandThatStopsTheChannelIsAnswered() {
+  TemporaryDirectory temp;
+  std::filesystem::create_directories(temp.path() / "run");
+  ScopedEnvVar runtime("XDG_RUNTIME_DIR", (temp.path() / "run").string());
+  microide::workspace::WorkspaceContext context;
+  microide::workspace::ControlChannelService service;
+  bool ran = false;
+  service.Configure(context, microide::workspace::ControlChannelService::Operations{
+                                 .execute_command_line =
+                                     [&](const std::string&) {
+                                       service.Stop();
+                                       ran = true;
+                                       return microide::workspace::ControlChannelService::CommandOutcome{.ok = true};
+                                     },
+                             });
+  service.SetWakeChannel(0);
+  Expect(service.Start("/tmp/proj"), "the channel starts");
+  const int fd = ConnectUnix((temp.path() / "run" / "microide" / (std::to_string(::getpid()) + ".sock")).string());
+  Expect(fd >= 0, "the client connects");
+  const std::string request = "{\"id\":7,\"command\":\"set-setting control.enabled false\"}\n";
+  Expect(::send(fd, request.data(), request.size(), 0) == static_cast<ssize_t>(request.size()), "the request is sent");
+  Await(
+      [&] {
+        service.ConsumeControlCallbacks();
+        return ran;
+      },
+      "the command runs");
+  std::string received;
+  char buffer[512];
+  for (ssize_t count = 0; (count = ::recv(fd, buffer, sizeof(buffer), 0)) > 0;) {
+    received.append(buffer, static_cast<std::size_t>(count));
+  }
+  ::close(fd);
+  const auto reply = util::ParseJson(received);
+  Expect(reply.has_value() && (*reply)["id"].AsInt() == 7 && (*reply)["ok"].AsBool(),
+         "the command that turns the channel off is answered before it closes: [" + received + "]");
+  Expect(!service.IsRunning(), "and the channel is off");
+}
+
 void TestAgentQueriesOverSocket() {
   const std::filesystem::path runtime =
       std::filesystem::temp_directory_path() /
@@ -1184,6 +1223,8 @@ void TestOverlongSocketPathSaysWhyItRefused() {
 }
 
 void RegisterControlChannelServiceTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "ControlChannelService/TheCommandThatStopsTheChannelIsAnswered",
+          TestTheCommandThatStopsTheChannelIsAnswered);
   AddTest(tests, "ControlChannelService/AnIdleWaitIsAnsweredAtTheNextIdlePoint",
           TestAnIdleWaitIsAnsweredAtTheNextIdlePoint);
   AddTest(tests, "ControlChannelService/HitTestQueryNamesWhereAPressLands",

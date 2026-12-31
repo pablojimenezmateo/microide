@@ -498,6 +498,7 @@ void ControlSocketServer::Stop() {
     std::lock_guard<std::mutex> lock(impl_->conn_mutex);
     for (auto& [id, conn] : impl_->connections) {
       if (conn->fd >= 0) {
+        (void)impl_->FlushConnection(*conn);
         ::close(conn->fd);
         conn->fd = -1;
       }

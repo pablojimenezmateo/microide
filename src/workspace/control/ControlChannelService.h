@@ -188,6 +188,8 @@ class ControlChannelService {
   platform::ControlSocketServer server_;
   std::uint32_t wake_event_type_ = 0;
   std::filesystem::path descriptor_path_;
+  bool answering_ = false;
+  bool stop_once_answered_ = false;
   std::filesystem::path project_root_;
   bool stdout_mirror_ = false;
   std::vector<std::pair<std::uint64_t, std::optional<std::int64_t>>> idle_waiters_;

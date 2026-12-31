@@ -11,6 +11,7 @@
 #include <map>
 #include <optional>
 #include <system_error>
+#include <utility>
 
 #include <csignal>
 #include <cerrno>
@@ -284,6 +285,10 @@ void ControlChannelService::EmitEvent(util::JsonValue event) {
 }
 
 void ControlChannelService::Stop() {
+  if (answering_) {
+    stop_once_answered_ = true;
+    return;
+  }
   server_.Stop();
   if (!descriptor_path_.empty()) {
     std::error_code ec;
@@ -299,6 +304,7 @@ void ControlChannelService::ConsumeControlCallbacks() {
     WriteDescriptor();
   }
   const std::vector<platform::ControlInboundMessage> messages = server_.TakeInbound();
+  answering_ = true;
   for (const platform::ControlInboundMessage& message : messages) {
     const ControlRequest request = ParseControlRequest(message.line);
     ControlResponse response;
@@ -344,6 +350,10 @@ void ControlChannelService::ConsumeControlCallbacks() {
         SerializeControlResponseWithin(response, platform::ControlSocketServer::kMaxLineBytes);
     server_.SendLine(message.connection_id, serialized);
     EmitJsonLine(serialized);
+  }
+  answering_ = false;
+  if (std::exchange(stop_once_answered_, false)) {
+    Stop();
   }
 }
 
