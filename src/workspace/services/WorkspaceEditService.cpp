@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <optional>
 #include <ranges>
 #include <unordered_map>
 #include <unordered_set>
@@ -20,6 +21,40 @@
 #include "util/InvokeIfSet.h"
 
 namespace microide::workspace {
+
+namespace {
+
+std::optional<editor::TextPosition> PlaceInBuffer(const editor::TextBuffer& lines, editor::TextPosition position,
+                                                  std::optional<lsp_encoding::PositionEncoding> column_encoding) {
+  const std::size_t line_count = lines.LineCount();
+  if (position.line == line_count && position.column == 0) {
+    return line_count == 0 ? position : editor::TextPosition{line_count - 1, lines.LineLength(line_count - 1)};
+  }
+  if (position.line >= line_count) {
+    return std::nullopt;
+  }
+  if (column_encoding.has_value()) {
+    position.column = lsp_encoding::LspCharacterToByteColumn(lines.LineView(position.line), position.column,
+                                                             *column_encoding);
+  }
+  return position;
+}
+
+template <typename Batch>
+bool PlaceBatchInBuffer(const editor::TextBuffer& lines, Batch& batch,
+                        std::optional<lsp_encoding::PositionEncoding> column_encoding) {
+  for (auto& [range, text] : batch) {
+    const auto start = PlaceInBuffer(lines, range.start, column_encoding);
+    const auto end = PlaceInBuffer(lines, range.end, column_encoding);
+    if (!start.has_value() || !end.has_value()) {
+      return false;
+    }
+    range = {*start, *end};
+  }
+  return true;
+}
+
+}
 
 void WorkspaceEditService::Configure(WorkspaceContext& context, LspService& lsp,
                                      Operations operations) {
@@ -170,7 +205,6 @@ bool WorkspaceEditService::ApplyOpenBufferEdits(const std::vector<CodeActionEdit
     EditBatch edits;
     std::size_t before_line_count = 0;
     std::size_t first_changed_line = 0;
-    std::size_t last_changed_line = 0;
     bool applied = false;
   };
   std::vector<Bucket> buckets;
@@ -200,41 +234,19 @@ bool WorkspaceEditService::ApplyOpenBufferEdits(const std::vector<CodeActionEdit
     LspClient* client = lsp_->LspClientForViewport(viewport, &language_id);
     const lsp_encoding::PositionEncoding encoding =
         client != nullptr ? LspEncodingForClient(*client) : lsp_encoding::PositionEncoding::Utf8;
-    const std::size_t line_count = viewport.line_count();
-    bool group_ok = true;
-    const auto map_position = [&](editor::TextPosition pos) -> editor::TextPosition {
-      if (line_count == 0) {
-        group_ok = group_ok && pos.line == 0;
-        return editor::TextPosition{0, 0};
-      }
-      if (pos.line == line_count && pos.column == 0) {
-        return pos;
-      }
-      if (pos.line >= line_count) {
-        group_ok = false;
-        return pos;
-      }
-      if (lsp_columns) {
-        pos.column = lsp_encoding::LspCharacterToByteColumn(viewport.lines().LineView(pos.line),
-                                                            pos.column, encoding);
-      }
-      return pos;
-    };
-    std::size_t first_changed = std::numeric_limits<std::size_t>::max();
-    std::size_t last_changed = 0;
-    for (auto& [range, text] : bucket.edits) {
-      range.start = map_position(range.start);
-      range.end = map_position(range.end);
-      const editor::SelectionRange normalized = editor::TextViewport::NormalizeRange(range);
-      first_changed = std::min(first_changed, normalized.start.line);
-      last_changed = std::max(last_changed, normalized.end.line);
+    if (!PlaceBatchInBuffer(viewport.lines(), bucket.edits, lsp_columns ? std::optional(encoding) : std::nullopt)) {
+      mark_rejected();
+      continue;
     }
-    if (!group_ok || !ApplyBatch(viewport, bucket.edits, true, operations_.follow_applied_edit)) {
+    std::size_t first_changed = std::numeric_limits<std::size_t>::max();
+    for (const auto& [range, text] : bucket.edits) {
+      first_changed = std::min({first_changed, range.start.line, range.end.line});
+    }
+    if (!ApplyBatch(viewport, bucket.edits, true, operations_.follow_applied_edit)) {
       mark_rejected();
       continue;
     }
     bucket.first_changed_line = first_changed;
-    bucket.last_changed_line = last_changed;
     bucket.applied = true;
     applied_any = true;
   }
@@ -430,30 +442,8 @@ WorkspaceEditService::DiskEditResult WorkspaceEditService::RunClosedFileEdits(
       result.any_failed = true;
       continue;
     }
-    const std::size_t line_count = scratch.line_count();
-    bool in_range = line_count > 0;
-    const auto map_position = [&](editor::TextPosition pos) -> editor::TextPosition {
-      if (pos.line == line_count && pos.column == 0) {
-        const std::size_t last = line_count - 1;
-        return editor::TextPosition{last, scratch.lines().LineLength(last)};
-      }
-      if (pos.line >= line_count) {
-        in_range = false;
-        return pos;
-      }
-      pos.column = lsp_encoding::LspCharacterToByteColumn(scratch.lines().LineView(pos.line),
-                                                          pos.column, bucket.encoding);
-      return pos;
-    };
     EditBatch file_edits = bucket.edits;
-    for (auto& [range, text] : file_edits) {
-      if (!in_range) {
-        break;
-      }
-      range.start = map_position(range.start);
-      range.end = map_position(range.end);
-    }
-    if (!in_range || !ApplyBatch(scratch, file_edits, false) ||
+    if (!PlaceBatchInBuffer(scratch.lines(), file_edits, bucket.encoding) || !ApplyBatch(scratch, file_edits, false) ||
         !scratch.Save(gate)) {
       result.any_failed = true;
       continue;

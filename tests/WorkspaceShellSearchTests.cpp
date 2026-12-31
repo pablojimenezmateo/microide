@@ -815,6 +815,24 @@ void TestWorkspaceShellABulkEditKeepsTheCaretInItsText() {
   }
 }
 
+void TestWorkspaceShellAServerEditOfTheWholeFileReplacesItsLastLine() {
+  for (const std::string text : {"a\nb", "a\nb\n"}) {
+    TemporaryDirectory temp_dir;
+    const std::filesystem::path root = temp_dir.path() / "workspace";
+    const std::filesystem::path source = root / "whole.txt";
+    WriteFile(source, text);
+    WorkspaceShell shell;
+    WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+    WorkspaceShellTestAccess::OpenFile(shell, source);
+    const std::size_t lines = WorkspaceShellTestAccess::ActiveEditor(shell).line_count();
+    Expect(WorkspaceShellTestAccess::ApplyLspWorkspaceEdit(
+               shell, {{.path = source, .range = {{0, 0}, {lines, 0}}, .new_text = "x\ny\n"}}),
+           "an edit that ends after the last line is applied");
+    Expect(ActiveEditorDocText(shell) == "x\ny\n",
+           "nothing of the old text is left: [" + ActiveEditorDocText(shell) + "]");
+  }
+}
+
 void TestWorkspaceShellManyEditsOfOneLongLineWriteItOnce() {
   constexpr std::size_t kEdits = 2000;
   TemporaryDirectory temp_dir;
@@ -2001,6 +2019,8 @@ void RegisterWorkspaceShellSearchTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellSearchResultRightClickOpensRowMenu);
   AddTest(tests, "WorkspaceShell/BufferRegexReplaceAll",
           TestWorkspaceShellBufferRegexReplaceAll);
+  AddTest(tests, "WorkspaceShell/AServerEditOfTheWholeFileReplacesItsLastLine",
+          TestWorkspaceShellAServerEditOfTheWholeFileReplacesItsLastLine);
   AddTest(tests, "WorkspaceShell/ABulkEditKeepsTheCaretInItsText", TestWorkspaceShellABulkEditKeepsTheCaretInItsText);
   AddTest(tests, "WorkspaceShell/ManyEditsOfOneLongLineWriteItOnce",
           TestWorkspaceShellManyEditsOfOneLongLineWriteItOnce);
