@@ -96,6 +96,9 @@ ProjectCatalogService& WorkspaceShell::MakeProjectCatalogService() {
               [this]() {
                 lsp_service_.WakeForQueuedCallbacks();
                 debug_service_.WakeForQueuedCallbacks();
+                if (glue_->remote_host_service != nullptr) {
+                  glue_->remote_host_service->ProjectCameForward(context_.current_project_state.root);
+                }
               },
           .catch_up_background_changes =
               [this]() {

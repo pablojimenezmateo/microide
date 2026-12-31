@@ -286,6 +286,10 @@ std::string ServerRelease(remote::RemoteProject& project) {
   return client != nullptr ? client->hello().release : std::string();
 }
 
+std::string ConflictRowKey(const std::filesystem::path& tree, const std::string& path) {
+  return "remote.conflict." + (tree / path).string();
+}
+
 std::string RemoveMirrorKey(const std::filesystem::path& root) { return "remote.remove-mirror." + root.string(); }
 
 std::string RemoveMirrorFromDisk(const std::filesystem::path& root, bool discard_unsent, const std::string& host) {
@@ -471,7 +475,7 @@ void RemoteHostService::ApplyProject(const std::filesystem::path& tree) {
       break;
   }
   PublishConflictRows(tree, entry);
-  PublishBlockedRows(tree, entry);
+  PublishBlockedRows(tree, entry, entry.project->engine().BlockedSaves());
   PublishHostChanges(tree, entry, sync);
   if (editor::WelcomeRemoteStatus block = StatusBlock(record.host, record.host_root, status, sync, ServerRelease(project));
       block != entry.status_block) {
@@ -793,9 +797,9 @@ bool RemoteHostService::OpenHostChange(const std::filesystem::path& root, const 
     return true;
   }
   const std::string host = it->second.host;
-  engine.FetchPreviousCopy(relative, [this, current, deleted, host](
+  engine.FetchPreviousCopy(relative, [this, asking = ProjectInFront(), current, deleted, host](
                                          std::optional<std::filesystem::path> copy, std::string error) {
-    mailbox_.Post([this, current, deleted, host, copy = std::move(copy), error = std::move(error)]() {
+    ShowInProject(asking, [this, current, deleted, host, copy = std::move(copy), error = std::move(error)]() {
       std::string why = error;
       if (copy.has_value() && deleted) {
         util::InvokeIfSet(operations_.open_file, *copy);
@@ -844,8 +848,9 @@ bool RemoteHostService::OpenFileVersion(const std::filesystem::path& root, const
   }
   it->second.project->engine().FetchVersionCopy(
       relative, wanted->hash,
-      [this, path, when = wanted->replaced_at](std::optional<std::filesystem::path> copy, std::string error) {
-        mailbox_.Post([this, path, when, copy = std::move(copy), error = std::move(error)]() {
+      [this, asking = ProjectInFront(), path, when = wanted->replaced_at](std::optional<std::filesystem::path> copy,
+                                                                          std::string error) {
+        ShowInProject(asking, [this, path, when, copy = std::move(copy), error = std::move(error)]() {
           std::string why = error;
           std::error_code ignored;
           if (copy.has_value() && !std::filesystem::exists(path, ignored)) {
@@ -1114,9 +1119,6 @@ void RemoteHostService::PublishConflictRows(const std::filesystem::path& tree, P
     conflicts.push_back(conflict.path);
   }
   const std::string summary_key = "remote.conflicts." + tree.string();
-  const auto row_key = [&](const std::string& path) {
-    return "remote.conflict." + (tree / path).string();
-  };
   if (conflicts != entry.conflicts) {
     for (auto it = entry.selected_conflicts.begin(); it != entry.selected_conflicts.end();) {
       it = std::binary_search(conflicts.begin(), conflicts.end(), *it) ? std::next(it)
@@ -1129,7 +1131,7 @@ void RemoteHostService::PublishConflictRows(const std::filesystem::path& tree, P
   const bool own_row = current.size() == 1;
   for (const std::string& shown : entry.conflict_rows) {
     if ((!own_row || shown != current.front()) && operations_.dismiss_notification) {
-      operations_.dismiss_notification(row_key(shown));
+      operations_.dismiss_notification(ConflictRowKey(tree, shown));
     }
   }
   entry.conflict_rows.clear();
@@ -1156,7 +1158,7 @@ void RemoteHostService::PublishConflictRows(const std::filesystem::path& tree, P
                                            .args = {absolute, "remote"}});
       operations_.notify(NotificationService::Request{
           .tone = NotificationService::Tone::Warning,
-          .key = row_key(path),
+          .key = ConflictRowKey(tree, path),
           .message = (!detail.renamed_from.empty()
                           ? path + " renamed locally from " + detail.renamed_from + ", which changed on " + host
                       : !detail.on_host   ? path + " deleted on " + host + ", changed locally"
@@ -1190,11 +1192,11 @@ void RemoteHostService::PublishConflictRows(const std::filesystem::path& tree, P
   } else util::InvokeIfSet(operations_.dismiss_notification, summary_key);
 }
 
-void RemoteHostService::PublishBlockedRows(const std::filesystem::path& tree, Project& entry) {
+void RemoteHostService::PublishBlockedRows(const std::filesystem::path& tree, Project& entry,
+                                           const std::vector<remote::MirrorStore::Blocked>& blocked) {
   entry.blocked_notices.Publish(
       BlockedSaveNotices::Place{.root = tree, .host = entry.host, .where = InProject(entry.host, entry.host_root)},
-      entry.project->engine().BlockedSaves(),
-      BlockedSaveNotices::Operations{.notify = operations_.notify, .dismiss = operations_.dismiss_notification});
+      blocked, BlockedSaveNotices::Operations{.notify = operations_.notify, .dismiss = operations_.dismiss_notification});
 }
 
 bool RemoteHostService::SettleBlockedSaves(const std::filesystem::path& target, bool replace) {
@@ -1441,9 +1443,10 @@ bool RemoteHostService::OpenWhenFetched(const std::filesystem::path& path,
             .sticky = true});
       }
       entry.project->engine().Prioritize(
-          {std::move(relative)}, [this, key, file = path.lexically_normal(), opened = std::move(opened)]() {
-            mailbox_.Post([this, key, file, opened]() {
-              util::InvokeIfSet(operations_.dismiss_notification, key);
+          {std::move(relative)},
+          [this, asking = ProjectInFront(), key, file = path.lexically_normal(), opened = std::move(opened)]() {
+            mailbox_.Post([this, key]() { util::InvokeIfSet(operations_.dismiss_notification, key); });
+            ShowInProject(asking, [this, file, opened]() {
               fetching_copy_ = file;
               opened(file);
               fetching_copy_.clear();
@@ -1464,8 +1467,9 @@ bool RemoteHostService::OpenWhenFetched(const std::filesystem::path& path,
     }
     entry.project->engine().FetchHostFile(
         host_path->string(), path.lexically_normal(),
-        [this, opened = std::move(opened)](std::optional<std::filesystem::path> file, std::string error) {
-          mailbox_.Post([this, opened, file = std::move(file), error = std::move(error)]() {
+        [this, asking = ProjectInFront(), opened = std::move(opened)](std::optional<std::filesystem::path> file,
+                                                                      std::string error) {
+          ShowInProject(asking, [this, opened, file = std::move(file), error = std::move(error)]() {
             if (file.has_value()) {
               fetching_copy_ = file->lexically_normal();
               opened(*file);
@@ -1482,6 +1486,12 @@ bool RemoteHostService::OpenWhenFetched(const std::filesystem::path& path,
   return false;
 }
 
+std::filesystem::path RemoteHostService::ProjectOfConflict(const std::filesystem::path& path) {
+  Project* const owner = ConflictOwner(path).first;
+  const auto found = std::ranges::find_if(projects_, [&](const auto& project) { return &project.second == owner; });
+  return found == projects_.end() ? std::filesystem::path() : found->first;
+}
+
 bool RemoteHostService::CompareConflict(const std::filesystem::path& path) {
   const auto [entry, relative] = ConflictOwner(path);
   if (entry == nullptr) {
@@ -1490,8 +1500,9 @@ bool RemoteHostService::CompareConflict(const std::filesystem::path& path) {
   const std::filesystem::path mirror_file = path.lexically_normal();
   const std::string host = entry->host;
   entry->project->engine().FetchHostCopy(
-      relative, [this, mirror_file, host](std::optional<std::filesystem::path> copy, std::string error) {
-        mailbox_.Post([this, mirror_file, host, copy = std::move(copy), error = std::move(error)]() {
+      relative, [this, asking = ProjectInFront(), mirror_file, host](std::optional<std::filesystem::path> copy,
+                                                                     std::string error) {
+        ShowInProject(asking, [this, mirror_file, host, copy = std::move(copy), error = std::move(error)]() {
           std::string why = error;
           if (copy.has_value() && operations_.compare_files) {
             const std::string name = mirror_file.filename().string();
@@ -1527,8 +1538,9 @@ bool RemoteHostService::MergeConflict(const std::filesystem::path& path) {
     }
   }
   entry->project->engine().FetchMergeSides(
-      relative, [this, mirror_file](std::optional<remote::MergeSides> sides, std::string error) {
-        mailbox_.Post([this, mirror_file, sides = std::move(sides), error = std::move(error)]() {
+      relative, [this, asking = ProjectInFront(), mirror_file](std::optional<remote::MergeSides> sides,
+                                                               std::string error) {
+        ShowInProject(asking, [this, mirror_file, sides = std::move(sides), error = std::move(error)]() {
           if (!sides.has_value()) {
             if (!CompareConflict(mirror_file) && operations_.notify) {
               operations_.notify(NotificationService::Request{
@@ -1577,11 +1589,50 @@ bool RemoteHostService::OpenLocalTerminal() {
   return operations_.open_terminal && operations_.open_terminal(platform::SharedLocalProcessLauncher(), "local \xc2\xb7 ", {}, TerminalReuse::OpenNew);
 }
 
+std::filesystem::path RemoteHostService::ProjectInFront() const {
+  return operations_.project_in_front ? operations_.project_in_front() : std::filesystem::path();
+}
+
+void RemoteHostService::ShowInProject(const std::filesystem::path& root, std::function<void()> show) {
+  mailbox_.Post([this, root, show = std::move(show)]() mutable {
+    if (ProjectInFront() == root) {
+      show();
+      return;
+    }
+    results_for_projects_.push_back(ResultForProject{.root = root, .show = std::move(show)});
+  });
+}
+
+void RemoteHostService::ProjectCameForward(const std::filesystem::path& root) {
+  std::vector<ResultForProject> waiting = std::exchange(results_for_projects_, {});
+  for (ResultForProject& result : waiting) {
+    if (result.root == root) {
+      ShowInProject(root, std::move(result.show));
+    } else {
+      results_for_projects_.push_back(std::move(result));
+    }
+  }
+}
+
+void RemoteHostService::DismissRowsOf(const std::filesystem::path& root, Project& entry) {
+  const auto dismiss = [this](const std::string& key) { util::InvokeIfSet(operations_.dismiss_notification, key); };
+  for (const std::string& path : entry.conflict_rows) {
+    dismiss(ConflictRowKey(root, path));
+  }
+  for (const char* row : {"remote.project.", "remote.terminals.", "remote.conflicts.", "remote.changes.",
+                          "remote.session."}) {
+    dismiss(row + root.string());
+  }
+  PublishBlockedRows(root, entry, {});
+}
+
 void RemoteHostService::ProjectClosed(const std::filesystem::path& root) {
+  std::erase_if(results_for_projects_, [&](const ResultForProject& result) { return result.root == root; });
   const auto it = projects_.find(root);
   if (it == projects_.end()) {
     return;
   }
+  DismissRowsOf(root, it->second);
   std::unique_ptr<remote::RemoteProject> closed = std::move(it->second.project);
   projects_.erase(it);
   ++open_generation_;
@@ -1595,10 +1646,6 @@ void RemoteHostService::ProjectClosed(const std::filesystem::path& root) {
     BuildHostRows();
   }
   PublishStatusSegment();
-  if (operations_.dismiss_notification) {
-    operations_.dismiss_notification("remote.project." + root.string());
-    operations_.dismiss_notification("remote.terminals." + root.string());
-  }
 }
 
 bool RemoteHostService::ShowSignInTerminalFor(const remote::RemoteHostSession& session) {

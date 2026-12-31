@@ -943,6 +943,18 @@ void TestUnfetchedFilesAreListedAndOpenWhenFetched() {
     return false;
   };
   Expect(fetching_row(), "a row says it is being fetched");
+  const std::filesystem::path other = host.home / "other-project";
+  WriteFile(other / "here.txt", "here\n");
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, other, false, false), "another project comes to the front");
+  const std::size_t tabs_here = WorkspaceShellTestAccess::FocusedGroupOpenTabCount(shell);
+  Await([&] {
+          Pump(shell);
+          return !fetching_row();
+        },
+        "the fetch ends meanwhile");
+  Expect(WorkspaceShellTestAccess::FocusedGroupOpenTabCount(shell) == tabs_here,
+         "and does not open its file among this project's tabs");
+  Expect(WorkspaceShellTestAccess::SwitchProject(shell, 0), "back to the project that asked");
   Await([&] {
                Pump(shell);
                return WorkspaceShellTestAccess::ActiveEditor(shell).path() == mirror / "logs" / "big.log";
@@ -1013,8 +1025,12 @@ void TestConflictMergesThreeWaysToTheHost() {
           "a version the host cannot read is reported for its file, with why");
   }
   std::filesystem::permissions(host_root / "notes.txt", std::filesystem::perms::owner_all);
+  const std::filesystem::path other = host.home / "other-project";
+  WriteFile(other / "here.txt", "here\n");
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, other, false, false), "another project comes to the front");
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-resolve " + file.string() + " merge"),
          "Merge is accepted");
+  Expect(WorkspaceShellTestAccess::ProjectRoot(shell) == mirror, "and brings the file's project forward");
   Await([&] {
                Pump(shell);
                return WorkspaceShellTestAccess::ActiveTabIsMerge(shell);
@@ -1184,6 +1200,16 @@ void TestASaveTheHostRefusesHasARowWithRetry() {
   for (const auto& n : WorkspaceShellTestAccess::ActiveNotifications(shell)) {
     Expect(n.message.rfind("Sync with ", 0) != 0, "no generic sync error repeats it: " + n.message);
   }
+
+  WorkspaceShellTestAccess::CloseProject(shell, 0);
+  Expect(find() == nullptr, "closing the project takes its row along:" + messages());
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open " + target + ":" + host_root.string()),
+         "the project is opened again");
+  Await([&] {
+               Pump(shell);
+               return find() != nullptr;
+             },
+        [&] { return "and the row is back with it:" + messages(); });
 
   fs::permissions(host_root / "locked", fs::perms::owner_all);
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-blocked " + file.string() + " retry"),

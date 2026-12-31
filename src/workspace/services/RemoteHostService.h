@@ -91,6 +91,7 @@ class RemoteHostService {
     std::function<void(const std::filesystem::path& root)> git_status_pushed;
     std::function<void(std::string_view id, std::string_view label, std::string_view text)>
         show_output;
+    std::function<std::filesystem::path()> project_in_front;
     std::function<void(const std::filesystem::path& path)> open_file;
     std::function<bool(const std::filesystem::path&, const CaretReveal&)> open_file_at;
     std::function<std::string(const std::filesystem::path& root)> review_text;
@@ -132,6 +133,7 @@ class RemoteHostService {
   [[nodiscard]] std::string SessionSettingsKey() const;
   [[nodiscard]] const std::string& MachineName() const { return machine_name_; }
   void ProjectClosed(const std::filesystem::path& root);
+  void ProjectCameForward(const std::filesystem::path& root);
   bool ResolveConflict(const std::filesystem::path& path, bool keep_local);
   bool ResolveAllConflicts(const std::filesystem::path& root, bool keep_local);
   bool SettleBlockedSaves(const std::filesystem::path& target, bool replace);
@@ -142,6 +144,7 @@ class RemoteHostService {
   static constexpr std::size_t kMaxMergeTabs = 8;
   std::vector<plugin::PluginHost::SidebarItem> ConflictRows(const std::filesystem::path& root) const;
   bool ActivateConflictRow(const std::filesystem::path& root, std::string_view id);
+  [[nodiscard]] std::filesystem::path ProjectOfConflict(const std::filesystem::path& path);
   bool CompareConflict(const std::filesystem::path& path);
   bool MergeConflict(const std::filesystem::path& path);
   bool ResolveMerged(const std::filesystem::path& path);
@@ -297,6 +300,15 @@ class RemoteHostService {
     bool closed = false;
     bool sending = false;
   };
+  struct ResultForProject {
+    std::filesystem::path root;
+    std::function<void()> show;
+  };
+  [[nodiscard]] std::filesystem::path ProjectInFront() const;
+  void ShowInProject(const std::filesystem::path& root, std::function<void()> show);
+  void DismissRowsOf(const std::filesystem::path& root, Project& entry);
+  void PublishBlockedRows(const std::filesystem::path& tree, Project& entry,
+                          const std::vector<project::remote::MirrorStore::Blocked>& blocked);
   std::vector<TerminalEdit>::iterator FindTerminalEdit(std::uint64_t token, const std::string& epoch);
   std::vector<TerminalEdit> terminal_edits_;
   void SendTerminalEdit(TerminalEdit& edit);
@@ -336,7 +348,6 @@ class RemoteHostService {
   void PostApplyProject(const std::filesystem::path& tree);
   [[nodiscard]] project::ProjectLocality RoutedLocality(const project::remote::RemoteProject& project);
   void PublishConflictRows(const std::filesystem::path& tree, Project& entry);
-  void PublishBlockedRows(const std::filesystem::path& tree, Project& entry);
   void ListHostTerminals(const std::filesystem::path& tree, Project& entry);
   std::string ProjectPrintingPort(std::string_view host, std::uint16_t port) const;
   void ForwardAutomatically(const std::string& host, PortWatch& watch, std::uint16_t port,
@@ -407,6 +418,7 @@ class RemoteHostService {
   std::map<std::filesystem::path, util::ContentHash> merges_;
   util::SerialWorkQueue work_{util::SerialWorkQueue::StartMode::kLazy, {}, {}, "remote-svc"};
   util::MainThreadMailbox mailbox_;
+  std::vector<ResultForProject> results_for_projects_;
 };
 
 }

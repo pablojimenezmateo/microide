@@ -12,6 +12,7 @@
 #include <limits>
 
 #include "util/Parse.h"
+#include "util/StringUtil.h"
 #include "workspace/SettingFlags.h"
 #include "workspace/services/SidebarService.h"
 #include "workspace/services/TerminalPanelService.h"
@@ -350,14 +351,13 @@ RemoteHostService& WorkspaceShell::MakeRemoteHostService() {
       .show_output =
           [this](std::string_view id, std::string_view label, std::string_view text) {
             output_channels_.Clear(id);
-            for (std::size_t start = 0; start < text.size();) {
-              const std::size_t end = std::min(text.find('\n', start), text.size());
-              output_channels_.AppendLine(id, label, std::string(text.substr(start, end - start)));
-              start = end + 1;
-            }
+            util::ForEachLine(text.substr(0, text.size() - (text.ends_with('\n') ? 1 : 0)), [&](std::string_view line) {
+              output_channels_.AppendLine(id, label, std::string(line));
+            });
             (void)ActionCoordinator(MakeActionContext())
                 .Execute(ActionId::ShowOutput, {std::string(id)}, ActionSource::Shortcut);
           },
+      .project_in_front = [this] { return context_.current_project_state.root; },
       .open_file = [this](const std::filesystem::path& path) { OpenFile(path); },
       .open_file_at =
           [this](const std::filesystem::path& path, const CaretReveal& reveal) { return OpenFileAt(path, reveal); },

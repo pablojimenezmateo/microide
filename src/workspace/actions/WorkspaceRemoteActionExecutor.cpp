@@ -53,6 +53,10 @@ Outcome ShowView(const ActionCall& call, SidebarMode mode, std::string_view why)
       why);
 }
 
+bool BringForward(const ActionCall& call, const std::filesystem::path& root) {
+  return root == call.context.ProjectRoot() || call.context.OpenProject(root, true, true);
+}
+
 template <Outcome (*handler)(const ActionCall&, Hosts&, const std::filesystem::path& root)>
 Outcome InRemoteProject(const ActionCall& call, Hosts& hosts) {
   const std::filesystem::path root =
@@ -61,7 +65,7 @@ Outcome InRemoteProject(const ActionCall& call, Hosts& hosts) {
     return Outcome::Rejected(call.args.empty() ? "The active project is not a remote project"
                                                : root.string() + " is not an open remote project");
   }
-  if (root != call.context.ProjectRoot() && !call.context.OpenProject(root, true, true)) {
+  if (!BringForward(call, root)) {
     return Outcome::Rejected("Cannot bring " + root.string() + " forward");
   }
   return handler(call, hosts, root);
@@ -91,6 +95,12 @@ Outcome OpenFolder(const ActionCall& call, Hosts& hosts) {
 Outcome ResolveConflict(const ActionCall& call, Hosts& hosts) {
   const std::string how = call.args.size() < 2 ? std::string() : call.args[1];
   bool known = false;
+  if (how == "compare" || how == "merge") {
+    const std::filesystem::path root = hosts.ProjectOfConflict(call.args[0]);
+    if (!root.empty() && !BringForward(call, root)) {
+      return Outcome::Rejected("Cannot bring " + root.string() + " forward");
+    }
+  }
   if (how == "compare") {
     known = hosts.CompareConflict(call.args[0]);
   } else if (how == "merge") {
