@@ -56,16 +56,12 @@ class WorkspaceTabStripChrome {
   void EnsureActiveTabVisible();
   void EnsureActiveTabVisibleForGroup(std::size_t group_index);
   void EnsureActiveTabVisibleForAllGroups();
-  const std::vector<VisibleStripTab>& ComputeVisibleTabs(const SDL_FRect& tab_strip) const;
   const std::vector<VisibleStripTab>& ComputeVisibleTabsForGroup(
       std::size_t group_index,
       const SDL_FRect& tab_strip) const;
 
   TabStripOverflowControls ComputeProjectTabOverflowControls(
       const SDL_FRect& project_tab_strip,
-      const std::vector<VisibleStripTab>& visible_tabs) const;
-  TabStripOverflowControls ComputeTabOverflowControls(
-      const SDL_FRect& tab_strip,
       const std::vector<VisibleStripTab>& visible_tabs) const;
   TabStripOverflowControls ComputeTabOverflowControlsForGroup(
       std::size_t group_index,
@@ -78,7 +74,6 @@ class WorkspaceTabStripChrome {
       const std::vector<VisibleStripTab>& visible_tabs) const;
 
   bool ScrollProjectTabStrip(int direction);
-  bool ScrollEditorTabStrip(int direction);
   bool ScrollEditorTabStripForGroup(std::size_t group_index, int direction);
   bool ScrollBottomPanelTabStrip(int direction);
 

@@ -232,11 +232,6 @@ void WorkspaceTabStripChrome::EnsureActiveTabVisibleForGroup(std::size_t group_i
       EditorTabsLabelFingerprint(state.editor_groups[group_index]));
 }
 
-const std::vector<VisibleStripTab>& WorkspaceTabStripChrome::ComputeVisibleTabs(
-    const SDL_FRect& tab_strip) const {
-  return ComputeVisibleTabsForGroup(context_->current_project_state.focused_group_index, tab_strip);
-}
-
 const std::vector<VisibleStripTab>& WorkspaceTabStripChrome::ComputeVisibleTabsForGroup(
     std::size_t group_index, const SDL_FRect& tab_strip) const {
   const ProjectWorkspaceState& state = context_->current_project_state;
@@ -256,13 +251,6 @@ TabStripOverflowControls WorkspaceTabStripChrome::ComputeProjectTabOverflowContr
     const std::vector<VisibleStripTab>& visible_tabs) const {
   return tab_strip_service_->ComputeProjectTabOverflowControls(project_tab_strip, visible_tabs,
                                                                context_->project_catalog);
-}
-
-TabStripOverflowControls WorkspaceTabStripChrome::ComputeTabOverflowControls(
-    const SDL_FRect& tab_strip,
-    const std::vector<VisibleStripTab>& visible_tabs) const {
-  return ComputeTabOverflowControlsForGroup(context_->current_project_state.focused_group_index,
-                                            tab_strip, visible_tabs);
 }
 
 TabStripOverflowControls WorkspaceTabStripChrome::ComputeTabOverflowControlsForGroup(
@@ -295,10 +283,6 @@ TabStripOverflowControls WorkspaceTabStripChrome::ComputeBottomPanelTabOverflowC
 
 bool WorkspaceTabStripChrome::ScrollProjectTabStrip(int direction) {
   return tab_strip_service_->ScrollProjectTabStrip(context_->project_catalog, direction);
-}
-
-bool WorkspaceTabStripChrome::ScrollEditorTabStrip(int direction) {
-  return ScrollEditorTabStripForGroup(context_->current_project_state.focused_group_index, direction);
 }
 
 bool WorkspaceTabStripChrome::ScrollEditorTabStripForGroup(std::size_t group_index, int direction) {

@@ -26,8 +26,6 @@ class TabMouseCoordinator {
         compute_visible_project_tabs;
     std::function<void(std::size_t)> request_close_project;
     std::function<bool(std::size_t, bool)> switch_project;
-    std::function<const std::vector<WorkspaceShell::VisibleStripTab>&(const SDL_FRect&)>
-        compute_visible_tabs;
     std::function<const std::vector<WorkspaceShell::VisibleStripTab>&(std::size_t,
                                                                       const SDL_FRect&)>
         compute_visible_tabs_for_group;
@@ -54,16 +52,12 @@ class TabMouseCoordinator {
         const SDL_FRect&, const std::vector<WorkspaceShell::VisibleStripTab>&)>
         compute_project_tab_overflow_controls;
     std::function<WorkspaceShell::TabStripOverflowControls(
-        const SDL_FRect&, const std::vector<WorkspaceShell::VisibleStripTab>&)>
-        compute_tab_overflow_controls;
-    std::function<WorkspaceShell::TabStripOverflowControls(
         std::size_t, const SDL_FRect&, const std::vector<WorkspaceShell::VisibleStripTab>&)>
         compute_tab_overflow_controls_for_group;
     std::function<WorkspaceShell::TabStripOverflowControls(
         const SDL_FRect&, const std::vector<WorkspaceShell::VisibleStripTab>&)>
         compute_bottom_panel_tab_overflow_controls;
     std::function<bool(int)> scroll_project_tab_strip;
-    std::function<bool(int)> scroll_editor_tab_strip;
     std::function<bool(std::size_t, int)> scroll_editor_tab_strip_for_group;
     std::function<bool(int)> scroll_bottom_panel_tab_strip;
     std::function<EditorGroupRectsLayout(const WorkspaceLayout&)> compute_editor_group_rects;

@@ -57,11 +57,9 @@ static TabHit HitStripTab(const std::vector<WorkspaceShell::VisibleStripTab>& ta
 TabMouseCoordinator::EditorGroupTabStrips TabMouseCoordinator::ResolveEditorGroupTabStrips(
     const WorkspaceLayout& layout) const {
   EditorGroupTabStrips strips;
-  if (operations_.compute_editor_group_rects) {
-    const EditorGroupRectsLayout rects = operations_.compute_editor_group_rects(layout);
-    for (std::size_t i = 0; i < rects.groups.size() && strips.count < kMaxEditorGroups; ++i) {
-      strips.entries[strips.count++] = {i, rects.groups[i].tab_strip};
-    }
+  const EditorGroupRectsLayout rects = operations_.compute_editor_group_rects(layout);
+  for (std::size_t i = 0; i < rects.groups.size() && strips.count < kMaxEditorGroups; ++i) {
+    strips.entries[strips.count++] = {i, rects.groups[i].tab_strip};
   }
   if (strips.count == 0) {
     strips.entries[strips.count++] = {state_.focused_group_index, layout.tab_strip};
@@ -150,10 +148,10 @@ bool TabMouseCoordinator::HandleButtonDown(const SDL_Event& event,
       return false;
     }
 
-    const auto& visible_tabs = operations_.compute_visible_tabs(group_strip);
-    if (event.button.button == SDL_BUTTON_LEFT && operations_.compute_tab_overflow_controls &&
+    const auto& visible_tabs = operations_.compute_visible_tabs_for_group(state_.focused_group_index, group_strip);
+    if (event.button.button == SDL_BUTTON_LEFT &&
         ClickTabStripOverflow(
-            operations_.compute_tab_overflow_controls(group_strip, visible_tabs),
+            operations_.compute_tab_overflow_controls_for_group(state_.focused_group_index, group_strip, visible_tabs),
             static_cast<float>(event.button.x), static_cast<float>(event.button.y),
             services_.menus, MenuId::EditorTabOverflow)) {
       return true;
@@ -327,9 +325,6 @@ bool TabMouseCoordinator::HandleWheel(const SDL_Event& event,
           state_.editor_groups[group_index].open_tabs.empty()) {
         continue;
       }
-      if (!operations_.scroll_editor_tab_strip_for_group || !operations_.compute_tab_overflow_controls_for_group) {
-        return false;
-      }
       return step_while_hidden(
           [&]() {
             return operations_.compute_tab_overflow_controls_for_group(
@@ -387,10 +382,6 @@ TabMouseCoordinator& WorkspaceShell::MakeTabMouseCoordinator() {
           .switch_project =
               [this](std::size_t index, bool log_feedback) {
                 return SwitchProject(index, log_feedback);
-              },
-          .compute_visible_tabs =
-              [this](const SDL_FRect& rect) -> const std::vector<VisibleStripTab>& {
-                return tab_strip_chrome_.ComputeVisibleTabs(rect);
               },
           .compute_visible_tabs_for_group =
               [this](std::size_t group_index,
@@ -454,10 +445,6 @@ TabMouseCoordinator& WorkspaceShell::MakeTabMouseCoordinator() {
               [this](const SDL_FRect& strip, const std::vector<VisibleStripTab>& tabs) {
                 return tab_strip_chrome_.ComputeProjectTabOverflowControls(strip, tabs);
               },
-          .compute_tab_overflow_controls =
-              [this](const SDL_FRect& strip, const std::vector<VisibleStripTab>& tabs) {
-                return tab_strip_chrome_.ComputeTabOverflowControls(strip, tabs);
-              },
           .compute_tab_overflow_controls_for_group =
               [this](std::size_t group_index, const SDL_FRect& strip,
                      const std::vector<VisibleStripTab>& tabs) {
@@ -470,8 +457,6 @@ TabMouseCoordinator& WorkspaceShell::MakeTabMouseCoordinator() {
               },
           .scroll_project_tab_strip =
               [this](int direction) { return tab_strip_chrome_.ScrollProjectTabStrip(direction); },
-          .scroll_editor_tab_strip =
-              [this](int direction) { return tab_strip_chrome_.ScrollEditorTabStrip(direction); },
           .scroll_editor_tab_strip_for_group =
               [this](std::size_t group_index, int direction) {
                 return tab_strip_chrome_.ScrollEditorTabStripForGroup(group_index, direction);

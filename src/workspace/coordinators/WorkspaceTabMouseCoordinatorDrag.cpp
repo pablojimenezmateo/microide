@@ -95,28 +95,18 @@ TabMouseCoordinator::DragStrip TabMouseCoordinator::ResolveEditorDragStrip(
       }
     }
   }
-  d.tabs = operations_.compute_visible_tabs_for_group
-               ? &operations_.compute_visible_tabs_for_group(group_index, d.strip)
-               : &operations_.compute_visible_tabs(d.strip);
+  d.tabs = &operations_.compute_visible_tabs_for_group(group_index, d.strip);
   d.count = state_.editor_groups[group_index].open_tabs.size();
   d.active = state_.editor_groups[group_index].active_tab_index;
   d.move = group_index == state_.focused_group_index ? operations_.move_active_tab_to
                                                      : std::function<bool(std::size_t)>{};
-  if (operations_.scroll_editor_tab_strip_for_group) {
-    d.scroll = [this, group_index](int direction) {
-      return operations_.scroll_editor_tab_strip_for_group(group_index, direction);
-    };
-  } else if (group_index == state_.focused_group_index) {
-    d.scroll = operations_.scroll_editor_tab_strip;
-  }
-  if (operations_.compute_tab_overflow_controls_for_group) {
-    d.overflow = [this, group_index](const SDL_FRect& strip,
-                                     const std::vector<WorkspaceShell::VisibleStripTab>& tabs) {
-      return operations_.compute_tab_overflow_controls_for_group(group_index, strip, tabs);
-    };
-  } else {
-    d.overflow = operations_.compute_tab_overflow_controls;
-  }
+  d.scroll = [this, group_index](int direction) {
+    return operations_.scroll_editor_tab_strip_for_group(group_index, direction);
+  };
+  d.overflow = [this, group_index](const SDL_FRect& strip,
+                                   const std::vector<WorkspaceShell::VisibleStripTab>& tabs) {
+    return operations_.compute_tab_overflow_controls_for_group(group_index, strip, tabs);
+  };
   d.valid = true;
   return d;
 }

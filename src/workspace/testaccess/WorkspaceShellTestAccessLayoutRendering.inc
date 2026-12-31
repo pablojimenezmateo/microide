@@ -47,7 +47,7 @@
   }
   static SDL_FRect EditorTabRect(WorkspaceShell& shell, std::size_t index) {
     const WorkspaceLayout layout = CurrentLayout(shell);
-    for (const WorkspaceShell::VisibleStripTab& tab : shell.tab_strip_chrome_.ComputeVisibleTabs(layout.tab_strip)) {
+    for (const WorkspaceShell::VisibleStripTab& tab : shell.tab_strip_chrome_.ComputeVisibleTabsForGroup(shell.context_.current_project_state.focused_group_index, layout.tab_strip)) {
       if (tab.index == index) {
         return tab.rect;
       }
@@ -56,7 +56,7 @@
   }
   static std::vector<WorkspaceShell::VisibleStripTab> VisibleEditorTabs(WorkspaceShell& shell) {
     const WorkspaceLayout layout = CurrentLayout(shell);
-    return shell.tab_strip_chrome_.ComputeVisibleTabs(layout.tab_strip);
+    return shell.tab_strip_chrome_.ComputeVisibleTabsForGroup(shell.context_.current_project_state.focused_group_index, layout.tab_strip);
   }
   static SDL_FRect GroupTabStripRect(WorkspaceShell& shell, std::size_t group_index) {
     const WorkspaceLayout layout = CurrentLayout(shell);
@@ -125,7 +125,7 @@
   static std::vector<std::string> EditorTabDisplayTitles(WorkspaceShell& shell) {
     const WorkspaceLayout layout = CurrentLayout(shell);
     std::vector<std::string> titles;
-    for (const WorkspaceShell::VisibleStripTab& tab : shell.tab_strip_chrome_.ComputeVisibleTabs(layout.tab_strip)) {
+    for (const WorkspaceShell::VisibleStripTab& tab : shell.tab_strip_chrome_.ComputeVisibleTabsForGroup(shell.context_.current_project_state.focused_group_index, layout.tab_strip)) {
       titles.push_back(tab.display_title);
     }
     return titles;
@@ -133,11 +133,11 @@
   static WorkspaceShell::TabStripOverflowControls EditorTabOverflowControls(
       WorkspaceShell& shell) {
     const WorkspaceLayout layout = CurrentLayout(shell);
-    const auto& visible = shell.tab_strip_chrome_.ComputeVisibleTabs(layout.tab_strip);
-    return shell.tab_strip_chrome_.ComputeTabOverflowControls(layout.tab_strip, visible);
+    const auto& visible = shell.tab_strip_chrome_.ComputeVisibleTabsForGroup(shell.context_.current_project_state.focused_group_index, layout.tab_strip);
+    return shell.tab_strip_chrome_.ComputeTabOverflowControlsForGroup(shell.context_.current_project_state.focused_group_index, layout.tab_strip, visible);
   }
   static bool ScrollEditorTabStrip(WorkspaceShell& shell, int direction) {
-    return shell.tab_strip_chrome_.ScrollEditorTabStrip(direction);
+    return shell.tab_strip_chrome_.ScrollEditorTabStripForGroup(shell.context_.current_project_state.focused_group_index, direction);
   }
   static bool ScrollProjectTabStrip(WorkspaceShell& shell, int direction) {
     return shell.tab_strip_chrome_.ScrollProjectTabStrip(direction);
