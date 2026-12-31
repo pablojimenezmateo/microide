@@ -14,7 +14,6 @@
 #include "project/FileWriteGate.h"
 #include "workspace/services/CompareMergeService.h"
 #include "project/GitStatusService.h"
-#include "util/PathMatch.h"
 #include "workspace/SelectionMovement.h"
 #include "workspace/actions/WorkspaceActionTypes.h"
 #include "workspace/git/GitOperationService.h"
