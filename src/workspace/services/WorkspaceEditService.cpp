@@ -44,6 +44,9 @@ template <typename Batch>
 bool PlaceBatchInBuffer(const editor::TextBuffer& lines, Batch& batch,
                         std::optional<lsp_encoding::PositionEncoding> column_encoding) {
   for (auto& [range, text] : batch) {
+    if (column_encoding.has_value() && range.start.line < lines.LineCount() && range.end.line > lines.LineCount()) {
+      range.end = {lines.LineCount(), 0};
+    }
     const auto start = PlaceInBuffer(lines, range.start, column_encoding);
     const auto end = PlaceInBuffer(lines, range.end, column_encoding);
     if (!start.has_value() || !end.has_value()) {

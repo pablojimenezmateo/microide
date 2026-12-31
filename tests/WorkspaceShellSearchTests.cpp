@@ -816,7 +816,9 @@ void TestWorkspaceShellABulkEditKeepsTheCaretInItsText() {
 }
 
 void TestWorkspaceShellAServerEditOfTheWholeFileReplacesItsLastLine() {
-  for (const std::string text : {"a\nb", "a\nb\n"}) {
+  constexpr std::size_t kHugeLine = 2147483647;
+  for (const auto& [text, past_the_end] : {std::pair<std::string, bool>{"a\nb", false}, {"a\nb\n", false},
+                                           {"a\nb", true}, {"a\nb\n", true}}) {
     TemporaryDirectory temp_dir;
     const std::filesystem::path root = temp_dir.path() / "workspace";
     const std::filesystem::path source = root / "whole.txt";
@@ -824,7 +826,8 @@ void TestWorkspaceShellAServerEditOfTheWholeFileReplacesItsLastLine() {
     WorkspaceShell shell;
     WorkspaceShellTestAccess::SetProjectRoot(shell, root);
     WorkspaceShellTestAccess::OpenFile(shell, source);
-    const std::size_t lines = WorkspaceShellTestAccess::ActiveEditor(shell).line_count();
+    const std::size_t lines =
+        past_the_end ? kHugeLine : WorkspaceShellTestAccess::ActiveEditor(shell).line_count();
     Expect(WorkspaceShellTestAccess::ApplyLspWorkspaceEdit(
                shell, {{.path = source, .range = {{0, 0}, {lines, 0}}, .new_text = "x\ny\n"}}),
            "an edit that ends after the last line is applied");
