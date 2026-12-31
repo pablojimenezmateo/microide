@@ -496,7 +496,7 @@ void SidebarCoordinator::OpenDiscardGitEntryPrompt(const std::size_t entry_index
   }
   operations_.open_prompt_surface(PromptSurfaceState::Action::DiscardGitEntry,
                                   PromptSurfaceState::Kind::Confirm, entry->path,
-                                  std::to_string(entry_index),
+                                  std::to_string(static_cast<std::size_t>(entry->section)),
                                   BuildGitDiscardPreviewSummary(*entry));
 }
 
@@ -617,23 +617,14 @@ bool SidebarCoordinator::UnstageGitEntry(const std::size_t entry_index) {
   return true;
 }
 
-bool SidebarCoordinator::DiscardGitEntry(const std::size_t entry_index,
-                                         const std::optional<std::filesystem::path>& expected_path) {
-  const GitSidebarEntry* entry = GitEntry(entry_index);
-  if (entry == nullptr) {
+bool SidebarCoordinator::DiscardGitEntry(const std::filesystem::path& path_asked_about, const std::size_t section) {
+  const std::string asked = path_asked_about.lexically_normal().generic_string();
+  const std::vector<GitSidebarEntry>& entries = state_.sidebar.git.entries;
+  const auto entry = std::ranges::find_if(entries, [&](const GitSidebarEntry& row) {
+    return static_cast<std::size_t>(row.section) == section && row.path == asked;
+  });
+  if (entry == entries.end() || !IsGitWorkflowSection(entry->section)) {
     return false;
-  }
-  if (!IsGitWorkflowSection(entry->section)) {
-    return false;
-  }
-  if (expected_path.has_value()) {
-    std::string expected = expected_path->generic_string();
-    if (util::PathTextNeedsNormalizing(expected)) {
-      expected = expected_path->lexically_normal().generic_string();
-    }
-    if (entry->path != expected) {
-      return false;
-    }
   }
 
   std::string blocking_label;

@@ -2625,6 +2625,40 @@ void TestAPartlyStagedFileIsUnderStagedAndChanged() {
   Expect(ReadFile(file) == "two\n", "discarding the unstaged change goes back to what is staged: " + ReadFile(file));
 }
 
+void TestADiscardTakesTheChangeItAskedAbout() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  const std::filesystem::path file = root / "b.txt";
+  WriteFile(root / "a.txt", "one\n");
+  WriteFile(file, "one\n");
+  InitializeGitRepo(root);
+  CommitAll(root, "base", "base");
+  WriteFile(file, "two\n");
+  RequireGitCommandSuccess(root, {"add", "b.txt"}, "stage the first change");
+  WriteFile(file, "three\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::ShowGitSidebar(shell);
+  Expect(WaitForGitSidebarEntryCount(shell, 2), "the file has two rows");
+  const std::optional<std::size_t> asked = GitEntryIndex(shell, WorkspaceShell::GitSidebarEntry::Section::Changed);
+  Expect(asked.has_value(), "one of them for the unstaged change");
+  WorkspaceShellTestAccess::AskToDiscardGitSidebarEntry(shell, asked.value_or(0));
+
+  WriteFile(root / "a.txt", "staged elsewhere\n");
+  RequireGitCommandSuccess(root, {"add", "a.txt"}, "another file is staged in another program");
+  WorkspaceShellTestAccess::RefreshGitSidebar(shell);
+  Expect(WaitForGitSidebarEntryCount(shell, 3), "and its row pushes the others down");
+  Expect(WorkspaceShellTestAccess::GitSidebarEntries(shell)[asked.value_or(0)].section ==
+             WorkspaceShell::GitSidebarEntry::Section::Staged,
+         "the staged change now stands where the unstaged one was");
+
+  WorkspaceShellTestAccess::ConfirmPromptSurface(shell);
+  WorkspaceShellTestAccess::SettleGitWork(shell);
+  Expect(ReadFile(file) == "two\n", "only the unstaged change is discarded: " + ReadFile(file));
+}
+
 void TestDiscardAllTakesTheNewNameOfAStagedRename() {
   TemporaryDirectory temp_dir;
   ScopedEnvVar scoped_xdg_data_home("XDG_DATA_HOME", (temp_dir.path() / "data").string());
@@ -2858,6 +2892,7 @@ void RegisterWorkspaceShellSourceControlTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellCommitButtonStaysInsideAShortSidebar);
   AddTest(tests, "WorkspaceShell/APartlyStagedFileIsUnderStagedAndChanged",
           TestAPartlyStagedFileIsUnderStagedAndChanged);
+  AddTest(tests, "WorkspaceShell/ADiscardTakesTheChangeItAskedAbout", TestADiscardTakesTheChangeItAskedAbout);
   AddTest(tests, "WorkspaceShell/DiscardAllTakesTheNewNameOfAStagedRename",
           TestDiscardAllTakesTheNewNameOfAStagedRename);
   AddTest(tests, "WorkspaceShell/PublishingADetachedHeadIsRefused", TestPublishingADetachedHeadIsRefused);

@@ -160,8 +160,7 @@ class SidebarCoordinator {
   bool DiscardAllGitEntries();
   bool StageGitEntry(std::size_t entry_index);
   bool UnstageGitEntry(std::size_t entry_index);
-  bool DiscardGitEntry(std::size_t entry_index,
-                       const std::optional<std::filesystem::path>& expected_path = {});
+  bool DiscardGitEntry(const std::filesystem::path& path_asked_about, std::size_t section);
   void OpenDiscardGitEntryPrompt(std::size_t entry_index);
   bool DispatchGitSidebarAction(GitSidebarActionId action, std::size_t entry_index);
   void ReconcileOpenTabsAfterPathDiscard(const std::filesystem::path& path);

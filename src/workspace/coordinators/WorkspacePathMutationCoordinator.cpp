@@ -124,10 +124,8 @@ void PathMutationCoordinator::ConfirmPromptSurface(DirtyPathResolution resolutio
   }
 
   if (state.action == PromptSurfaceState::Action::DiscardGitEntry) {
-    const auto entry_index = util::ParseSize(state.input.text());
-    const bool discarded =
-        entry_index.has_value() &&
-        services_.sidebar.DiscardGitEntry(*entry_index, state.path);
+    const std::optional<std::size_t> section = util::ParseSize(state.input.text());
+    const bool discarded = section.has_value() && services_.sidebar.DiscardGitEntry(state.path, *section);
     prompt_surfaces_.DismissPromptSurface(discarded ? false : true);
     if (discarded) {
       FocusSidebarIfShown();
