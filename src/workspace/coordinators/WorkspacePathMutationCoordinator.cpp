@@ -60,6 +60,9 @@ void PathMutationCoordinator::ConfirmPromptSurface(DirtyPathResolution resolutio
       if (!ResolveDirtyTabsForPath(state.path, DirtyPromptState::Kind::RenamePath, resolution)) {
         return;
       }
+      if (context_.prompts.dirty_visible) {
+        prompt_surfaces_.DismissDirtyPrompt(false);
+      }
       destination = (state.path.parent_path() / typed_path).lexically_normal();
     } else {
       destination = (state.path / typed_path).lexically_normal();
@@ -94,9 +97,6 @@ void PathMutationCoordinator::ConfirmPromptSurface(DirtyPathResolution resolutio
       return;
     }
 
-    if (context_.prompts.dirty_visible) {
-      prompt_surfaces_.DismissDirtyPrompt(false);
-    }
     prompt_surfaces_.DismissPromptSurface(false);
     if (state.action == PromptSurfaceState::Action::CreateFile) {
       RefreshProjectViewsAfterMutation(result.resulting_path);
@@ -146,6 +146,9 @@ void PathMutationCoordinator::ConfirmPromptSurface(DirtyPathResolution resolutio
   if (!ResolveDirtyTabsForPath(state.path, DirtyPromptState::Kind::DeletePath, resolution)) {
     return;
   }
+  if (context_.prompts.dirty_visible) {
+    prompt_surfaces_.DismissDirtyPrompt(false);
+  }
 
   const project::FileWriteGate::TreeResult result = CurrentProjectState().write_gate().ApplyTreeOp(project::MoveToTrash(state.path));
   if (!result.ok) {
@@ -160,9 +163,6 @@ void PathMutationCoordinator::ConfirmPromptSurface(DirtyPathResolution resolutio
   }
 
   const std::filesystem::path parent = state.path.parent_path();
-  if (context_.prompts.dirty_visible) {
-    prompt_surfaces_.DismissDirtyPrompt(false);
-  }
   prompt_surfaces_.DismissPromptSurface(false);
   CloseOpenTabsForPath(state.path);
   ClearDiagnosticsForPath(state.path);

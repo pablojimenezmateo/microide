@@ -675,6 +675,42 @@ void TestWorkspaceShellDeletePromptDiscardsDirtyTabs() {
          "delete discard flow should discard unsaved editor changes before trashing");
 }
 
+void TestARefusedRenameShowsWhyAfterDiscard() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path source = root / "a.txt";
+  WriteFile(source, "a\n");
+  WriteFile(root / "taken.txt", "b\n");
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::OpenSingleEditorTab(shell, source);
+  WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("unsaved ");
+  WorkspaceShellTestAccess::PrepareRenamePrompt(shell, source, "taken.txt");
+  WorkspaceShellTestAccess::ConfirmPromptSurface(shell);
+  Expect(WorkspaceShellTestAccess::DirtyPromptVisible(shell), "the rename asks about the unsaved text");
+  WorkspaceShellTestAccess::ConfirmDirtyPrompt(shell, 1);
+  Expect(!WorkspaceShellTestAccess::DirtyPromptVisible(shell) && WorkspaceShellTestAccess::PromptSurfaceVisible(shell),
+         "once answered, the rename prompt with its refusal is on top");
+  Expect(WorkspaceShellTestAccess::ActiveEditor(shell).dirty(), "and the refused rename discarded nothing");
+}
+
+void TestAChordOverTheUnsavedChangesPromptAnswersNothing() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path source = temp_dir.path() / "project" / "a.txt";
+  WriteFile(source, "a\n");
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, source.parent_path());
+  WorkspaceShellTestAccess::OpenSingleEditorTab(shell, source);
+  WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("unsaved ");
+  WorkspaceShellTestAccess::RequestCloseTab(shell, 0);
+  for (const SDL_Keymod held : {SDL_KMOD_CTRL, SDL_KMOD_ALT}) {
+    (void)SendKeyDown(shell, SDLK_D, held);
+    Expect(WorkspaceShellTestAccess::DirtyPromptVisible(shell), "a shortcut on D is not the answer Discard");
+  }
+  (void)SendKeyDown(shell, SDLK_D, SDL_KMOD_NONE);
+  Expect(!WorkspaceShellTestAccess::DirtyPromptVisible(shell), "the plain letter is");
+}
+
 void TestWorkspaceShellDeletePromptClearsDiagnostics() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -1774,6 +1810,10 @@ void TestBreakpointsFollowARenamedFileAndFolder() {
 }
 
 void RegisterWorkspaceShellPromptTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "WorkspaceShell/ARefusedRenameShowsWhyAfterDiscard",
+          TestARefusedRenameShowsWhyAfterDiscard);
+  AddTest(tests, "WorkspaceShell/AChordOverTheUnsavedChangesPromptAnswersNothing",
+          TestAChordOverTheUnsavedChangesPromptAnswersNothing);
   AddTest(tests, "WorkspaceShell/BreakpointsFollowARenamedFileAndFolder",
           TestBreakpointsFollowARenamedFileAndFolder);
   AddTest(tests, "WorkspaceShell/AMenuIsAsWideAsItsOwnItems", TestWorkspaceShellAMenuIsAsWideAsItsOwnItems);

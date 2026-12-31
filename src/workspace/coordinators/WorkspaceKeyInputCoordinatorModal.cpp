@@ -12,7 +12,6 @@ namespace microide::workspace {
 
 bool KeyInputCoordinator::HandleDirtyPromptKeyDown(const SDL_KeyboardEvent& event,
                                                    SDL_Keymod modifiers) {
-  (void)modifiers;
   switch (event.key) {
     case SDLK_ESCAPE:
       prompts_.dirty.selected_action = 2;
@@ -30,7 +29,10 @@ bool KeyInputCoordinator::HandleDirtyPromptKeyDown(const SDL_KeyboardEvent& even
       operations_.confirm_dirty_prompt();
       return true;
     default: {
-      const char input_character = operations_.keycode_to_ascii(event.key, event.mod);
+      if (!KeyTypesText(event.key, modifiers)) {
+        return true;
+      }
+      const char input_character = operations_.keycode_to_ascii(event.key, modifiers);
       if (input_character == 's') {
         prompts_.dirty.selected_action = 0;
         operations_.confirm_dirty_prompt();
