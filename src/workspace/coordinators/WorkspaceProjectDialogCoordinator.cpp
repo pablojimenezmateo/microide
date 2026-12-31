@@ -233,7 +233,6 @@ void WorkspaceShell::ConsumePendingFontFileDialogResult() {
   }
 
   font_file_dialog_state_.active = false;
-  CancelSettingValueEdit();
   if (!pending.error_message.empty()) {
     Notify(DialogFailure(pending.error_message));
     return;
@@ -242,6 +241,9 @@ void WorkspaceShell::ConsumePendingFontFileDialogResult() {
     return;
   }
 
+  if (settings_view_service_.EditingRowId() == pending.target_setting_id) {
+    CancelSettingValueEdit();
+  }
   WriteSettingInViewScope(pending.target_setting_id, pending.selected_path.string());
   RefreshSettingsOverlayCatalog();
   RequestPreparedFrame();

@@ -916,6 +916,20 @@
   static void BeginSettingValueEdit(WorkspaceShell& shell, std::string_view id) {
     shell.BeginSettingValueEdit(id);
   }
+  static void AnswerFontFileDialog(WorkspaceShell& shell, std::string setting_id,
+                                   const std::optional<std::filesystem::path>& picked) {
+    {
+      std::lock_guard<std::mutex> lock(shell.font_file_dialog_state_.mutex);
+      shell.font_file_dialog_state_.pending_result = {
+          .ready = true,
+          .cancelled = !picked.has_value(),
+          .target_setting_id = std::move(setting_id),
+          .selected_path = picked.value_or(std::filesystem::path{}),
+          .error_message = {},
+      };
+    }
+    shell.ConsumePendingFontFileDialogResult();
+  }
   static bool SettingsEditingFonts(const WorkspaceShell& shell) {
     return shell.settings_view_service_.EditingFonts();
   }

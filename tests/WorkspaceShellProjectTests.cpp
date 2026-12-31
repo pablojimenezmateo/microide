@@ -7116,6 +7116,44 @@ void TestWorkspaceShellEditorSelectionWritesPrimaryBufferAndMiddleClickPastes() 
          "middle-clicking the editor should paste the primary selection at the click location");
 }
 
+void TestWorkspaceShellTwoQuickMiddleClicksPasteTwice() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path file = root / "main.txt";
+  WriteFile(file, "hello world");
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::OpenFile(shell, file);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::SetPrimarySelectionTextReader(
+      shell, []() -> std::optional<std::string> { return std::string("ab"); });
+  const auto metrics = WorkspaceShellTestAccess::ActiveEditorMetrics(shell);
+  for (const Uint8 clicks : {1, 2, 3}) {
+    Expect(SendMouseDown(shell, metrics.text_x + 1.0f, metrics.first_line_y + 4.0f, SDL_BUTTON_MIDDLE, clicks),
+           "the middle click is handled");
+  }
+  const std::string text(WorkspaceShellTestAccess::ActiveEditor(shell).lines().LineView(0));
+  Expect(text == "abababhello world", "each quick middle click pastes and replaces nothing: " + text);
+}
+
+void TestWorkspaceShellTheFontFileDialogTouchesOnlyItsOwnSetting() {
+  TemporaryDirectory temp;
+  const std::filesystem::path root = temp.path() / "proj";
+  std::filesystem::create_directories(root);
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::OpenSettingsTab(shell);
+  WorkspaceShellTestAccess::BeginSettingValueEdit(shell, "terminal.shell");
+  Expect(shell.HandleEvent(TextInputEvent("/bin/typed")).handled, "the value is typed while the file dialog is open");
+  for (const auto& picked : {std::optional<std::filesystem::path>{}, std::optional<std::filesystem::path>{"/fonts/a.ttf"}}) {
+    WorkspaceShellTestAccess::AnswerFontFileDialog(shell, "editor.font_family", picked);
+    Expect(WorkspaceShellTestAccess::SettingsValueEditText(shell) == "/bin/typed",
+           std::string(picked.has_value() ? "picking" : "cancelling") + " a font keeps the other setting's edit: [" +
+               WorkspaceShellTestAccess::SettingsValueEditText(shell) + "]");
+  }
+}
+
 void TestWorkspaceShellMiddleClickOnAToolTabPastesIntoNoHiddenBuffer() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -10514,6 +10552,9 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellInWindowMouseMoveClearsProjectTabTooltipAndInvalidatesChrome);
   AddTest(tests, "WorkspaceShell/EditorSelectionWritesPrimaryBufferAndMiddleClickPastes",
           TestWorkspaceShellEditorSelectionWritesPrimaryBufferAndMiddleClickPastes);
+  AddTest(tests, "WorkspaceShell/TwoQuickMiddleClicksPasteTwice", TestWorkspaceShellTwoQuickMiddleClicksPasteTwice);
+  AddTest(tests, "WorkspaceShell/TheFontFileDialogTouchesOnlyItsOwnSetting",
+          TestWorkspaceShellTheFontFileDialogTouchesOnlyItsOwnSetting);
   AddTest(tests, "WorkspaceShell/MiddleClickOnAToolTabPastesIntoNoHiddenBuffer",
           TestWorkspaceShellMiddleClickOnAToolTabPastesIntoNoHiddenBuffer);
   AddTest(tests, "WorkspaceShell/BufferReplaceOnAToolTabEditsNoHiddenBuffer",
