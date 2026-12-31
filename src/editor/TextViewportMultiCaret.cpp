@@ -783,14 +783,16 @@ bool TextViewport::AddCaretVertical(int delta) {
   };
   const Seed& lead = *std::max_element(added.begin(), added.end(), farther);
 
-  std::vector<TextPosition> others;
+  std::vector<SecondaryCaret> others;
   others.reserve(seeds.size() + added.size());
-  for (const Seed& seed : seeds) {
-    others.push_back(seed.position);
-  }
-  for (const Seed& seed : added) {
-    if (!(seed.position == lead.position)) {
-      others.push_back(seed.position);
+  for (const std::vector<Seed>& from : {std::cref(seeds), std::cref(added)}) {
+    for (const Seed& seed : from) {
+      if (!(seed.position == lead.position)) {
+        others.push_back(SecondaryCaret{.position = seed.position,
+                                        .preferred_column = seed.preferred_column,
+                                        .selection_anchor = std::nullopt,
+                                        .wrap_affinity = seed.affinity});
+      }
     }
   }
 
@@ -798,7 +800,8 @@ bool TextViewport::AddCaretVertical(int delta) {
   PlacePrimaryCaret(lead.position.line, lead.position.column, false,
                     lead.affinity);
   preferred_column_ = lead.preferred_column;
-  SetSecondaryCarets(std::move(others));
+  secondary_carets_ = std::move(others);
+  DedupeSecondaryCaretsAgainstPrimary();
   EnsureCursorVisible();
   return true;
 }

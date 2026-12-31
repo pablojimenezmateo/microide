@@ -621,6 +621,8 @@ bool TextViewport::ApplyFormattedText(std::string_view text) {
   const bool changed = ReplaceLines(prefix, old_count - suffix, std::move(middle));
   ApplyRestoredViewState(cursor_line_before, cursor_column_before, scroll_line_before,
                          horizontal_scroll_before, selection_before);
+  ClampCaretSetToDocument();
+  DedupeSecondaryCaretsAgainstPrimary();
   return changed;
 }
 

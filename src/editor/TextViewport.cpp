@@ -1062,6 +1062,7 @@ void TextViewport::SelectOnCursorLine(std::size_t start_column, std::size_t end_
   selection_anchor_ = TextPosition{cursor_line_, start_column};
   cursor_column_ = end_column;
   preferred_column_ = PreferredColumnForCaret(TextPosition{cursor_line_, cursor_column_});
+  MergeOverlappingCaretRanges();
   EnsureCursorVisible();
 }
 
@@ -1107,6 +1108,7 @@ void TextViewport::SelectLineAtCursor() {
   cursor_line_ = range.end.line;
   cursor_column_ = range.end.column;
   preferred_column_ = PreferredColumnForCaret(TextPosition{cursor_line_, cursor_column_});
+  MergeOverlappingCaretRanges();
   EnsureCursorVisible();
 }
 
@@ -1159,6 +1161,7 @@ void TextViewport::SelectRangeForExpansion(const SelectionRange& range) {
   cursor_line_ = range.end.line;
   cursor_column_ = range.end.column;
   preferred_column_ = PreferredColumnForCaret(TextPosition{cursor_line_, cursor_column_});
+  MergeOverlappingCaretRanges();
   EnsureCursorVisible();
 }
 

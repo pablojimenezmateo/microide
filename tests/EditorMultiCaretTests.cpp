@@ -1340,6 +1340,48 @@ void TestAddCaretBelowGrowsOnePerPress() {
   Expect(lines == std::vector<std::size_t>({0, 1, 2, 3}), "lines 0..3 each hold one caret");
 }
 
+void TestAddCaretBelowKeepsTheColumnAcrossAShortLine() {
+  TextViewport viewport;
+  viewport.LoadContent("aaaaaaaaaa\nbb\ncccccccccc\ndddddddddd\n", "/tmp/mc-add-short.txt");
+  viewport.SetViewportSize(10, 40);
+  viewport.MoveCursorTo(0, 8);
+  for (int press = 0; press < 3; ++press) {
+    Expect(viewport.AddCaretVertical(1), "each press adds a caret");
+  }
+  viewport.InsertCharacter('X');
+  Expect(viewport.SerializeDocumentText() == "aaaaaaaaXaa\nbbX\nccccccccXcc\nddddddddXdd\n",
+         "every line takes the character once: " + viewport.SerializeDocumentText());
+}
+
+void TestASelectionThatGrowsOverACaretTakesItIn() {
+  TextViewport viewport;
+  viewport.LoadContent("f(aa, bb)\n", "/tmp/mc-grow.cpp");
+  viewport.MoveCursorTo(0, 3);
+  viewport.SetSecondaryCarets({{0, 7}});
+  for (int press = 0; press < 8 && viewport.ExpandSelection(); ++press) {
+  }
+  viewport.InsertCharacter('x');
+  Expect(viewport.lines()[0] == "x", "typing replaces the grown selection: " + std::string(viewport.lines()[0]));
+
+  viewport.LoadContent("word\n", "/tmp/mc-word.cpp");
+  viewport.MoveCursorTo(0, 1);
+  viewport.SetSecondaryCarets({{0, 3}});
+  viewport.SelectWordAtCursor();
+  viewport.InsertCharacter('x');
+  Expect(viewport.lines()[0] == "x", "and a selected word: " + std::string(viewport.lines()[0]));
+}
+
+void TestFormattingKeepsEveryCaretInTheDocument() {
+  TextViewport viewport;
+  viewport.LoadContent("top\nend\n\n\n\n", "/tmp/mc-format.txt");
+  viewport.MoveCursorTo(0, 0);
+  viewport.SetSecondaryCarets({{3, 0}, {4, 0}});
+  Expect(viewport.ApplyFormattedText("top\nend\n"), "the formatter drops the trailing lines");
+  viewport.InsertCharacter('x');
+  Expect(viewport.SerializeDocumentText() == "xtop\nend\nx",
+         "the carets that stood on them become one at the end: " + viewport.SerializeDocumentText());
+}
+
 void TestAddCaretBelowAtTheLastLineAddsNothing() {
   TextViewport viewport;
   viewport.LoadContent("only\n", "/tmp/mc-add-edge.txt");
@@ -1573,6 +1615,10 @@ void RegisterEditorMultiCaretTests(std::vector<TestCase>& tests) {
   AddTest(tests, "EditorMultiCaret/ExpandLineSelectionOfAPartialSelectionTakesOnlyItsLines",
           TestExpandLineSelectionOfAPartialSelectionTakesOnlyItsLines);
   AddTest(tests, "EditorMultiCaret/AddCaretBelowGrowsOnePerPress", TestAddCaretBelowGrowsOnePerPress);
+  AddTest(tests, "EditorMultiCaret/AddCaretBelowKeepsTheColumnAcrossAShortLine",
+          TestAddCaretBelowKeepsTheColumnAcrossAShortLine);
+  AddTest(tests, "EditorMultiCaret/ASelectionThatGrowsOverACaretTakesItIn", TestASelectionThatGrowsOverACaretTakesItIn);
+  AddTest(tests, "EditorMultiCaret/FormattingKeepsEveryCaretInTheDocument", TestFormattingKeepsEveryCaretInTheDocument);
   AddTest(tests, "EditorMultiCaret/AddCaretBelowAtTheLastLineAddsNothing",
           TestAddCaretBelowAtTheLastLineAddsNothing);
   AddTest(tests, "EditorMultiCaret/AddCaretBelowStepsOneWrappedRow",
