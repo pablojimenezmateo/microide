@@ -497,7 +497,7 @@ def flow_lsp_replace_files(app: q.App) -> None:
     open_file(app, "lsp/main.qalsp", "qa_name = 1\n")
     if not app.wait_until(lambda: app.lsp_ready(), 15.0, "the qa-lsp server to be ready"):
         return
-    for refused in ("", "tree-op.linking-aside", "tree-op.exchanging", "*@target.txt"):
+    for refused in ("", "tree-op.linking-aside", "tree-op.exchanging", "tree-op.*@target.txt"):
         how = f"with {refused} refused" if refused else "as this filesystem does it"
         before = _batch_folder(app)
         open_file(app, "lsp/batch/target.txt")

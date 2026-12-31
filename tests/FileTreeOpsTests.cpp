@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace microide::tests {
@@ -383,23 +384,19 @@ void TestATreeBatchIsAllOrNothing() {
   Expect(CountEntries(root) == 4, "with no staging debris left behind");
 }
 
-int RefuseLinksAndExchange(const char* site, std::string_view) {
-  const std::string_view name(site);
-  return name == "tree-op.linking-aside" ? EPERM : name == "tree-op.exchanging" ? EINVAL : 0;
-}
-
 template <typename Body>
 void WithEachWayToKeepAnOverwrittenFile(Body body) {
   body("");
   util::CrashPointControl::Install();
-  std::string arm_error;
-  Expect(util::CrashPointControl::Arm("fail=EPERM:tree-op.linking-aside#0", &arm_error),
-         "the rule that refuses hard links arms: " + arm_error);
-  body(" (hard links refused)");
-  Expect(util::CrashPointControl::Read().armed_matches > 0, "the refused mode refused a hard link");
-  util::CrashPointControl::Disarm();
-  util::SetCrashPointHook(&RefuseLinksAndExchange);
-  body(" (hard links and the exchange refused)");
+  for (const auto& [refused, mode] : {std::pair{"tree-op.linking-aside", " (hard links refused)"},
+                                      std::pair{"tree-op.*", " (hard links and the exchange refused)"}}) {
+    std::string arm_error;
+    Expect(util::CrashPointControl::Arm(std::string("fail=EPERM:") + refused + "#0", &arm_error),
+           "the rule arms: " + arm_error + mode);
+    body(mode);
+    Expect(util::CrashPointControl::Read().armed_matches > 0, std::string("something was refused") + mode);
+    util::CrashPointControl::Disarm();
+  }
   util::SetCrashPointHook(nullptr);
 }
 

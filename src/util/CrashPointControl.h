@@ -213,6 +213,10 @@ class CrashPointControl {
     return std::string(name);
   }
 
+  static bool SiteMatches(std::string_view wanted, std::string_view site) {
+    return wanted.ends_with('*') ? site.starts_with(wanted.substr(0, wanted.size() - 1)) : wanted == site;
+  }
+
   static int OnCrashPoint(const char* site, std::string_view detail) {
     Action action = Action::Kill;
     std::int64_t delay_ms = 0;
@@ -228,7 +232,7 @@ class CrashPointControl {
       if (passes.files.contains(file) || passes.files.size() < kMaxFilesPerSite) {
         ++passes.files[file];
       }
-      if (state.armed && (state.rule.site == "*" || state.rule.site == site) &&
+      if (state.armed && SiteMatches(state.rule.site, site) &&
           (state.rule.file.empty() || state.rule.file == file)) {
         pass = ++state.matches;
         if (state.rule.nth == 0 || static_cast<std::uint64_t>(state.rule.nth) == pass) {

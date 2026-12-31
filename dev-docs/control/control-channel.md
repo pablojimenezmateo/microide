@@ -205,7 +205,7 @@ armedMatches, sites: [{site, passes, files: {<name>: n}}]}`: the durable-write
 boundaries (`util::CrashPoint`) this process has passed, by site and by the file
 each acted on -- a record, its `.bak` and its staging temporary counted apart.
 `{"arm": "kill:<site>[@<file>][#<nth>]"}` makes the process SIGKILL itself at
-the nth matching pass (it logs `microide crash-point: killed at ...` first);
+the nth matching pass, and a site ending in `*` is every site that begins so (it logs `microide crash-point: killed at ...` first);
 `delay=<ms>:` stalls there instead, a slow disk or a race's window held open
 (`read.opening`, the start of an off-thread file read, is a site for that rule
 alone: held there, a large file's tab stays the empty read-only stand-in);
