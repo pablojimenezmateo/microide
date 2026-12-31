@@ -275,6 +275,7 @@ class TextViewport {
                     std::size_t end_line,
                     LineBlob replacement,
                     bool record_undo = true);
+  bool ReplaceEach(std::span<const RangeReplacement> top_down, bool record_undo = true);
   std::optional<std::size_t> ReplaceAllRanges(const std::vector<SelectionRange>& matches,
                                               std::string_view replacement);
 
@@ -732,9 +733,9 @@ class TextViewport {
   std::vector<ChangedLines> ErasedRuns(std::span<const std::size_t> ascending_lines) const;
   std::vector<ChangedLines> LinesThatDifferFrom(std::span<const std::string> wanted) const;
   bool CommitChangedLines(std::vector<ChangedLines> parts_top_down, const ViewState& before_state,
-                          ReversibleLineMoves moves);
-  void CarryCaretsThroughReplacements(const std::vector<SelectionRange>& matches,
-                                      std::string_view replacement);
+                          ReversibleLineMoves moves, bool record_undo = true);
+  std::vector<ChangedLines> LinesReplacedBy(std::span<const RangeReplacement> top_down) const;
+  void CarryCaretsThroughReplacements(std::span<const RangeReplacement> top_down);
   void FlushActiveUndoGroup();
   void ApplyEntryParts(const HistoryEntry& entry, bool forward);
   void ApplyHistoryEntry(const HistoryEntry& entry, bool forward);

@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -766,6 +767,78 @@ void TestWorkspaceShellBufferRegexReplaceAll() {
          "a single undo should be available after regex replace-all");
   Expect(ActiveEditorDocText(shell) == "a=1\nb=2\nc=3",
          "one undo should restore the whole regex replace-all as a single group");
+}
+
+void TestWorkspaceShellABulkEditKeepsTheCaretInItsText() {
+  using microide::editor::TextPosition;
+  const std::string text = "cat 0\nzero\ncat 1 cat\none\nhere is the caret\ncat 2\n";
+  struct Bulk {
+    std::string name;
+    std::function<void(WorkspaceShell&, const std::filesystem::path&)> run;
+  };
+  const auto replace_in_find = [](WorkspaceShell& shell, bool regex, const std::string& query, const std::string& with) {
+    WorkspaceShellTestAccess::SetBufferSearchRegexAndRefresh(shell, regex);
+    WorkspaceShellTestAccess::SetBufferSearchQueryAndRefresh(shell, query);
+    WorkspaceShellTestAccess::SetBufferReplaceText(shell, with);
+    WorkspaceShellTestAccess::ActiveEditor(shell).JumpCursorTo(4, 8);
+    WorkspaceShellTestAccess::ReplaceAllBufferSearchMatches(shell);
+  };
+  const std::vector<Bulk> bulks = {
+      {"a replace all", [&](WorkspaceShell& shell, const auto&) { replace_in_find(shell, false, "cat", "dog"); }},
+      {"a regex replace all", [&](WorkspaceShell& shell, const auto&) { replace_in_find(shell, true, "c(a)t", "dog"); }},
+      {"an edit of the language server", [](WorkspaceShell& shell, const std::filesystem::path& path) {
+         std::vector<microide::workspace::CodeActionEdit> edits;
+         for (const TextPosition at : {TextPosition{0, 0}, TextPosition{2, 0}, TextPosition{2, 6}, TextPosition{5, 0}}) {
+           edits.push_back({.path = path, .range = {at, {at.line, at.column + 3}}, .new_text = "dog"});
+         }
+         Expect(WorkspaceShellTestAccess::ApplyLspWorkspaceEdit(shell, edits), "the server's edit is applied");
+       }},
+  };
+  for (const Bulk& bulk : bulks) {
+    TemporaryDirectory temp_dir;
+    const std::filesystem::path root = temp_dir.path() / "workspace";
+    const std::filesystem::path source = root / "cats.txt";
+    WriteFile(source, text);
+    WorkspaceShell shell;
+    WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+    WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+    WorkspaceShellTestAccess::OpenFile(shell, source);
+    editor::TextViewport& viewport = WorkspaceShellTestAccess::ActiveEditor(shell);
+    viewport.JumpCursorTo(4, 8);
+    bulk.run(shell, source);
+    Expect(ActiveEditorDocText(shell) == "dog 0\nzero\ndog 1 dog\none\nhere is the caret\ndog 2\n",
+           bulk.name + " replaces every one: " + ActiveEditorDocText(shell));
+    Expect(viewport.cursor_line() == 4 && viewport.cursor_column() == 8,
+           bulk.name + " leaves the caret in its text, not at " + std::to_string(viewport.cursor_line()) + ":" +
+               std::to_string(viewport.cursor_column()));
+    Expect(viewport.Undo() && ActiveEditorDocText(shell) == text, bulk.name + " is undone in one step");
+  }
+}
+
+void TestWorkspaceShellManyEditsOfOneLongLineWriteItOnce() {
+  constexpr std::size_t kEdits = 2000;
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "workspace";
+  const std::filesystem::path source = root / "minified.js";
+  std::string line;
+  std::vector<microide::workspace::CodeActionEdit> edits;
+  for (std::size_t i = 0; i < kEdits; ++i) {
+    edits.push_back({.path = source, .range = {{0, line.size()}, {0, line.size() + 3}}, .new_text = "one\ntwo"});
+    line += "cat+value;";
+  }
+  WriteFile(source, line);
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::OpenFile(shell, source);
+  editor::TextViewport& viewport = WorkspaceShellTestAccess::ActiveEditor(shell);
+  const std::uint64_t before = viewport.content_revision();
+  Expect(WorkspaceShellTestAccess::ApplyLspWorkspaceEdit(shell, edits) && viewport.line_count() == kEdits + 1,
+         "every edit is applied");
+  Expect(viewport.content_revision() == before + 1,
+         "the line is written once, not once for every edit: " + std::to_string(viewport.content_revision() - before) +
+             " times");
+  Expect(viewport.Undo() && viewport.line_count() == 1 && viewport.lines().LineView(0) == line,
+         "one undo brings the line back");
 }
 
 void TestWorkspaceShellBufferRegexReplaceAllHonoursOptions() {
@@ -1928,6 +2001,9 @@ void RegisterWorkspaceShellSearchTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellSearchResultRightClickOpensRowMenu);
   AddTest(tests, "WorkspaceShell/BufferRegexReplaceAll",
           TestWorkspaceShellBufferRegexReplaceAll);
+  AddTest(tests, "WorkspaceShell/ABulkEditKeepsTheCaretInItsText", TestWorkspaceShellABulkEditKeepsTheCaretInItsText);
+  AddTest(tests, "WorkspaceShell/ManyEditsOfOneLongLineWriteItOnce",
+          TestWorkspaceShellManyEditsOfOneLongLineWriteItOnce);
   AddTest(tests, "WorkspaceShell/BufferRegexReplaceCurrent",
           TestWorkspaceShellBufferRegexReplaceCurrent);
   AddTest(tests, "WorkspaceShell/BufferRegexMultilineNewline",

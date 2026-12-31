@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <ranges>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -56,16 +57,13 @@ bool WorkspaceEditService::ApplyBatch(editor::TextViewport& viewport, const Edit
   if (batch.empty()) {
     return true;
   }
-  if (record_undo) {
-    viewport.BeginUndoGroup();
+  std::vector<editor::RangeReplacement> top_down;
+  top_down.reserve(batch.size());
+  for (const std::size_t index : std::views::reverse(apply_order)) {
+    top_down.push_back({.range = batch[index].first, .text = batch[index].second});
   }
-  for (const std::size_t index : apply_order) {
-    if (viewport.ReplaceRange(batch[index].first, batch[index].second, record_undo) && follow) {
-      follow(viewport);
-    }
-  }
-  if (record_undo) {
-    viewport.EndUndoGroup();
+  if (viewport.ReplaceEach(top_down, record_undo) && follow) {
+    follow(viewport);
   }
   return true;
 }

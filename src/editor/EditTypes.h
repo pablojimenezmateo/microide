@@ -61,40 +61,47 @@ inline bool RangeContains(const SelectionRange& outer, const SelectionRange& inn
   return !PositionBefore(inner.start, outer.start) && !PositionBefore(outer.end, inner.end);
 }
 
+struct RangeReplacement {
+  SelectionRange range;
+  std::string_view text;
+};
+
 struct AppliedEdit {
   SelectionRange range_before;
   std::string replacement_text;
   std::string removed_on_end_line;
 };
 
-inline TextPosition AppliedEditInsertedEnd(const AppliedEdit& edit) {
-  const TextPosition start = PositionBefore(edit.range_before.end, edit.range_before.start)
-                                 ? edit.range_before.end
-                                 : edit.range_before.start;
-  const std::string& text = edit.replacement_text;
+inline TextPosition InsertedEnd(const TextPosition& start, std::string_view text) {
   const std::size_t last_break = text.find_last_of('\n');
-  if (last_break == std::string::npos) {
+  if (last_break == std::string_view::npos) {
     return TextPosition{start.line, start.column + text.size()};
   }
-  const auto breaks = static_cast<std::size_t>(std::count(text.begin(), text.end(), '\n'));
+  const auto breaks = static_cast<std::size_t>(std::ranges::count(text, '\n'));
   return TextPosition{start.line + breaks, text.size() - (last_break + 1)};
 }
 
-inline TextPosition MapPositionThroughEdit(const TextPosition& position, const AppliedEdit& edit) {
-  const bool reversed = PositionBefore(edit.range_before.end, edit.range_before.start);
-  const TextPosition before_start = reversed ? edit.range_before.end : edit.range_before.start;
-  const TextPosition before_end = reversed ? edit.range_before.start : edit.range_before.end;
-  const TextPosition new_end = AppliedEditInsertedEnd(edit);
-  if (!PositionBefore(before_start, position)) {
+inline TextPosition AppliedEditInsertedEnd(const AppliedEdit& edit) {
+  return InsertedEnd(OrderedRange(edit.range_before).start, edit.replacement_text);
+}
+
+inline TextPosition MapPositionThroughReplacement(const TextPosition& position, const RangeReplacement& edit) {
+  const SelectionRange before = OrderedRange(edit.range);
+  if (!PositionBefore(before.start, position)) {
     return position;
   }
-  if (PositionBefore(position, before_end)) {
+  const TextPosition new_end = InsertedEnd(before.start, edit.text);
+  if (PositionBefore(position, before.end)) {
     return new_end;
   }
-  if (position.line == before_end.line) {
-    return TextPosition{new_end.line, new_end.column + (position.column - before_end.column)};
+  if (position.line == before.end.line) {
+    return TextPosition{new_end.line, new_end.column + (position.column - before.end.column)};
   }
-  return TextPosition{position.line - before_end.line + new_end.line, position.column};
+  return TextPosition{position.line - before.end.line + new_end.line, position.column};
+}
+
+inline TextPosition MapPositionThroughEdit(const TextPosition& position, const AppliedEdit& edit) {
+  return MapPositionThroughReplacement(position, {.range = edit.range_before, .text = edit.replacement_text});
 }
 
 struct AppliedLineMove {
@@ -142,12 +149,11 @@ struct ReversibleLineMoves {
     forward.push_back(done);
     backward.insert(backward.begin(), MoveTakingBack(before, inserted_breaks, last_inserted_columns));
   }
-  static ReversibleLineMoves OfReplacingEach(std::span<const SelectionRange> ordered_top_down,
-                                             std::string_view replacement) {
-    const auto breaks = static_cast<std::size_t>(std::ranges::count(replacement, '\n'));
-    const std::size_t last_columns = replacement.size() - (replacement.rfind('\n') + 1);
+  static ReversibleLineMoves OfReplacingEach(std::span<const RangeReplacement> ordered_top_down) {
     ReversibleLineMoves moves;
-    for (const SelectionRange& range : ordered_top_down) {
+    for (const auto& [range, text] : ordered_top_down) {
+      const auto breaks = static_cast<std::size_t>(std::ranges::count(text, '\n'));
+      const std::size_t last_columns = text.size() - (text.rfind('\n') + 1);
       if (const AppliedLineMove done = LineMoveOfReplacing(range, breaks); !done.MovesNoLine()) {
         moves.forward.push_back(done);
         moves.backward.push_back(MoveTakingBack(range, breaks, last_columns));

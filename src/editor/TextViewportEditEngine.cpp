@@ -3,7 +3,10 @@
 
 #include <algorithm>
 #include <cctype>
+#include <deque>
 #include <optional>
+#include <ranges>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -376,13 +379,10 @@ bool TextViewport::ReplaceLines(std::size_t start_line,
   return ApplyLineEdit(start_line, end_line, std::move(replacement), record_undo);
 }
 
-void TextViewport::CarryCaretsThroughReplacements(const std::vector<SelectionRange>& matches,
-                                                  std::string_view replacement) {
-  AppliedEdit each{.range_before = {}, .replacement_text = std::string(replacement)};
-  const auto carry = [&matches, &each](TextPosition position) {
-    for (auto match = matches.rbegin(); match != matches.rend(); ++match) {
-      each.range_before = *match;
-      position = MapPositionThroughEdit(position, each);
+void TextViewport::CarryCaretsThroughReplacements(std::span<const RangeReplacement> top_down) {
+  const auto carry = [top_down](TextPosition position) {
+    for (const RangeReplacement& edit : std::views::reverse(top_down)) {
+      position = MapPositionThroughReplacement(position, edit);
     }
     return position;
   };
@@ -402,7 +402,7 @@ void TextViewport::CarryCaretsThroughReplacements(const std::vector<SelectionRan
 }
 
 bool TextViewport::CommitChangedLines(std::vector<ChangedLines> parts_top_down, const ViewState& before_state,
-                                      ReversibleLineMoves moves) {
+                                      ReversibleLineMoves moves, bool record_undo) {
   HistoryEntry entry = TextViewportUndoHistory::BuildEntryOfParts(std::move(parts_top_down), before_state, {});
   if (entry.changes_nothing()) {
     return false;
@@ -414,9 +414,69 @@ bool TextViewport::CommitChangedLines(std::vector<ChangedLines> parts_top_down, 
   RecordLineMoves(entry, std::move(moves));
   RefreshPreferredColumns();
   EnsureCursorVisible();
+  if (!record_undo) {
+    document_->undo_history.ClearRedo();
+    return true;
+  }
   entry.after_state = CaptureViewState();
   PushHistoryEntry(std::move(entry));
   return true;
+}
+
+std::vector<TextViewport::ChangedLines> TextViewport::LinesReplacedBy(
+    std::span<const RangeReplacement> top_down) const {
+  std::vector<ChangedLines> parts;
+  std::string joined;
+  for (std::size_t next = 0; next < top_down.size();) {
+    const std::size_t first_line = top_down[next].range.start.line;
+    std::size_t last_line = first_line;
+    std::size_t copied_to = 0;
+    joined.clear();
+    for (; next < top_down.size() && top_down[next].range.start.line == last_line; ++next) {
+      const auto& [range, text] = top_down[next];
+      joined.append(document_->lines.LineView(last_line), copied_to, range.start.column - copied_to);
+      joined.append(text);
+      last_line = range.end.line;
+      copied_to = range.end.column;
+    }
+    joined.append(document_->lines.LineView(last_line), copied_to);
+
+    if (parts.empty() || parts.back().start_line + parts.back().before_lines.size() != first_line) {
+      parts.push_back(ChangedLines{.start_line = first_line});
+    }
+    ChangedLines& part = parts.back();
+    for (std::size_t line = first_line; line <= last_line; ++line) {
+      part.before_lines.push_back(document_->lines.LineView(line));
+    }
+    for (const std::string_view line : util::SplitLineViews(joined)) {
+      part.after_lines.push_back(line);
+    }
+  }
+  return parts;
+}
+
+bool TextViewport::ReplaceEach(std::span<const RangeReplacement> top_down, bool record_undo) {
+  if (top_down.empty() || !AdmitsEdit()) {
+    return false;
+  }
+  EnsureDocument();
+  SyncCaretsIfDocumentChangedElsewhere();
+  if (document_->lines.empty()) {
+    document_->lines.PushBackLine("");
+  }
+  std::vector<RangeReplacement> placed(top_down.begin(), top_down.end());
+  std::deque<std::string> with_document_line_breaks;
+  for (auto& [range, text] : placed) {
+    range = OrderedRange(range);
+    range = {ClampedToDocument(range.start), ClampedToDocument(range.end)};
+    if (text.find('\r') != std::string_view::npos) {
+      text = with_document_line_breaks.emplace_back(util::NormalizeLineEndings(text));
+    }
+  }
+  const ViewState before_state = CaptureViewState();
+  std::vector<ChangedLines> parts = LinesReplacedBy(placed);
+  CarryCaretsThroughReplacements(placed);
+  return CommitChangedLines(std::move(parts), before_state, ReversibleLineMoves::OfReplacingEach(placed), record_undo);
 }
 
 std::optional<std::size_t> TextViewport::ReplaceAllRanges(
@@ -445,48 +505,12 @@ std::optional<std::size_t> TextViewport::ReplaceAllRanges(
     have_prev = true;
   }
 
-  const ViewState before_state = CaptureViewState();
-  const std::string with_document_line_breaks =
-      replacement.find('\r') != std::string_view::npos ? util::NormalizeLineEndings(replacement) : std::string();
-  if (!with_document_line_breaks.empty()) {
-    replacement = with_document_line_breaks;
+  std::vector<RangeReplacement> edits;
+  edits.reserve(matches.size());
+  for (const SelectionRange& match : matches) {
+    edits.push_back({.range = match, .text = replacement});
   }
-  const bool replacement_has_break = replacement.find('\n') != std::string_view::npos;
-
-  std::vector<ChangedLines> parts;
-  std::string new_line;
-  for (std::size_t match_index = 0; match_index < matches.size();) {
-    const std::size_t line_index = matches[match_index].start.line;
-    const std::string_view current_line = document_->lines.LineView(line_index);
-    new_line.clear();
-    new_line.reserve(current_line.size());
-    std::size_t copy_from = 0;
-    for (; match_index < matches.size() && matches[match_index].start.line == line_index; ++match_index) {
-      const SelectionRange& match = matches[match_index];
-      new_line.append(current_line, copy_from, match.start.column - copy_from);
-      new_line.append(replacement);
-      copy_from = match.end.column;
-    }
-    new_line.append(current_line, copy_from);
-
-    if (parts.empty() || parts.back().start_line + parts.back().before_lines.size() != line_index) {
-      parts.push_back(ChangedLines{.start_line = line_index});
-    }
-    ChangedLines& part = parts.back();
-    part.before_lines.push_back(current_line);
-    if (replacement_has_break) {
-      for (std::string_view piece : util::SplitLineViews(new_line)) {
-        part.after_lines.push_back(piece);
-      }
-    } else {
-      part.after_lines.push_back(new_line);
-    }
-  }
-
-  CarryCaretsThroughReplacements(matches, replacement);
-  (void)CommitChangedLines(std::move(parts), before_state,
-                           replacement_has_break ? ReversibleLineMoves::OfReplacingEach(matches, replacement)
-                                                 : ReversibleLineMoves{});
+  (void)ReplaceEach(edits);
   return matches.size();
 }
 

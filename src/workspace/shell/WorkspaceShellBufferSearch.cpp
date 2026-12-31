@@ -66,26 +66,23 @@ class AscendingBufferOffsets {
   std::size_t line_start_ = 0;
 };
 
-void ReplaceLiteralMatchesInScope(editor::TextViewport& viewport,
-                                  const editor::SelectionRange& scope,
-                                  const std::vector<editor::SelectionRange>& matches,
-                                  std::string_view replacement) {
-  if (matches.empty()) {
-    return;
+class AscendingBufferPositions {
+ public:
+  explicit AscendingBufferPositions(const editor::TextBuffer& lines) : lines_(lines) {}
+
+  editor::TextPosition At(std::size_t offset) {
+    while (line_ + 1 < lines_.LineCount() && offset > line_start_ + lines_.LineLength(line_)) {
+      line_start_ += lines_.LineLength(line_) + 1;
+      ++line_;
+    }
+    return {line_, offset - line_start_};
   }
-  AscendingBufferOffsets offsets(viewport.lines());
-  const std::string content = BuildWholeBufferContent(viewport);
-  std::string rebuilt;
-  std::size_t copied_to = offsets.Of(scope.start);
-  for (const editor::SelectionRange& match : matches) {
-    const std::size_t begin = offsets.Of(match.start);
-    rebuilt.append(content, copied_to, begin - copied_to);
-    rebuilt.append(replacement);
-    copied_to = offsets.Of(match.end);
-  }
-  rebuilt.append(content, copied_to, offsets.Of(scope.end) - copied_to);
-  viewport.ReplaceRange(scope, rebuilt);
-}
+
+ private:
+  const editor::TextBuffer& lines_;
+  std::size_t line_ = 0;
+  std::size_t line_start_ = 0;
+};
 
 void ReplaceAllRegexMatches(editor::TextViewport& viewport,
                             const std::string& query,
@@ -100,7 +97,12 @@ void ReplaceAllRegexMatches(editor::TextViewport& viewport,
   AscendingBufferOffsets offsets(viewport.lines());
   const std::size_t begin = offsets.Of(range.start);
   const std::size_t end = offsets.Of(range.end);
-  bool replaced = false;
+  struct Replaced {
+    std::size_t match_start = 0;
+    std::size_t match_end = 0;
+    std::size_t text_start = 0;
+  };
+  std::vector<Replaced> replaced;
   using Verdict = util::CompiledRegex::SubstituteVerdict;
   std::string rebuilt;
   const int result = pattern.SubstituteInto(
@@ -111,14 +113,26 @@ void ReplaceAllRegexMatches(editor::TextViewport& viewport,
         if (options.whole_word && !util::SearchMatchStandsAlone(content, match_start, match_end)) {
           return Verdict::Keep;
         }
-        replaced = true;
+        const std::size_t copied_to = replaced.empty() ? 0 : replaced.back().match_end;
+        replaced.push_back({match_start, match_end, rebuilt.size() + (match_start - copied_to)});
         return Verdict::Replace;
       });
-  if (result < 0 || !replaced) {
+  if (result < 0) {
     return;
   }
-  const std::size_t after_range = content.size() - end;
-  viewport.ReplaceRange(range, std::string_view(rebuilt).substr(begin, rebuilt.size() - begin - after_range));
+  std::vector<editor::RangeReplacement> edits;
+  edits.reserve(replaced.size());
+  AscendingBufferPositions positions(viewport.lines());
+  for (std::size_t i = 0; i < replaced.size(); ++i) {
+    const auto& [match_start, match_end, text_start] = replaced[i];
+    const bool last = i + 1 == replaced.size();
+    const std::size_t kept_after = (last ? content.size() : replaced[i + 1].match_start) - match_end;
+    const std::size_t text_end = (last ? rebuilt.size() : replaced[i + 1].text_start) - kept_after;
+    const editor::TextPosition start = positions.At(match_start);
+    edits.push_back({.range = {start, positions.At(match_end)},
+                     .text = std::string_view(rebuilt).substr(text_start, text_end - text_start)});
+  }
+  (void)viewport.ReplaceEach(edits);
 }
 
 }
@@ -435,11 +449,7 @@ void WorkspaceShell::ReplaceAllBufferSearchMatches() {
     ReplaceAllRegexMatches(*viewport, query, replacement, options);
   } else {
     const std::vector<editor::SelectionRange> matches = FindLiteralSearchMatches(viewport->lines(), query, options);
-    if (options.scope.has_value()) {
-      ReplaceLiteralMatchesInScope(*viewport, *options.scope, matches, replacement);
-    } else {
-      (void)viewport->ReplaceAllRanges(matches, replacement);
-    }
+    (void)viewport->ReplaceAllRanges(matches, replacement);
   }
   RefreshBufferSearch();
 }
