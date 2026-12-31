@@ -76,6 +76,7 @@ void RegisterComponentGalleryTests(std::vector<TestCase>& tests);
 void RegisterMergeStaleBannerTests(std::vector<TestCase>& tests);
 void RegisterRecentsServiceTests(std::vector<TestCase>& tests);
 void RegisterGitServiceTests(std::vector<TestCase>& tests);
+void RegisterLineRegexSearchTests(std::vector<TestCase>& tests);
 void RegisterRuntimeSyntaxSkipTests(std::vector<TestCase>& tests);
 void RegisterLineIndentScanTests(std::vector<TestCase>& tests);
 void RegisterPersistedRecordWriteQueueTests(std::vector<TestCase>& tests);
@@ -395,6 +396,7 @@ void RegisterShellTests(std::vector<TestCase>& tests) {
   RegisterWorkspaceShellTerminalTests(tests);
   RegisterWorkspaceShellAgentsTests(tests);
   RegisterGitServiceTests(tests);
+  RegisterLineRegexSearchTests(tests);
   RegisterRuntimeSyntaxSkipTests(tests);
   RegisterLineIndentScanTests(tests);
   RegisterPersistedRecordWriteQueueTests(tests);

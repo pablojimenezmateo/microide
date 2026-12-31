@@ -6,6 +6,7 @@
 #include <bit>
 #include <cctype>
 #include <cstdint>
+#include <deque>
 #include <mutex>
 #include <optional>
 #include <shared_mutex>
@@ -18,6 +19,7 @@
 #include <vector>
 
 #include "editor/HighlightPrefetch.h"
+#include "editor/LineRegexSearch.h"
 #include "editor/RuntimeSyntaxData.h"
 #include "util/PerformanceCounters.h"
 #include "util/PerformanceTrace.h"
@@ -40,10 +42,7 @@ constexpr uint32_t kAsciiRegexCompileOptions = 0;
 
 constexpr std::size_t kSignatureDetectLineBytes = 4096;
 
-struct MatchRange {
-  std::size_t start = 0;
-  std::size_t end = 0;
-};
+using MatchRange = util::RegexMatchRange;
 
 struct RegionStartMatch {
   std::uint32_t region_id = 0;
@@ -72,12 +71,14 @@ enum : std::size_t {
 
 constexpr std::size_t kNoMatchSlot = static_cast<std::size_t>(-1);
 
+constexpr std::size_t kLongestLineSearchedAfresh = 512;
+
 std::size_t RuleMatchSlot(std::size_t rule_index, std::size_t kind) {
   return rule_index * kSlotsPerRule + kind;
 }
 
 util::RegexMatchData& ReusableMatchData(const CompiledRegex& pattern, std::size_t slot) {
-  thread_local std::vector<util::RegexMatchData> match_data_slots;
+  thread_local std::deque<util::RegexMatchData> match_data_slots;
   thread_local std::size_t cached_revision = 0;
   thread_local util::RegexMatchData unslotted;
   const std::size_t revision = RegistryRevision();
@@ -181,17 +182,11 @@ RuleRegexChoice ChooseRuleRegex(const CompiledRegex& unicode,
   return {&unicode, RuleMatchSlot(rule_index, kind)};
 }
 
-std::size_t AdvanceToNextCodePoint(std::string_view text, std::size_t offset) {
-  if (offset >= text.size()) {
-    return text.size() + 1;
-  }
-
-  std::size_t next = offset + 1;
-  while (next < text.size() && (static_cast<unsigned char>(text[next]) & 0xc0u) == 0x80u) {
-    ++next;
-  }
-  return next;
-}
+struct RuleSearch {
+  RuleRegexChoice pattern;
+  RuleRegexChoice skip;
+  bool allow_zero_length = false;
+};
 
 std::optional<MatchRange> FindFirstRegex(std::string_view text,
                                          const CompiledRegex& pattern,
@@ -239,8 +234,6 @@ std::optional<MatchRange> FindFirstRegex(std::string_view text,
   return MatchRange{range.start, range.end};
 }
 
-constexpr std::size_t kMaxMatchesPerRulePerLine = 8192;
-
 void FindAllRegex(std::string_view text,
                   const CompiledRegex& pattern,
                   std::size_t match_slot,
@@ -250,32 +243,36 @@ void FindAllRegex(std::string_view text,
   if (!pattern.valid() || text.empty()) {
     return;
   }
-
   auto& match_data = ReusableMatchData(pattern, match_slot);
-  if (!match_data.valid()) {
-    return;
+  if (match_data.valid()) {
+    AppendNonEmptyMatches(text, {.regex = &pattern, .slot = match_slot, .match_data = &match_data}, at_line_start,
+                          matches);
   }
+}
 
-  const std::uint32_t match_options = at_line_start ? 0u : PCRE2_NOTBOL;
-  for (std::size_t offset = 0;
-       offset <= text.size() && matches.size() < kMaxMatchesPerRulePerLine;) {
-    const int rc = pattern.Match(text, offset, match_data, match_options);
-    if (rc < 0) {
-      break;
-    }
-
-    util::RegexMatchRange range;
-    if (!pattern.CaptureRange(match_data, text.size(), &range)) {
-      break;
-    }
-    if (range.start >= range.end) {
-      offset = AdvanceToNextCodePoint(text, range.end);
-      continue;
-    }
-
-    matches.push_back(MatchRange{range.start, range.end});
-    offset = range.end;
+std::optional<MatchRange> FindFirstInTail(std::string_view line, std::size_t cursor, const RuleSearch& search,
+                                          LineRegexSearch* remembered) {
+  const bool skips = search.skip.regex->valid();
+  if (remembered == nullptr) {
+    return FindFirstRegex(line.substr(cursor), *search.pattern.regex, search.pattern.slot,
+                          skips ? search.skip.regex : nullptr, search.skip.slot, search.allow_zero_length, cursor == 0);
   }
+  if (!search.pattern.regex->valid()) {
+    return std::nullopt;
+  }
+  const auto slotted = [](const RuleRegexChoice& choice) {
+    return SlottedRegex{
+        .regex = choice.regex, .slot = choice.slot, .match_data = &ReusableMatchData(*choice.regex, choice.slot)};
+  };
+  const SlottedRegex pattern = slotted(search.pattern);
+  const std::optional<SlottedRegex> skip = skips ? std::optional(slotted(search.skip)) : std::nullopt;
+  std::optional<MatchRange> match = remembered->FirstInTail(cursor, pattern, skip.has_value() ? &*skip : nullptr);
+  if (!match.has_value() || match->start > match->end || (!search.allow_zero_length && match->start == match->end)) {
+    return std::nullopt;
+  }
+  match->start -= cursor;
+  match->end -= cursor;
+  return match;
 }
 
 bool RegexMatches(std::string_view text,
@@ -789,10 +786,11 @@ void ApplyPatternRules(const Registry& registry,
 std::optional<RegionStartMatch> FindEarliestRegionStart(const Registry& registry,
                                                         const Definition& definition,
                                                         std::uint32_t parent_region_id,
-                                                        std::string_view segment,
+                                                        std::string_view line,
+                                                        std::size_t cursor,
                                                         std::size_t search_limit,
-                                                        bool at_line_start,
-                                                        bool ascii_subject) {
+                                                        bool ascii_subject,
+                                                        LineRegexSearch* remembered) {
   std::optional<RegionStartMatch> best_match;
   const auto rule_it = definition.region_rule_indices_by_parent.find(parent_region_id);
   if (rule_it == definition.region_rule_indices_by_parent.end()) {
@@ -804,13 +802,11 @@ std::optional<RegionStartMatch> FindEarliestRegionStart(const Registry& registry
       continue;
     }
 
-    const RuleRegexChoice start =
-        ChooseRuleRegex(rule.start, rule.start_ascii, index, kRuleSlotStart, ascii_subject);
-    const RuleRegexChoice skip =
-        ChooseRuleRegex(rule.skip, rule.skip_ascii, index, kRuleSlotSkip, ascii_subject);
-    const std::optional<MatchRange> match = FindFirstRegex(
-        segment, *start.regex, start.slot, skip.regex->valid() ? skip.regex : nullptr, skip.slot,
-        false, at_line_start);
+    const std::optional<MatchRange> match = FindFirstInTail(
+        line, cursor,
+        {.pattern = ChooseRuleRegex(rule.start, rule.start_ascii, index, kRuleSlotStart, ascii_subject),
+         .skip = ChooseRuleRegex(rule.skip, rule.skip_ascii, index, kRuleSlotSkip, ascii_subject)},
+        remembered);
     if (!match.has_value() || match->start >= search_limit) {
       continue;
     }
@@ -837,6 +833,11 @@ void HighlightLineScoped(const Registry& registry,
   EnsureDefinitionCompiled(registry, definition_id);
 
   const bool ascii_line = util::IsAllAscii(line);
+  thread_local LineRegexSearch line_search;
+  LineRegexSearch* const remembered = line.size() > kLongestLineSearchedAfresh ? &line_search : nullptr;
+  if (remembered != nullptr) {
+    remembered->Begin(line);
+  }
 
   std::uint32_t stack[SyntaxState::kMaxRegionDepth] = {};
   std::size_t depth = std::min<std::size_t>(initial_depth, SyntaxState::kMaxRegionDepth);
@@ -872,14 +873,12 @@ void HighlightLineScoped(const Registry& registry,
     std::optional<MatchRange> end_match;
     if (region != nullptr) {
       const std::size_t region_rule_index = region_id - 1;
-      const RuleRegexChoice region_end = ChooseRuleRegex(region->end, region->end_ascii,
-                                                        region_rule_index, kRuleSlotEnd, ascii_line);
-      const RuleRegexChoice region_skip = ChooseRuleRegex(
-          region->skip, region->skip_ascii, region_rule_index, kRuleSlotSkip, ascii_line);
-      end_match = FindFirstRegex(tail, *region_end.regex, region_end.slot,
-                                 region_skip.regex->valid() ? region_skip.regex : nullptr,
-                                 region_skip.slot,
-                                 true, cursor == 0);
+      end_match = FindFirstInTail(
+          line, cursor,
+          {.pattern = ChooseRuleRegex(region->end, region->end_ascii, region_rule_index, kRuleSlotEnd, ascii_line),
+           .skip = ChooseRuleRegex(region->skip, region->skip_ascii, region_rule_index, kRuleSlotSkip, ascii_line),
+           .allow_zero_length = true},
+          remembered);
     }
     const bool closes_immediately = end_match.has_value() && end_match->start == 0;
     const std::size_t search_limit =
@@ -887,8 +886,8 @@ void HighlightLineScoped(const Registry& registry,
     const std::optional<RegionStartMatch> next_region =
         (closes_immediately || definition == nullptr)
             ? std::optional<RegionStartMatch>{}
-            : FindEarliestRegionStart(registry, *definition, region_id, tail, search_limit,
-                                      cursor == 0, ascii_line);
+            : FindEarliestRegionStart(registry, *definition, region_id, line, cursor, search_limit, ascii_line,
+                                      remembered);
     const std::size_t segment_end =
         next_region.has_value() ? next_region->match.start : search_limit;
 

@@ -635,6 +635,7 @@ set(MICROIDE_CORE_SOURCES
   src/editor/LineIndentScan.cpp
   src/editor/RowDecorationBuilder.cpp
   src/editor/ReloadLineMap.cpp
+  src/editor/LineRegexSearch.cpp
   src/editor/RuntimeSyntaxRegistry.cpp
   src/editor/ColumnSelection.cpp
   src/editor/ShapingActions.cpp
@@ -1593,6 +1594,7 @@ add_executable(microide_tests
   tests/ImeCompositionTests.cpp
   tests/EditorGroupStateTests.cpp
   tests/RowDecorationBuilderTests.cpp
+  tests/LineRegexSearchTests.cpp
   tests/RuntimeSyntaxSkipTests.cpp
   tests/LineIndentScanTests.cpp
   tests/PersistedRecordWriteQueueTests.cpp
@@ -2041,6 +2043,7 @@ if(MICROIDE_FUZZ)
     src/editor/TextViewportMultiCaret.cpp
     src/editor/TextViewportUndoHistory.cpp
     src/editor/TextViewportViewState.cpp
+    src/editor/LineRegexSearch.cpp
     src/editor/RuntimeSyntaxRegistry.cpp
     src/editor/SmartSelect.cpp
     src/editor/WordBoundary.cpp
@@ -2066,6 +2069,7 @@ if(MICROIDE_FUZZ)
     src/workspace/markdown/MarkdownRuns.cpp
     src/workspace/markdown/MarkdownSyntax.cpp
     src/editor/SyntaxHighlighter.cpp
+    src/editor/LineRegexSearch.cpp
     src/editor/RuntimeSyntaxRegistry.cpp
     src/util/Log.cpp
     src/util/StringUtil.cpp
@@ -2558,6 +2562,7 @@ add_executable(microide_diff_bench
   src/editor/LineIndentScan.cpp
   src/editor/RowDecorationBuilder.cpp
   src/editor/WelcomeView.cpp
+  src/editor/LineRegexSearch.cpp
   src/editor/RuntimeSyntaxRegistry.cpp
   src/editor/SyntaxHighlighter.cpp
   src/editor/TextDragDrop.cpp

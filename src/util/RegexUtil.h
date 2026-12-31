@@ -133,6 +133,10 @@ class CompiledRegex {
       }
       jit_fast_path_ = jit_rc == 0 && (!utf_mode_ || (options & kMatchInvalidUtf) != 0);
       code_ = std::shared_ptr<pcre2_code>(code, pcre2_code_free);
+      (void)pcre2_pattern_info(code, PCRE2_INFO_MAXLOOKBEHIND, &lookbehind_characters_);
+      depends_on_search_start_ = pattern.find("\\K") != std::string_view::npos ||
+                                 pattern.find("\\G") != std::string_view::npos ||
+                                 pattern.find("(*") != std::string_view::npos;
 
       if (pcre2_match_context* mctx = pcre2_match_context_create(nullptr); mctx != nullptr) {
         pcre2_set_match_limit(mctx, kRegexMatchLimit);
@@ -157,6 +161,8 @@ class CompiledRegex {
   bool valid() const { return code_ != nullptr; }
   const std::string& error() const { return error_; }
   bool utf_mode() const { return utf_mode_; }
+  std::size_t lookbehind_characters() const { return lookbehind_characters_; }
+  bool depends_on_search_start() const { return depends_on_search_start_; }
 
   RegexMatchData CreateMatchData() const {
     return RegexMatchData(valid() ? pcre2_match_data_create_from_pattern(code_.get(), nullptr)
@@ -332,6 +338,8 @@ class CompiledRegex {
   }
 
   bool utf_mode_ = false;
+  std::uint32_t lookbehind_characters_ = 0;
+  bool depends_on_search_start_ = false;
   bool jit_fast_path_ = false;
   bool ascii_jit_ = false;
   std::shared_ptr<pcre2_code> code_;

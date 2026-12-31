@@ -154,6 +154,7 @@ set(MICROIDE_MOBILE_SOURCES
   src/mobile/TerminalBridge.cpp
   src/mobile/TerminalKeys.cpp
   src/mobile/TerminalScreen.cpp
+  src/editor/LineRegexSearch.cpp
   src/editor/RuntimeSyntaxRegistry.cpp
   src/editor/SyntaxHighlighter.cpp
   src/workspace/markdown/MarkdownBlocks.cpp
