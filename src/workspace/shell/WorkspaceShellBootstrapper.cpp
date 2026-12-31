@@ -1113,16 +1113,13 @@ void WorkspaceShell::Bootstrapper::WireWorkspaceEdits() const {
           .notify_buffer_saved =
               [shell](const std::filesystem::path& path) { shell->NotifyPluginBufferSave(path); },
           .run_closed_file_edits_async =
-              [shell](std::vector<ClosedFileEditBucket> buckets) {
+              [shell](std::vector<ClosedFileEditBucket> buckets, WorkspaceEditService::DiskEditsDone done) {
                 project::FileWriteGate* gate = &shell->context_.current_project_state.write_gate();
                 shell->file_io_.writes.Begin(
-                    [shell, gate, buckets = std::move(buckets)]() -> project::FileWriteService::Continuation {
-                      if (!WorkspaceEditService::RunClosedFileEdits(buckets, *gate).any_failed) {
-                        return {};
-                      }
-                      return [shell] {
-                        shell->Notify(NotificationService::Tone::Error,
-                                      "The language server's changes to some closed files could not be written.");
+                    [gate, buckets = std::move(buckets),
+                     done = std::move(done)]() -> project::FileWriteService::Continuation {
+                      return [done, result = WorkspaceEditService::RunClosedFileEdits(buckets, *gate)] {
+                        done(result);
                       };
                     });
               },

@@ -30,6 +30,13 @@ struct ClosedFileEditBucket {
 
 class WorkspaceEditService {
  public:
+  struct DiskEditResult {
+    std::size_t files_written = 0;
+    std::size_t edits_applied = 0;
+    bool any_failed = false;
+  };
+  using DiskEditsDone = std::function<void(const DiskEditResult&)>;
+
   struct Operations {
     std::function<editor::TextViewport*()> active_editable_viewport;
     std::function<void()> reset_caret_blink;
@@ -38,7 +45,7 @@ class WorkspaceEditService {
     std::function<void(std::string detail)> confirm_rename_save;
     std::function<void(std::string message)> notify_error;
     std::function<void(const std::filesystem::path&)> notify_buffer_saved;
-    std::function<void(std::vector<ClosedFileEditBucket>)> run_closed_file_edits_async;
+    std::function<void(std::vector<ClosedFileEditBucket>, DiskEditsDone)> run_closed_file_edits_async;
     std::function<void(const std::filesystem::path&, const std::filesystem::path&)>
         reconcile_tabs_after_resource_rename;
     std::function<void(const editor::TextViewport&)> follow_applied_edit;
@@ -62,12 +69,6 @@ class WorkspaceEditService {
   void CommitPendingRename();
   void DiscardPendingRename() { pending_rename_.reset(); }
 
-  struct DiskEditResult {
-    std::size_t files_written = 0;
-    std::size_t edits_applied = 0;
-    bool any_failed = false;
-  };
-  DiskEditResult ApplyToClosedFiles(const std::vector<CodeActionEdit>& edits);
   static DiskEditResult RunClosedFileEdits(const std::vector<ClosedFileEditBucket>& buckets,
                                            project::FileWriteGate& gate);
 
@@ -92,6 +93,9 @@ class WorkspaceEditService {
   void FollowBufferEdit(const editor::TextViewport& edited, std::size_t before_line_count,
                         std::size_t first_changed_line);
   bool MayEditForServer(std::string_view uri) const;
+  void WriteClosedFiles(std::vector<ClosedFileEditBucket> buckets, DiskEditsDone done);
+  void WriteClosedFiles(std::vector<ClosedFileEditBucket> buckets);
+  void ShowRenamed(const std::string& new_name, std::size_t saved, bool any_skipped);
   bool IsOpen(const std::filesystem::path& normalized) const;
   std::vector<ClosedFileEditBucket> PrepareClosedFileBuckets(const std::vector<CodeActionEdit>& edits) const;
 

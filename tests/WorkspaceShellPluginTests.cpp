@@ -4397,7 +4397,7 @@ void TestWorkspaceShellACodeActionEditsFilesThatAreNotOpen() {
         WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
         Expect(WorkspaceShellTestAccess::ExecuteSelectedCodeAction(shell), "the action runs");
         Expect(editor.lines()[0] == "fixed", "the open file is changed");
-        Expect(ReadFile(closed) == "fixed\n", "and so is the closed one");
+        Await([&] { return ReadFile(closed) == "fixed\n"; }, "and so is the closed one");
       });
 }
 

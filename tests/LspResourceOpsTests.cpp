@@ -77,6 +77,37 @@ WorkspaceResourceOp Delete(std::filesystem::path path) {
   return WorkspaceResourceOp{.kind = Kind::Delete, .path = std::move(path)};
 }
 
+void TestARenameLeavesTheClosedFilesToTheWriter() {
+  Fixture fx;
+  WriteText(fx.At("a.rs"), "old\n");
+  std::vector<microide::workspace::ClosedFileEditBucket> handed_over;
+  WorkspaceEditService::DiskEditsDone done;
+  WorkspaceEditService::Operations ops;
+  ops.confirm_rename_save = [](std::string) {};
+  ops.request_frame = [] {};
+  ops.active_editable_viewport = []() -> microide::editor::TextViewport* { return nullptr; };
+  ops.reset_caret_blink = [] {};
+  ops.note_active_editable_edit = [] {};
+  ops.notify_error = [](std::string) {};
+  ops.run_closed_file_edits_async = [&](std::vector<microide::workspace::ClosedFileEditBucket> buckets,
+                                        WorkspaceEditService::DiskEditsDone when_done) {
+    handed_over = std::move(buckets);
+    done = std::move(when_done);
+  };
+  fx.service.Configure(fx.context, fx.lsp, std::move(ops));
+  fx.service.ApplyRename("new",
+                         {microide::workspace::CodeActionEdit{
+                             .path = fx.At("a.rs"), .range = {{0, 0}, {0, 3}}, .new_text = "new"}},
+                         {});
+  fx.service.CommitPendingRename();
+  Expect(handed_over.size() == 1 && ReadText(fx.At("a.rs")) == "old\n",
+         "the file nobody has open is written by the writer, not while the window waits");
+  done(WorkspaceEditService::RunClosedFileEdits(handed_over, fx.context.current_project_state.write_gate()));
+  Expect(ReadText(fx.At("a.rs")) == "new\n", "the writer applies the rename");
+  Expect(fx.context.current_project_state.panel.feedback.text == "Renamed to 'new' in 1 file",
+         "and its result is told: " + fx.context.current_project_state.panel.feedback.text);
+}
+
 void TestCreateRenameDeleteApplyInOrder() {
   Fixture fx;
   WriteText(fx.At("old.rs"), "mod a;\n");
@@ -292,6 +323,8 @@ void TestEmptyBatchIsASuccessfulNoOp() {
 }
 
 void RegisterLspResourceOpsTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "LspResourceOps/ARenameLeavesTheClosedFilesToTheWriter",
+          TestARenameLeavesTheClosedFilesToTheWriter);
   AddTest(tests, "LspResourceOps/CreateRenameDeleteApplyInOrder",
           TestCreateRenameDeleteApplyInOrder);
   AddTest(tests, "LspResourceOps/ReconcileFollowsApplyOrderNotOpKind",

@@ -350,16 +350,43 @@ void WorkspaceEditService::CommitPendingRename() {
     }
   }
 
-  const DiskEditResult disk = ApplyToClosedFiles(pending.edits);
-  saved += disk.files_written;
-
-  std::string feedback = "Renamed to '" + pending.new_name + "' in " + std::to_string(saved) +
-                         (saved == 1 ? " file" : " files");
-  if (any_skipped || disk.any_failed) {
-    feedback += " (some skipped)";
+  std::vector<ClosedFileEditBucket> closed = PrepareClosedFileBuckets(pending.edits);
+  if (closed.empty()) {
+    ShowRenamed(pending.new_name, saved, any_skipped);
+    return;
   }
-  state.panel.feedback.text = std::move(feedback);
+  WriteClosedFiles(std::move(closed), [this, saved, any_skipped, new_name = pending.new_name,
+                                       root = state.root](const DiskEditResult& disk) {
+    if (context_->current_project_state.root == root) {
+      ShowRenamed(new_name, saved + disk.files_written, any_skipped || disk.any_failed);
+    }
+    if (disk.any_failed) {
+      operations_.notify_error("Renaming to '" + new_name + "': some files could not be written.");
+    }
+  });
+}
+
+void WorkspaceEditService::ShowRenamed(const std::string& new_name, std::size_t saved, bool any_skipped) {
+  context_->current_project_state.panel.feedback.text =
+      "Renamed to '" + new_name + "' in " + std::to_string(saved) + (saved == 1 ? " file" : " files") +
+      (any_skipped ? " (some skipped)" : "");
   operations_.request_frame();
+}
+
+void WorkspaceEditService::WriteClosedFiles(std::vector<ClosedFileEditBucket> buckets, DiskEditsDone done) {
+  if (operations_.run_closed_file_edits_async) {
+    operations_.run_closed_file_edits_async(std::move(buckets), std::move(done));
+    return;
+  }
+  done(RunClosedFileEdits(buckets, context_->current_project_state.write_gate()));
+}
+
+void WorkspaceEditService::WriteClosedFiles(std::vector<ClosedFileEditBucket> buckets) {
+  WriteClosedFiles(std::move(buckets), [this](const DiskEditResult& disk) {
+    if (disk.any_failed) {
+      operations_.notify_error("The language server's changes to some closed files could not be written.");
+    }
+  });
 }
 
 bool WorkspaceEditService::IsOpen(const std::filesystem::path& normalized) const {
@@ -439,12 +466,6 @@ WorkspaceEditService::DiskEditResult WorkspaceEditService::RunClosedFileEdits(
   return result;
 }
 
-WorkspaceEditService::DiskEditResult WorkspaceEditService::ApplyToClosedFiles(
-    const std::vector<CodeActionEdit>& edits) {
-  return RunClosedFileEdits(PrepareClosedFileBuckets(edits),
-                            context_->current_project_state.write_gate());
-}
-
 bool WorkspaceEditService::ApplyFull(const std::vector<CodeActionEdit>& edits,
                                      const std::vector<WorkspaceResourceOp>& resource_ops) {
   bool any_applied = false;
@@ -459,8 +480,12 @@ bool WorkspaceEditService::ApplyFull(const std::vector<CodeActionEdit>& edits,
     return any_applied;
   }
   const bool open_applied = ApplyLspEdit(edits);
-  const DiskEditResult disk = ApplyToClosedFiles(edits);
-  return any_applied || open_applied || disk.files_written > 0;
+  std::vector<ClosedFileEditBucket> closed = PrepareClosedFileBuckets(edits);
+  const bool had_closed_edits = !closed.empty();
+  if (had_closed_edits) {
+    WriteClosedFiles(std::move(closed));
+  }
+  return any_applied || open_applied || had_closed_edits;
 }
 
 WorkspaceEditService::ResourceOpsResult WorkspaceEditService::ApplyResourceOps(
@@ -640,11 +665,7 @@ bool WorkspaceEditService::ApplyServerEdit(const LspClient& client, LspClient::W
   std::vector<ClosedFileEditBucket> buckets = PrepareClosedFileBuckets(flat);
   const bool had_closed_edits = !buckets.empty();
   if (had_closed_edits) {
-    if (operations_.run_closed_file_edits_async) {
-      operations_.run_closed_file_edits_async(std::move(buckets));
-    } else {
-      RunClosedFileEdits(buckets, context_->current_project_state.write_gate());
-    }
+    WriteClosedFiles(std::move(buckets));
   }
   if (open_rejected) {
     return false;
