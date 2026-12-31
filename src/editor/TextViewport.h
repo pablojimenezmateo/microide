@@ -37,6 +37,7 @@
 namespace microide::editor {
 
 namespace detail {
+class DisjointEditCapture;
 struct MultiCaretRemapSite;
 }
 
@@ -597,9 +598,14 @@ class TextViewport {
     last_applied_edit_revision_ = document_ != nullptr ? document_->content_revision : 0;
   }
   static ReversibleLineMoves LineMovesOfSites(std::span<const detail::MultiCaretRemapSite> sites_bottom_last);
-  void RecordLineMovesOfSites(HistoryEntry& aggregate, std::size_t edited_sites,
+  static ReversibleLineMoves LineMovesOfErasing(std::span<const std::size_t> ascending_lines);
+  void RecordLineMoves(HistoryEntry& aggregate, ReversibleLineMoves moves);
+  void RecordLineMovesOfSites(HistoryEntry& aggregate,
                               std::span<const detail::MultiCaretRemapSite> sites_bottom_last,
                               std::uint64_t base_revision);
+  void CommitSiteEdits(detail::DisjointEditCapture& capture, const ViewState& before_state,
+                       std::span<const detail::MultiCaretRemapSite> sites_bottom_last, std::uint64_t base_revision,
+                       const std::optional<CoalesceHint>& undo_as);
   void ClearLastAppliedEdit() {
     last_applied_edit_.reset();
     last_applied_line_moves_.clear();

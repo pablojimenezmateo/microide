@@ -556,6 +556,7 @@ bool TextViewport::TryMultiCaretPairInsert(char ch) {
   RetireRowInsets();
   const ViewState before_state = CaptureViewState();
   const std::vector<SecondaryCaret> carets_before = secondary_carets_;
+  const std::uint64_t edit_base_revision = document_->content_revision;
   std::optional<MultiSiteEdit> multi_site_edit;
   multi_site_edit.emplace(*this);
 
@@ -707,11 +708,8 @@ bool TextViewport::TryMultiCaretPairInsert(char ch) {
     return true;
   }
 
-  document_->placeholder = false;
-  document_->dirty = true;
-  HistoryEntry aggregate_entry = capture.Build(before_state, CaptureViewState());
-  PushHistoryEntry(std::move(aggregate_entry),
-                   MultiCaretCoalesceHint(MultiCaretEditKind::Insert, std::string_view(&ch, 1)));
+  CommitSiteEdits(capture, before_state, sites, edit_base_revision,
+                  MultiCaretCoalesceHint(MultiCaretEditKind::Insert, std::string_view(&ch, 1)));
   return true;
 }
 

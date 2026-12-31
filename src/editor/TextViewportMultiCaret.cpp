@@ -261,14 +261,33 @@ ReversibleLineMoves TextViewport::LineMovesOfSites(std::span<const detail::Multi
   return moves;
 }
 
-void TextViewport::RecordLineMovesOfSites(HistoryEntry& aggregate, std::size_t edited_sites,
+void TextViewport::RecordLineMovesOfSites(HistoryEntry& aggregate,
                                           std::span<const detail::MultiCaretRemapSite> sites_bottom_last,
                                           std::uint64_t base_revision) {
-  if (!aggregate.is_multi_range() && edited_sites <= 1) {
+  if (!aggregate.is_multi_range() &&
+      std::ranges::count_if(sites_bottom_last, &detail::MultiCaretRemapSite::has_edit) <= 1) {
     SetLastAppliedEditFromEntry(aggregate, true, base_revision);
     return;
   }
-  aggregate.site_line_moves = LineMovesOfSites(sites_bottom_last);
+  RecordLineMoves(aggregate, LineMovesOfSites(sites_bottom_last));
+}
+
+void TextViewport::CommitSiteEdits(detail::DisjointEditCapture& capture, const ViewState& before_state,
+                                   std::span<const detail::MultiCaretRemapSite> sites_bottom_last,
+                                   std::uint64_t base_revision, const std::optional<CoalesceHint>& undo_as) {
+  document_->placeholder = false;
+  document_->dirty = true;
+  HistoryEntry aggregate = capture.Build(before_state, CaptureViewState());
+  RecordLineMovesOfSites(aggregate, sites_bottom_last, base_revision);
+  if (undo_as.has_value()) {
+    PushHistoryEntry(std::move(aggregate), *undo_as);
+  } else {
+    document_->undo_history.ClearRedo();
+  }
+}
+
+void TextViewport::RecordLineMoves(HistoryEntry& aggregate, ReversibleLineMoves moves) {
+  aggregate.site_line_moves = std::move(moves);
   ClearLastAppliedEdit();
   last_applied_line_moves_ = aggregate.site_line_moves.forward;
   last_applied_edit_revision_ = document_->content_revision;
@@ -618,22 +637,9 @@ bool TextViewport::ApplyMultiCaretEdit(MultiCaretEditKind kind, std::string_view
     EnsureCursorVisible();
     return false;
   }
-  document_->placeholder = false;
-  document_->dirty = true;
   EnsureCursorVisible();
-
-  HistoryEntry aggregate_entry = capture.Build(before_state, CaptureViewState());
-  std::size_t edited_region_count = 0;
-  for (const std::optional<PlannedCaretEdit>& plan : planned) {
-    if (plan.has_value()) ++edited_region_count;
-  }
-  RecordLineMovesOfSites(aggregate_entry, edited_region_count, sites, edit_base_revision);
-  if (record_undo) {
-    PushHistoryEntry(std::move(aggregate_entry),
-                     MultiCaretCoalesceHint(kind, insert_text));
-  } else {
-    document_->undo_history.ClearRedo();
-  }
+  CommitSiteEdits(capture, before_state, sites, edit_base_revision,
+                  record_undo ? std::optional(MultiCaretCoalesceHint(kind, insert_text)) : std::nullopt);
   return true;
 }
 

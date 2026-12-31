@@ -909,7 +909,7 @@ bool TextViewport::DeleteCurrentLine() {
         std::move(before_lines), before_state,
         document_->lines.SliceLinesBlob(after_lines_start, after_lines_end), CaptureViewState());
     aggregate_entry.start_line += before_lines_start;
-    ClearLastAppliedEdit();
+    RecordLineMoves(aggregate_entry, LineMovesOfErasing(lines_to_delete));
     PushHistoryEntry(std::move(aggregate_entry));
     return true;
   }
@@ -942,18 +942,40 @@ bool TextViewport::DeleteCurrentLine() {
                         "", true);
 }
 
+namespace {
+
+struct LineRun {
+  std::size_t first = 0;
+  std::size_t count = 0;
+};
+
+LineRun TakeLastRun(std::span<const std::size_t>& ascending_lines) {
+  std::size_t begin = ascending_lines.size() - 1;
+  while (begin > 0 && ascending_lines[begin - 1] + 1 == ascending_lines[begin]) {
+    --begin;
+  }
+  const LineRun run{.first = ascending_lines[begin], .count = ascending_lines.size() - begin};
+  ascending_lines = ascending_lines.first(begin);
+  return run;
+}
+
+}
+
+ReversibleLineMoves TextViewport::LineMovesOfErasing(std::span<const std::size_t> ascending_lines) {
+  ReversibleLineMoves moves;
+  while (!ascending_lines.empty()) {
+    const LineRun run = TakeLastRun(ascending_lines);
+    moves.AppendEdit(SelectionRange{TextPosition{run.first, 0}, TextPosition{run.first + run.count, 0}}, 0, 0);
+  }
+  return moves;
+}
+
 void TextViewport::EraseLines(std::span<const std::size_t> ascending_lines) {
-  for (std::size_t end = ascending_lines.size(); end > 0;) {
-    std::size_t begin = end - 1;
-    while (begin > 0 && ascending_lines[begin - 1] + 1 == ascending_lines[begin]) {
-      --begin;
-    }
-    const std::size_t first = ascending_lines[begin];
-    const std::size_t count = end - begin;
-    document_->lines.ReplaceLineRange(first, count, LineBlob{});
-    InvalidateDerivedCaches(InvalidationReason::ContentEdit, first,
-                            ContentSplice{.removed = count, .inserted = 0});
-    end = begin;
+  while (!ascending_lines.empty()) {
+    const LineRun run = TakeLastRun(ascending_lines);
+    document_->lines.ReplaceLineRange(run.first, run.count, LineBlob{});
+    InvalidateDerivedCaches(InvalidationReason::ContentEdit, run.first,
+                            ContentSplice{.removed = run.count, .inserted = 0});
   }
   if (document_->lines.empty()) {
     document_->lines.PushBackLine("");

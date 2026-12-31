@@ -621,6 +621,41 @@ void TestTheSelectedBreakpointRowFollowsItsBreakpoint() {
          "a removed row hands the selection to a row that is there");
 }
 
+void TestBreakpointsFollowLinesDeletedAndTypedOverAtTwoCarets() {
+  microide::workspace::WorkspaceContext context;
+  microide::workspace::DebugService service;
+  service.Configure(context, microide::workspace::DebugService::Operations{});
+  auto& store = context.current_project_state.breakpoint_store;
+  const std::filesystem::path path = "/p/main.cpp";
+  microide::editor::TextViewport viewport;
+  viewport.LoadContent("l0\nl1\nl2\nl3\nl4\nl5\nl6\nl7", path);
+  store.Set(path, 6);
+  const auto expect_at = [&](std::size_t line, const std::string& when) {
+    const std::vector<microide::editor::Breakpoint>& held = *store.FindByPath(path);
+    Expect(held.size() == 1 && held.front().line == line && viewport.lines()[line].ends_with("l6"),
+           "the breakpoint is on l6 " + when + ", got line " + std::to_string(held.empty() ? 99 : held.front().line));
+  };
+  (void)service.ShiftBreakpointsForViewportEdit(viewport);
+
+  viewport.MoveCursorTo(1, 0);
+  viewport.SetSecondaryCarets({{3, 0}});
+  Expect(viewport.DeleteCurrentLine() && viewport.lines().size() == 6, "a line goes at each caret");
+  (void)service.ShiftBreakpointsForViewportEdit(viewport);
+  expect_at(4, "after Delete Line");
+  Expect(viewport.Undo(), "the deletion is undone");
+  (void)service.ShiftBreakpointsForViewportEdit(viewport);
+  expect_at(6, "after its undo");
+
+  viewport.SetSecondaryCarets({});
+  viewport.MoveCursorTo(0, 1);
+  viewport.MoveCursorTo(1, 1, true);
+  viewport.SetSecondaryCaretsWithRanges(std::vector<microide::editor::SelectionRange>{{{3, 1}, {4, 1}}});
+  viewport.InsertCharacter('x');
+  Expect(viewport.lines().size() == 6, "a character typed over two selections joins their lines");
+  (void)service.ShiftBreakpointsForViewportEdit(viewport);
+  expect_at(4, "after typing over them");
+}
+
 void TestBreakpointsFollowAMultiCaretEditAndItsUndo() {
   microide::workspace::WorkspaceContext context;
   microide::workspace::DebugService service;
@@ -4168,6 +4203,8 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
           TestBreakpointsFollowTheUndoOfCaretsInsideAnUndoGroup);
   AddTest(tests, "DebugService/BreakpointsFollowTheUndoOfDeletesAtCaretsOnNeighbouringLines",
           TestBreakpointsFollowTheUndoOfDeletesAtCaretsOnNeighbouringLines);
+  AddTest(tests, "DebugService/BreakpointsFollowLinesDeletedAndTypedOverAtTwoCarets",
+          TestBreakpointsFollowLinesDeletedAndTypedOverAtTwoCarets);
   AddTest(tests, "DebugService/BreakpointsFollowAMultiCaretEditAndItsUndo",
           TestBreakpointsFollowAMultiCaretEditAndItsUndo);
   AddTest(tests, "DebugService/SessionLaunchHandshakeOrder",
