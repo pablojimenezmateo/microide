@@ -8,8 +8,8 @@ namespace microide::project::remote {
 namespace {
 
 void Pad(std::string& line, std::size_t column) {
-  if (line.size() < column) {
-    line.append(column - line.size(), ' ');
+  if (const std::size_t width = DisplayColumns(line); width < column) {
+    line.append(column - width, ' ');
   } else {
     line.push_back(' ');
   }

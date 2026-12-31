@@ -561,6 +561,15 @@ void TestStatusTableAndFigureWords() {
                  "    \xe2\x80\xa6  180 MB" &&
              remote::FormatFigureColumns(remote::ActivityFigures{}).empty(),
          "figures in two right-aligned columns; a first sample's share is a placeholder, no figures are nothing");
+  const auto pid_column = [](const char* cwd) {
+    remote::ServerStatus status;
+    status.terminals = remote::ServerTerminals{
+        .rows = {remote::ServerTerminal{.handle = 1, .root = "/repo", .cwd = cwd, .command = {}, .pid = 7}}};
+    const std::string table = remote::FormatServerStatusTable(status);
+    const std::size_t line = table.find("terminal #1");
+    return remote::DisplayColumns(std::string_view(table).substr(line, table.find("pid 7") - line));
+  };
+  Expect(pid_column("/repo/a\xc3\xb1o") == pid_column("/repo/ano"), "the table's columns line up under any name");
   Expect(remote::PadLeft("\xe2\x80\xa6", 3) == "  \xe2\x80\xa6" && remote::PadRight("a\xc2\xb7", 4) == "a\xc2\xb7  " &&
              remote::PadLeft("wide", 2) == "wide",
          "padding counts characters, not bytes");
