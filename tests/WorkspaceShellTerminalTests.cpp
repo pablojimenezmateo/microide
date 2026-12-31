@@ -2531,6 +2531,83 @@ std::string TerminalScreenText(microide::terminal::TerminalSession& session) {
   return text;
 }
 
+struct MouseProgramFixture {
+  TemporaryDirectory temp_dir;
+  WorkspaceShell shell;
+  microide::terminal::TerminalSession* session = nullptr;
+
+  MouseProgramFixture() {
+    const std::filesystem::path root = temp_dir.path() / "project";
+    WriteFile(root / "a.txt", "one two\nthree four\nfive six\n");
+    WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+    WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+    WorkspaceShellTestAccess::OpenFile(shell, root / "a.txt");
+    WorkspaceShellTestAccess::EnsureTerminalTab(shell);
+    session = &WorkspaceShellTestAccess::ActiveTerminalSession(shell);
+    TerminalSessionTestAccess::Reset(*session, 24, 80);
+    TerminalSessionTestAccess::SetRunning(*session, true);
+    TerminalSessionTestAccess::AppendOutput(*session, "\x1b[?1002h\x1b[?1006h");
+    TerminalSessionTestAccess::ClearSentBytes(*session);
+  }
+
+  SDL_FPoint EditorPoint() {
+    const SDL_FRect surface = WorkspaceShellTestAccess::GroupEditorSurfaceRect(shell, 0);
+    return SDL_FPoint{surface.x + surface.w * 0.5f, surface.y + 30.0f};
+  }
+  std::string Sent() const { return TerminalSessionTestAccess::SentBytes(*session); }
+};
+
+void TestADragFromTheEditorEndsWhereverItIsReleased() {
+  MouseProgramFixture fixture;
+  const SDL_FPoint from = fixture.EditorPoint();
+  const SDL_FPoint over = WorkspaceShellTestAccess::TerminalCellPoint(fixture.shell, 3, 5);
+  (void)SendMouseDown(fixture.shell, from.x, from.y, SDL_BUTTON_LEFT);
+  const auto& interaction = WorkspaceShellTestAccess::InteractionState_(fixture.shell);
+  Expect(interaction.mouse_selecting, "the press starts a selection in the editor");
+  (void)SendMouseMotion(fixture.shell, over.x, over.y, SDL_BUTTON_LMASK);
+  (void)SendMouseUp(fixture.shell, over.x, over.y, SDL_BUTTON_LEFT);
+  Expect(!interaction.mouse_selecting && !interaction.selection_autoscroll_active(),
+         "the release over a program that uses the mouse ends the editor's selection");
+  Expect(fixture.Sent().empty(), "and the program hears nothing of a press it never got: " + fixture.Sent());
+}
+
+void TestAPressInAProgramIsReleasedWhereverThePointerGoes() {
+  MouseProgramFixture fixture;
+  const SDL_FPoint cell = WorkspaceShellTestAccess::TerminalCellPoint(fixture.shell, 3, 5);
+  const SDL_FPoint outside = fixture.EditorPoint();
+  (void)SendMouseDown(fixture.shell, cell.x, cell.y, SDL_BUTTON_LEFT);
+  Expect(fixture.Sent() == "\x1b[<0;6;4M", "the program gets the press: " + fixture.Sent());
+  TerminalSessionTestAccess::ClearSentBytes(*fixture.session);
+  Expect(SendMouseUp(fixture.shell, outside.x, outside.y, SDL_BUTTON_LEFT), "the release is handled");
+  Expect(fixture.Sent() == "\x1b[<0;6;4m", "and the release, at the last cell it was over: " + fixture.Sent());
+}
+
+void TestTheTerminalFindWidgetTakesItsClicksFromTheProgram() {
+  MouseProgramFixture fixture;
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(1280, 720);
+  WorkspaceShellTestAccess::TerminalFind(fixture.shell).Open(nullptr);
+  fixture.shell.Render(canvas.renderer(), 1280, 720);
+  const SDL_FRect close = WorkspaceShellTestAccess::TerminalFindCloseButton(fixture.shell);
+  Expect(close.w > 0.0f, "the find widget shows");
+  TerminalSessionTestAccess::ClearSentBytes(*fixture.session);
+  (void)SendMouseDown(fixture.shell, close.x + close.w * 0.5f, close.y + close.h * 0.5f, SDL_BUTTON_LEFT);
+  Expect(!WorkspaceShellTestAccess::TerminalFind(fixture.shell).visible() && fixture.Sent().empty(),
+         "its close button closes it, and the program below hears nothing: " + fixture.Sent());
+}
+
+void TestThePanelDividerStaysUnderThePointer() {
+  MouseProgramFixture fixture;
+  const SDL_FRect panel = WorkspaceShellTestAccess::CurrentLayout(fixture.shell).bottom_panel;
+  const float x = panel.x + panel.w * 0.5f;
+  (void)SendMouseDown(fixture.shell, x, panel.y, SDL_BUTTON_LEFT);
+  (void)SendMouseMotion(fixture.shell, x, panel.y - 1.0f, SDL_BUTTON_LMASK);
+  const float dragged = WorkspaceShellTestAccess::CurrentLayout(fixture.shell).bottom_panel.y;
+  Expect(std::abs(dragged - (panel.y - 1.0f)) < 1.0f,
+         "a one pixel drag moves the edge one pixel: " + std::to_string(panel.y) + " to " + std::to_string(dragged));
+  (void)SendMouseUp(fixture.shell, x, panel.y - 1.0f, SDL_BUTTON_LEFT);
+}
+
 void TestWorkspaceShellTerminalExitMarkerSurvivesOpenEscape() {
   WorkspaceShell shell;
   WorkspaceShellTestAccess::EnsureTerminalTab(shell);
@@ -4030,6 +4107,14 @@ void TestEveryTerminalTheUserAsksForSaysWhyItCouldNotStart() {
 }
 
 void RegisterWorkspaceShellTerminalTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "WorkspaceShell/ADragFromTheEditorEndsWhereverItIsReleased",
+          TestADragFromTheEditorEndsWhereverItIsReleased);
+  AddTest(tests, "WorkspaceShell/APressInAProgramIsReleasedWhereverThePointerGoes",
+          TestAPressInAProgramIsReleasedWhereverThePointerGoes);
+  AddTest(tests, "WorkspaceShell/TheTerminalFindWidgetTakesItsClicksFromTheProgram",
+          TestTheTerminalFindWidgetTakesItsClicksFromTheProgram);
+  AddTest(tests, "WorkspaceShell/ThePanelDividerStaysUnderThePointer",
+          TestThePanelDividerStaysUnderThePointer);
   AddTest(tests, "WorkspaceShell/ScrollbackSettingReachesEveryProject",
           TestWorkspaceShellScrollbackSettingReachesEveryProject);
   AddTest(tests, "TerminalPanel/EveryTerminalTheUserAsksForSaysWhyItCouldNotStart",

@@ -1047,6 +1047,13 @@
   static TerminalFindService& TerminalFind(WorkspaceShell& shell) {
     return shell.terminal_find_service_;
   }
+  static SDL_FRect TerminalFindCloseButton(const WorkspaceShell& shell) {
+    const auto& panel = shell.prepare_cached_bottom_panel_vm_;
+    return panel.has_value() && panel->find_visible ? panel->find.fw.close_button : SDL_FRect{};
+  }
+  static int GroupTabScrollIndex(const WorkspaceShell& shell, std::size_t group_index) {
+    return shell.context_.current_project_state.editor_groups.at(group_index).tab_scroll_index;
+  }
   static void RefreshTerminalFind(WorkspaceShell& shell) {
     shell.terminal_find_service_.Refresh(shell.ActiveTerminalPane());
   }

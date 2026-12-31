@@ -666,6 +666,7 @@ bool WorkspaceShell::ProbeWelcomeSurface(const editor::WelcomeViewModel** model_
 }
 
 void WorkspaceShell::AbandonPointerGestures() {
+  MakePanelMouseCoordinator().ReleaseProgramButtons();
   ClearDragState();
   context_.interaction_state.single_line_drag_surface = TextInputSurface::None;
   context_.interaction_state.mouse_selecting = false;

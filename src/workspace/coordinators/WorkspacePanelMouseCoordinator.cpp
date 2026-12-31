@@ -110,7 +110,12 @@ bool PanelMouseCoordinator::HandleButtonDown(const SDL_Event& event, const Works
   if (visible && press.left() && (GrabRowScrollbar(press, layout) || GrabPluginSurfaceScrollbar(press, layout))) {
     return true;
   }
-  if (HandleMouseCaptureButton(event, true)) {
+  if (visible && press.left() && operations_.terminal_find_mouse_down &&
+      operations_.terminal_find_mouse_down(press.x, press.y)) {
+    state_.surface.focus = FocusTarget::Panel;
+    return true;
+  }
+  if (PressInProgram(event)) {
     return true;
   }
   if (!visible || !Contains(layout.bottom_panel, press.x, press.y)) {
@@ -118,10 +123,6 @@ bool PanelMouseCoordinator::HandleButtonDown(const SDL_Event& event, const Works
   }
   if (!press.left()) {
     return in_content && PressTerminalOtherButton(press);
-  }
-  if (operations_.terminal_find_mouse_down && operations_.terminal_find_mouse_down(press.x, press.y)) {
-    state_.surface.focus = FocusTarget::Panel;
-    return true;
   }
   if (TerminalPaneState* pane = ActivePanelTerminalPane()) {
     if (in_content && OpenTerminalLink(press)) {
@@ -341,7 +342,7 @@ bool PanelMouseCoordinator::OpenOutputReference(const PanelPress& press, const W
 }
 
 bool PanelMouseCoordinator::HandleButtonUp(const SDL_Event& event) {
-  if (HandleMouseCaptureButton(event, false)) {
+  if (ReleaseInProgram(event)) {
     return true;
   }
 
@@ -386,7 +387,8 @@ bool PanelMouseCoordinator::HandleDrag(const SDL_Event& event,
     if (!window_rect.has_value()) {
       return false;
     }
-    const float desired_height = window_rect->h - static_cast<float>(event.motion.y);
+    const float desired_height =
+        layout.bottom_panel.y + layout.bottom_panel.h - static_cast<float>(event.motion.y);
     state_.panel.height = operations_.clamp_bottom_panel_height(desired_height, window_rect->h);
     return true;
   }
@@ -439,7 +441,10 @@ bool PanelMouseCoordinator::HandleMotion(const SDL_Event& event) {
   if (auto* terminal_tab = ActivePanelTerminalPane()) {
     const bool buttons_down =
         (event.motion.state & (SDL_BUTTON_LMASK | SDL_BUTTON_MMASK | SDL_BUTTON_RMASK)) != 0;
-    if (ProgramOwnsPointer(*terminal_tab) &&
+    ProgramMousePress& held = interaction_state_.program_press;
+    const bool pressed_elsewhere =
+        buttons_down && (held.buttons == 0 || held.pane_serial != terminal_tab->serial);
+    if (!pressed_elsewhere && ProgramOwnsPointer(*terminal_tab) &&
         terminal_tab->session.WantsMouseMotionCapture(buttons_down)) {
       if (const auto viewport_position =
               operations_.terminal_viewport_position_for_point(event.motion.x, event.motion.y);
@@ -453,6 +458,8 @@ bool PanelMouseCoordinator::HandleMotion(const SDL_Event& event) {
         } else if ((event.motion.state & SDL_BUTTON_RMASK) != 0) {
           button = terminal::TerminalSession::MouseButton::Right;
         }
+        held.row = viewport_position->row;
+        held.column = viewport_position->column;
         services_.terminal_panel.ClearTerminalSelection();
         terminal_tab->session.SendMouseMotion(button, viewport_position->row,
                                               viewport_position->column,
@@ -629,7 +636,7 @@ TerminalPaneState* PanelMouseCoordinator::ActivePanelTerminalPane() {
                                                             : nullptr;
 }
 
-bool PanelMouseCoordinator::HandleMouseCaptureButton(const SDL_Event& event, bool pressed) {
+bool PanelMouseCoordinator::PressInProgram(const SDL_Event& event) {
   auto* terminal_tab = ActivePanelTerminalPane();
   if (terminal_tab == nullptr) {
     return false;
@@ -645,11 +652,49 @@ bool PanelMouseCoordinator::HandleMouseCaptureButton(const SDL_Event& event, boo
   }
 
   services_.terminal_panel.ClearTerminalSelection();
-  terminal_tab->session.SendMouseButton(mouse_button, pressed, viewport_position->row,
+  terminal_tab->session.SendMouseButton(mouse_button, true, viewport_position->row,
                                         viewport_position->column,
                                         render::ToKeyModifiers(interaction_state_.key_modifiers));
+  ProgramMousePress& held = interaction_state_.program_press;
+  if (held.pane_serial != terminal_tab->serial) {
+    held = ProgramMousePress{.pane_serial = terminal_tab->serial};
+  }
+  held.buttons |= SDL_BUTTON_MASK(event.button.button);
+  held.row = viewport_position->row;
+  held.column = viewport_position->column;
   state_.surface.focus = FocusTarget::Panel;
   return true;
+}
+
+bool PanelMouseCoordinator::ReleaseInProgram(const SDL_Event& event) {
+  ProgramMousePress& held = interaction_state_.program_press;
+  if ((held.buttons & SDL_BUTTON_MASK(event.button.button)) == 0) {
+    return false;
+  }
+  if (const auto position = operations_.terminal_viewport_position_for_point(event.button.x, event.button.y);
+      position.has_value()) {
+    held.row = position->row;
+    held.column = position->column;
+  }
+  SendProgramRelease(event.button.button);
+  return true;
+}
+
+void PanelMouseCoordinator::SendProgramRelease(Uint8 button) {
+  ProgramMousePress& held = interaction_state_.program_press;
+  held.buttons &= ~SDL_BUTTON_MASK(button);
+  if (TerminalPaneState* pane = ActivePanelTerminalPane(); pane != nullptr && pane->serial == held.pane_serial) {
+    pane->session.SendMouseButton(operations_.terminal_mouse_button_for_sdl(button), false, held.row, held.column,
+                                  render::ToKeyModifiers(interaction_state_.key_modifiers));
+  }
+}
+
+void PanelMouseCoordinator::ReleaseProgramButtons() {
+  for (const Uint8 button : {SDL_BUTTON_LEFT, SDL_BUTTON_MIDDLE, SDL_BUTTON_RIGHT}) {
+    if ((interaction_state_.program_press.buttons & SDL_BUTTON_MASK(button)) != 0) {
+      SendProgramRelease(button);
+    }
+  }
 }
 
 PanelMouseCoordinator& WorkspaceShell::MakePanelMouseCoordinator() {

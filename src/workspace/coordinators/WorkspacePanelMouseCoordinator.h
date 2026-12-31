@@ -65,6 +65,7 @@ class PanelMouseCoordinator {
   bool HandleResizeButtonDown(const SDL_Event& event, const WorkspaceLayout& layout);
   bool HandleButtonDown(const SDL_Event& event, const WorkspaceLayout& layout);
   bool HandleButtonUp(const SDL_Event& event);
+  void ReleaseProgramButtons();
   bool HandleDrag(const SDL_Event& event, const WorkspaceLayout& layout);
   bool HandleMotion(const SDL_Event& event);
   bool HandleWheel(const SDL_Event& event,
@@ -99,7 +100,9 @@ class PanelMouseCoordinator {
                   const terminal::TerminalLine* line) const;
   bool OpenOutputReference(const PanelPress& press, const WorkspaceLayout& layout);
   float PanelPixelsPerScrollRow(const WorkspaceLayout& layout);
-  bool HandleMouseCaptureButton(const SDL_Event& event, bool pressed);
+  bool PressInProgram(const SDL_Event& event);
+  bool ReleaseInProgram(const SDL_Event& event);
+  void SendProgramRelease(Uint8 button);
   bool ProgramOwnsPointer(const TerminalPaneState& pane) const;
   TerminalPaneState* ActivePanelTerminalPane();
 

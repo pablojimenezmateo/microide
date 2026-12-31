@@ -162,6 +162,13 @@ struct TabSlideState {
   }
 };
 
+struct ProgramMousePress {
+  std::uint64_t pane_serial = 0;
+  std::uint32_t buttons = 0;
+  std::size_t row = 0;
+  std::size_t column = 0;
+};
+
 struct InteractionState {
   struct CaretHover {
     bool active = false;
@@ -178,6 +185,7 @@ struct InteractionState {
   std::uint32_t desktop_notifications_posted = 0;
   SDL_Keymod key_modifiers = SDL_KMOD_NONE;
   bool mouse_selecting = false;
+  ProgramMousePress program_press;
   DragTarget drag_target = DragTarget::None;
   float drag_scrollbar_offset = 0.0f;
   std::uint8_t drag_editor_split_node = 0;
