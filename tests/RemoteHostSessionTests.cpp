@@ -112,6 +112,15 @@ struct StateLog {
     std::lock_guard lock(mutex);
     return std::find(states.begin(), states.end(), state) != states.end();
   }
+  std::size_t Count() {
+    std::lock_guard lock(mutex);
+    return states.size();
+  }
+  bool TriedSince(std::size_t first) {
+    std::lock_guard lock(mutex);
+    return std::any_of(states.begin() + static_cast<std::ptrdiff_t>(first), states.end(),
+                       [](State state) { return state != State::Offline; });
+  }
   std::string Error() {
     std::lock_guard lock(mutex);
     return last_error;
@@ -161,6 +170,9 @@ void TestTheShownInstallCommandInstallsWhenPasted() {
   StateLog log;
   RemoteHostSession::Config config = host.Config();
   config.install = false;
+  const std::filesystem::path binary = host.dir.scratch() / "a-server";
+  WriteFile(binary, "a server");
+  config.server_binary = [binary](std::string_view) { return binary; };
   RemoteHostSession session(config, log.Listener());
   session.Connect();
   Await([&] { return log.Error().find("install it with: ") != std::string::npos; },
@@ -533,6 +545,43 @@ void TestALinkThatDiesAsSoonAsItIsUpIsNotReconnectedWithoutAPause() {
          "and the wait says why it was lost: " + shown_while_offline);
 }
 
+void TestAReconnectAskedForWhileOfflineKeepsRetrying() {
+  FakeHost host;
+  StateLog log;
+  const std::filesystem::path down = host.home / "down";
+  RemoteHostSession::Config config = host.Config();
+  config.ssh.insert(config.ssh.begin(), {"sh", "-c", "[ ! -e \"$0\" ] || exit 255; exec \"$@\"", down.string()});
+  config.min_backoff = std::chrono::hours(1);
+  config.max_backoff = std::chrono::hours(1);
+  RemoteHostSession session(config, log.Listener());
+  session.Connect();
+  AwaitState(session, State::Ready, [&] { return "ready: " + log.Error(); });
+  WriteFile(down, "");
+  session.connection()->client()->peer().Fail("simulated link death");
+  AwaitState(session, State::Offline, "the host cannot be reached");
+  const std::size_t asked_at = log.Count();
+  session.Connect();
+  Await([&] { return log.TriedSince(asked_at) && session.status().state == State::Offline; },
+        "the asked attempt fails too, and the session goes on waiting to try again");
+}
+
+void TestAnUploadCutShortKeepsTheServerThatWorks() {
+  TemporaryDirectory home;
+  const std::filesystem::path installed =
+      home.path() / std::string(remote::ServerInstallDirectory()) / "microide-server";
+  WriteFile(installed, "the server that works");
+  const platform::SubprocessResult result = platform::RunSubprocess(
+      {"sh", "-c", std::string(remote::ServerInstallScript()), std::string(remote::ServerInstallDirectory()), "100"},
+      platform::SubprocessOptions{.stdin_text = "half of it",
+                                  .environment_overrides = {{"HOME", home.path().string()}},
+                                  .timeout_ms = 20000});
+  Expect(!result.success() && result.stderr_text.find("cut short") != std::string::npos,
+         "an upload that ends early is an error: " + result.stderr_text);
+  Expect(ReadFile(installed) == "the server that works", "and leaves the installed server alone");
+  Expect(std::distance(std::filesystem::directory_iterator(installed.parent_path()), {}) == 1,
+         "with no staging file beside it");
+}
+
 void TestAReconnectRequestDoesNotHideALinkThatDied() {
   FakeHost host;
   RemoteHostSession* live = nullptr;
@@ -899,7 +948,8 @@ void TestConcurrentInstallsOnOneHostAllSucceed() {
   for (int i = 0; i < 8; ++i) {
     installs.emplace_back([&] {
       const platform::SubprocessResult result = platform::RunSubprocess(
-          {"sh", "-c", std::string(remote::ServerInstallScript()), std::string(remote::ServerInstallDirectory())},
+          {"sh", "-c", std::string(remote::ServerInstallScript()), std::string(remote::ServerInstallDirectory()),
+           std::to_string(binary.size())},
           platform::SubprocessOptions{.stdin_text = binary,
                                       .environment_overrides = {{"HOME", home.path().string()}},
                                       .timeout_ms = 20000});
@@ -930,6 +980,10 @@ void TestConcurrentInstallsOnOneHostAllSucceed() {
 }
 
 void RegisterRemoteHostSessionTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "RemoteHostSession/AReconnectAskedForWhileOfflineKeepsRetrying",
+          TestAReconnectAskedForWhileOfflineKeepsRetrying);
+  AddTest(tests, "RemoteHostSession/AnUploadCutShortKeepsTheServerThatWorks",
+          TestAnUploadCutShortKeepsTheServerThatWorks);
   AddTest(tests, "RemoteServerCommand/TheServerChainIsOneShellCommand", TestTheServerChainIsOneShellCommand);
   AddTest(tests, "RemoteHostSession/TheShownInstallCommandInstallsWhenPasted",
           TestTheShownInstallCommandInstallsWhenPasted);

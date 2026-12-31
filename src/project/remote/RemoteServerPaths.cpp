@@ -41,7 +41,8 @@ std::filesystem::path DefaultServerSocketDir(const std::filesystem::path& home) 
 
 std::string_view ServerInstallScript() {
   return "umask 077 && d=\"$HOME/$0\" && mkdir -p \"$d\" && t=\"$d/.microide-server.tmp.$$\" && "
-         "{ cat > \"$t\" && chmod 700 \"$t\" && mv -f \"$t\" \"$d/microide-server\" || "
+         "{ cat > \"$t\" && { [ -z \"$1\" ] || [ \"$(wc -c < \"$t\")\" -eq \"$1\" ] || "
+         "{ echo \"the upload was cut short\" >&2; false; }; } && chmod 700 \"$t\" && mv -f \"$t\" \"$d/microide-server\" || "
          "{ rm -f \"$t\"; exit 1; }; }";
 }
 

@@ -492,6 +492,14 @@ std::string RemoteHostSession::LingerCommandText() const {
   return JoinForDisplay(RemoteArgv("loginctl enable-linger"));
 }
 
+std::string RemoteHostSession::InstallCommand(std::optional<std::uintmax_t> binary_bytes) const {
+  std::string arguments(ServerInstallDirectory());
+  if (binary_bytes.has_value()) {
+    arguments += " " + std::to_string(*binary_bytes);
+  }
+  return ShellScriptCommand(ServerInstallScript(), arguments);
+}
+
 std::string RemoteHostSession::InstallCommandText() const {
   std::string arch;
   {
@@ -502,7 +510,9 @@ std::string RemoteHostSession::InstallCommandText() const {
   if (config_.server_binary && !arch.empty()) {
     binary = config_.server_binary(arch);
   }
-  return JoinForDisplay(RemoteArgv(ShellScriptCommand(ServerInstallScript(), ServerInstallDirectory()))) + " < " +
+  std::error_code unreadable;
+  const std::uintmax_t bytes = std::filesystem::file_size(binary, unreadable);
+  return JoinForDisplay(RemoteArgv(InstallCommand(unreadable ? std::nullopt : std::optional(bytes)))) + " < " +
          (binary.empty() ? std::string("microide-server") : binary.string());
 }
 
@@ -686,7 +696,7 @@ bool RemoteHostSession::Install(std::string* error) {
     return false;
   }
   const platform::SubprocessResult result = config_.launcher->Run(
-      RemoteArgv(ShellScriptCommand(ServerInstallScript(), ServerInstallDirectory())),
+      RemoteArgv(InstallCommand(binary->size())),
       platform::SubprocessOptions{.stdin_text = *binary, .timeout_ms = 120000});
   if (!result.success()) {
     *error = "installing the server failed: " +
@@ -906,6 +916,7 @@ void RemoteHostSession::RetryUntilReady(std::chrono::milliseconds delay) {
     const Status failed = status();
     Report(State::Offline, "offline: retrying in " + std::to_string(delay.count() / 1000) + " s", failed.error);
     if (!WaitFor(delay)) {
+      retry_interrupted_ = true;
       return;
     }
     delay = std::min(delay * 2, config_.max_backoff);
@@ -942,12 +953,14 @@ void RemoteHostSession::Run() {
           }
           break;
         }
-        if (!Attempt(state == State::Offline) && config_.retry_failed_connect) {
+        const bool was_retrying = std::exchange(retry_interrupted_, false);
+        if (!Attempt(was_retrying) && (was_retrying || config_.retry_failed_connect)) {
           RetryUntilReady(config_.min_backoff);
         }
         break;
       }
       case Wake::Disconnect: {
+        retry_interrupted_ = false;
         if (config_.forwards->Release(this)) {
           for (const PortForward& forward : forwards()) {
             std::string ignored;

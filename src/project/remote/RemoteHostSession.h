@@ -163,6 +163,7 @@ class RemoteHostSession {
   bool ForwardControl(std::string_view verb, const PortForward& forward, std::string* error);
   void ReapplyForwards();
   std::string ServerCommand(std::string_view verb) const;
+  std::string InstallCommand(std::optional<std::uintmax_t> binary_bytes) const;
 
   struct LinkSignal {
     std::mutex mutex;
@@ -173,6 +174,7 @@ class RemoteHostSession {
   void ReconnectUntilReady();
   void RetryUntilReady(std::chrono::milliseconds delay);
 
+  bool retry_interrupted_ = false;
   Config config_;
   ReconnectPace pace_{config_.min_backoff, config_.max_backoff};
   Listener listener_;
