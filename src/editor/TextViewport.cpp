@@ -1527,7 +1527,7 @@ void TextViewport::FollowSharedDocumentLineWidths() const {
 
 void TextViewport::FollowSharedDocumentWrappedRows() const {
   const std::uint64_t held = layout_cache_.wrapped_rows_content_revision();
-  if (OwesItsOwnLayoutSplices() || !soft_wrap_ || held == 0 || held == document_->content_revision) {
+  if (OwesItsOwnLayoutSplices() || held == 0 || held == document_->content_revision) {
     return;
   }
   if (const std::optional<DocumentLineSplice> splice =

@@ -365,14 +365,16 @@ void TextLayoutCache::VerifyWrappedRowsAgainstFullRewrap(LineSpan lines,
                                                          std::size_t line_index,
                                                          std::size_t tab_size,
                                                          std::size_t wrap_columns) const {
-  if (line_index + 1 >= wrapped_line_row_offsets_.size() ||
+  if (line_index >= wrapped_line_row_offsets_.size() ||
       lines.LineLength(line_index) > 64u * 1024u) {
     return;
   }
   const std::size_t begin = wrapped_line_row_offsets_[line_index];
-  const std::size_t end = wrapped_line_row_offsets_[line_index + 1];
-  assert(begin <= end && end <= wrapped_row_layouts_.size() &&
-         "spliced row range must stay inside the table");
+  assert(begin < wrapped_row_layouts_.size() && "spliced row range must stay inside the table");
+  std::size_t end = begin;
+  while (end < wrapped_row_layouts_.size() && wrapped_row_layouts_[end].line_index == line_index) {
+    ++end;
+  }
   std::size_t index = begin;
   bool matched = true;
   TextLayout::WrapLineSegments(lines[line_index], tab_size, wrap_columns,
@@ -392,6 +394,17 @@ void TextLayoutCache::VerifyWrappedRowsAgainstFullRewrap(LineSpan lines,
 }
 #endif
 
+std::size_t TextLayoutCache::FirstRowReaching(std::size_t visual_column,
+                                              std::size_t first_row,
+                                              std::size_t end_row,
+                                              std::size_t wrap_columns) const {
+  const std::span<const WrappedRow> rows(wrapped_row_layouts_.data() + first_row, end_row - first_row);
+  const auto reaching = std::ranges::partition_point(rows, [&](const WrappedRow& row) {
+    return row.visual_start + wrap_columns < visual_column;
+  });
+  return first_row + static_cast<std::size_t>(reaching - rows.begin());
+}
+
 bool TextLayoutCache::UpdateWrappedRowsAfterEdit(
     std::size_t start_line, std::size_t removed_count, std::size_t inserted_count,
     LineSpan lines,
@@ -403,9 +416,18 @@ bool TextLayoutCache::UpdateWrappedRowsAfterEdit(
     return UpdateWrappedRowsAfterEdits(std::span(&splice, 1), lines, tab_size, visible_columns, soft_wrap,
                                        folding_model, layout_shape_revision, base_revision, content_revision);
   }
-  if (!AcceptsSplicesFrom(soft_wrap, folding_model, tab_size, visible_columns,
-                          layout_shape_revision, base_revision, content_revision) ||
-      lines.size() + removed_count < inserted_count) {
+  const bool folded = folding_model != nullptr && folding_model->has_any_collapsed_fold();
+  if (!HoldsRowsOf(soft_wrap, folding_model, tab_size, visible_columns,
+                   layout_shape_revision, base_revision, content_revision) ||
+      lines.size() + removed_count < inserted_count ||
+      (folded && removed_count != inserted_count)) {
+    return false;
+  }
+  if (!soft_wrap) {
+    wrapped_row_layouts_content_revision_ = content_revision;
+    return true;
+  }
+  if (folded && (removed_count != 1 || folding_model->IsLineHidden(start_line))) {
     return false;
   }
   const std::size_t old_line_count = lines.size() + removed_count - inserted_count;
@@ -418,7 +440,8 @@ bool TextLayoutCache::UpdateWrappedRowsAfterEdit(
   const std::size_t total_rows = wrapped_row_layouts_.size();
   const std::size_t first_row =
       start_line < old_line_count ? wrapped_line_row_offsets_[start_line] : total_rows;
-  const std::size_t removed_end_line = start_line + removed_count;
+  const std::size_t removed_end_line =
+      folded ? folding_model->FirstVisibleLineAtOrAfter(start_line + 1, old_line_count) : start_line + removed_count;
   const std::size_t removed_rows_end =
       removed_end_line < old_line_count ? wrapped_line_row_offsets_[removed_end_line] : total_rows;
   if (first_row > removed_rows_end || removed_rows_end > total_rows) {
@@ -433,20 +456,9 @@ bool TextLayoutCache::UpdateWrappedRowsAfterEdit(
   if (inserted_count == 1 && removed_count == 1 && edit_column != kNoEditColumn &&
       first_row < removed_rows_end &&
       PlainAsciiThroughColumn(lines, start_line, edit_column, content_revision)) {
-    const std::size_t edit_visual = edit_column;
-    std::size_t lo = first_row;
-    std::size_t hi = removed_rows_end;
-    while (lo < hi) {
-      const std::size_t mid = lo + (hi - lo) / 2;
-      if (wrapped_row_layouts_[mid].visual_start + wrap_columns < edit_visual) {
-        lo = mid + 1;
-      } else {
-        hi = mid;
-      }
-    }
-    if (lo > first_row) {
-      splice_first_row = lo;
-      resume_visual = wrapped_row_layouts_[lo].visual_start;
+    splice_first_row = FirstRowReaching(edit_column, first_row, removed_rows_end, wrap_columns);
+    if (splice_first_row > first_row) {
+      resume_visual = wrapped_row_layouts_[splice_first_row].visual_start;
       resume_byte = resume_visual;
       resumed = true;
     }
@@ -530,6 +542,9 @@ bool TextLayoutCache::UpdateWrappedRowsAfterEdit(
   for (std::size_t i = 0; i < inserted_count; ++i) {
     new_offsets.push_back(absolute_line_offset(i));
   }
+  for (std::size_t l = start_line + removed_count; l < removed_end_line; ++l) {
+    new_offsets.push_back(first_row);
+  }
   for (std::size_t l = removed_end_line; l < old_line_count; ++l) {
     new_offsets.push_back(static_cast<std::size_t>(
         static_cast<std::ptrdiff_t>(wrapped_line_row_offsets_[l]) + row_delta));
@@ -545,17 +560,14 @@ bool TextLayoutCache::UpdateWrappedRowsAfterEdit(
   return true;
 }
 
-bool TextLayoutCache::AcceptsSplicesFrom(bool soft_wrap,
-                                         const FoldingModel* folding_model,
-                                         std::size_t tab_size,
-                                         std::size_t visible_columns,
-                                         std::uint64_t layout_shape_revision,
-                                         std::uint64_t base_revision,
-                                         std::uint64_t content_revision) const {
-  const bool has_any_collapsed_fold =
-      folding_model != nullptr && folding_model->has_any_collapsed_fold();
-  return soft_wrap && !has_any_collapsed_fold && !wrapped_row_layouts_trivial_ &&
-         !wrapped_row_layouts_fold_no_wrap_ && wrapped_row_layouts_soft_wrap_ &&
+bool TextLayoutCache::HoldsRowsOf(bool soft_wrap,
+                                  const FoldingModel* folding_model,
+                                  std::size_t tab_size,
+                                  std::size_t visible_columns,
+                                  std::uint64_t layout_shape_revision,
+                                  std::uint64_t base_revision,
+                                  std::uint64_t content_revision) const {
+  return !wrapped_row_layouts_trivial_ && wrapped_row_layouts_soft_wrap_ == soft_wrap &&
          wrapped_row_layouts_tab_size_ == tab_size &&
          wrapped_row_layouts_visible_columns_ == visible_columns &&
          wrapped_row_layouts_layout_shape_revision_ == layout_shape_revision &&
@@ -610,8 +622,9 @@ bool TextLayoutCache::UpdateWrappedRowsAfterEdits(std::span<const LineSplice> sp
                                                   std::uint64_t layout_shape_revision,
                                                   std::uint64_t base_revision,
                                                   std::uint64_t content_revision) const {
-  if (!AcceptsSplicesFrom(soft_wrap, folding_model, tab_size, visible_columns,
-                          layout_shape_revision, base_revision, content_revision)) {
+  if (!soft_wrap || (folding_model != nullptr && folding_model->has_any_collapsed_fold()) ||
+      !HoldsRowsOf(soft_wrap, folding_model, tab_size, visible_columns,
+                   layout_shape_revision, base_revision, content_revision)) {
     return false;
   }
   std::ptrdiff_t total_delta = 0;

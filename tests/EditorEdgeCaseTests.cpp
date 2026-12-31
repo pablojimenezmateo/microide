@@ -980,6 +980,40 @@ void TestCollapsedFoldRemovesEveryWrappedRowOfItsBody() {
              std::to_string(tail_row_expanded - tail_row_collapsed));
 }
 
+void TestTypingBesideAClosedFoldLaysOutOnlyTheEditedLine() {
+  for (const bool wrap : {false, true}) {
+    TextViewport viewport;
+    viewport.LoadContent("head\nf() {\n  a();\n  b();\n}\nmiddle\ng() {\n  c();\n}\ntail\n", "/tmp/ec-fold-typing.cpp");
+    viewport.SetViewportSize(20, 8);
+    viewport.SetSoftWrap(wrap);
+    FoldingModel folding_model;
+    Expect(folding_model.Compute(viewport.lines().Snapshot(), CStyleFoldOptions()) && folding_model.Collapse(1) &&
+               folding_model.Collapse(6),
+           "both functions are folded");
+    viewport.SetFoldingModel(&folding_model);
+    (void)viewport.VisualRowForLine(9);
+    std::uint64_t rebuilt = 0;
+    const auto settles = [&](const std::string& what, const auto& key) {
+      const CounterDelta rebuilds(util::PerfCounterId::EditorEnsureWrappedRowLayoutsRebuilds);
+      key();
+      (void)viewport.VisualRowForLine(9);
+      rebuilt += rebuilds();
+      const std::string stale = viewport.VerifyDerivedCachesForTesting();
+      Expect(stale.empty(), what + (wrap ? " with wrap: " : " without wrap: ") + stale);
+    };
+    for (const std::size_t line : {0, 1, 5, 6, 9}) {
+      viewport.MoveCursorTo(line, 0);
+      for (int typed = 0; typed < 30; ++typed) {
+        settles("typed on line " + std::to_string(line), [&] { viewport.InsertText(typed % 5 == 4 ? " " : "x"); });
+      }
+      for (int erased = 0; erased < 30; ++erased) {
+        settles("erased on line " + std::to_string(line), [&] { viewport.Backspace(); });
+      }
+    }
+    Expect(rebuilt == 0, "no key lays out the whole file again, " + std::to_string(rebuilt) + " did");
+  }
+}
+
 void TestVisualRowsStayMonotonicAcrossAFoldUnderWrap() {
   TextViewport viewport;
   viewport.LoadContent(
@@ -2099,6 +2133,8 @@ void RegisterEditorEdgeCaseTests(std::vector<TestCase>& tests) {
           TestPlainUpOverAForwardSelectionStartsFromItsStart);
   AddTest(tests, "EditorEdgeCase/TouchingReversedSelectionAtThePrimaryCaretSurvives",
           TestTouchingReversedSelectionAtThePrimaryCaretSurvives);
+  AddTest(tests, "EditorEdgeCase/TypingBesideAClosedFoldLaysOutOnlyTheEditedLine",
+          TestTypingBesideAClosedFoldLaysOutOnlyTheEditedLine);
   AddTest(tests, "EditorEdgeCase/MultiCaretTabAtASharedPositionPadsBothSites",
           TestMultiCaretTabAtASharedPositionPadsBothSites);
   AddTest(tests, "EditorEdgeCase/TabReplacesASelectionFromItsStartWhicheverEndHoldsTheCaret",

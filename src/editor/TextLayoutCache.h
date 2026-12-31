@@ -398,7 +398,11 @@ class TextLayoutCache {
   mutable std::uint64_t wrapped_row_layouts_content_revision_ = 0;
   mutable bool wrapped_row_layouts_trivial_ = false;
   mutable bool wrapped_row_layouts_fold_no_wrap_ = false;
-  bool AcceptsSplicesFrom(bool soft_wrap,
+  std::size_t FirstRowReaching(std::size_t visual_column,
+                               std::size_t first_row,
+                               std::size_t end_row,
+                               std::size_t wrap_columns) const;
+  bool HoldsRowsOf(bool soft_wrap,
                           const FoldingModel* folding_model,
                           std::size_t tab_size,
                           std::size_t visible_columns,
