@@ -380,23 +380,17 @@ void WorkspaceShell::RequestCloseTabs(std::vector<std::size_t> indices) {
     return true;
   });
   std::vector<std::uint64_t> being_saved;
+  const std::vector<std::size_t> unsaved = MakeEditorTabService().TabsWhoseEditsAreLostByClosing(indices);
   std::erase_if(indices, [&](std::size_t index) {
     TabEntry& tab = context_.current_project_state.focused_group().open_tabs[index];
-    if (!TabSaveHoldsItsText(tab) || !MakeEditorTabService().CloseWouldDiscardEdits(index)) {
+    if (!TabSaveHoldsItsText(tab) || std::ranges::find(unsaved, index) == unsaved.end()) {
       return false;
     }
     being_saved.push_back(EnsureTabStableId(tab));
     return true;
   });
 
-  std::vector<std::size_t> dirty_indices;
-  dirty_indices.reserve(indices.size());
-  for (std::size_t index : indices) {
-    if (MakeEditorTabService().CloseWouldDiscardEdits(index)) {
-      dirty_indices.push_back(index);
-    }
-  }
-
+  std::vector<std::size_t> dirty_indices = MakeEditorTabService().TabsWhoseEditsAreLostByClosing(indices);
   if (!dirty_indices.empty()) {
     if (indices.size() == 1) {
       MakePromptSurfaceService().ShowDirtyPromptForTab(indices.front());

@@ -1066,6 +1066,34 @@ void TestWorkspaceShellExternalChangeReadsNoCommittedSideAgain() {
   Expect(left_kept && right_new, "the committed side is kept and the worktree side is the changed file");
 }
 
+void TestClosingAFileTogetherWithItsDiffAsksAboutTheUnsavedText() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  const std::filesystem::path source = root / "a.txt";
+  WriteFile(source, "one\n");
+  InitializeGitRepo(root);
+  CommitAll(root, "Add the fixture", "fixture");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::OpenFile(shell, source);
+  WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("unsaved ");
+  Expect(WorkspaceShellTestAccess::OpenWorkingTreeComparison(shell, source, "HEAD", "HEAD"),
+         "the working-tree comparison opens");
+  WorkspaceShellTestAccess::SettleCompareLoads(shell);
+  Expect(WorkspaceShellTestAccess::ActiveCompare(shell).right_viewport.SharesDocumentWith(
+             WorkspaceShellTestAccess::FocusedGroupTabEditor(shell, 0)),
+         "the diff shows the unsaved buffer");
+
+  Expect(WorkspaceShellTestAccess::ExecuteCloseAllTabs(shell), "Close All runs");
+  Expect(WorkspaceShellTestAccess::DirtyPromptVisible(shell), "it asks about the text both tabs show");
+  Expect(WorkspaceShellTestAccess::FocusedGroupOpenTabCount(shell) == 2, "and closes neither before the answer");
+  WorkspaceShellTestAccess::ConfirmDirtyPrompt(shell, 0);
+  WorkspaceShellTestAccess::SettleFileWrites(shell);
+  Expect(ReadFile(source) == "unsaved one\n", "Save writes it: " + ReadFile(source));
+}
+
 void TestWorkspaceShellADiffJoiningACleanEditorBufferKeepsTheModelItLoaded() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "repo";
@@ -4218,6 +4246,8 @@ AddTest(tests, "WorkspaceShell/AComparisonReadyOnAWorkerIsNotCountedAgainOnTheMa
           TestWorkspaceShellWorkingTreeCompareIsEditableAndSaves);
   AddTest(tests, "WorkspaceShell/TypingInALargeCompareRebuildsItsModelOffTheMainThread",
           TestWorkspaceShellTypingInALargeCompareRebuildsItsModelOffTheMainThread);
+  AddTest(tests, "WorkspaceShell/ClosingAFileTogetherWithItsDiffAsksAboutTheUnsavedText",
+          TestClosingAFileTogetherWithItsDiffAsksAboutTheUnsavedText);
   AddTest(tests, "WorkspaceShell/ADiffJoiningACleanEditorBufferKeepsTheModelItLoaded",
           TestWorkspaceShellADiffJoiningACleanEditorBufferKeepsTheModelItLoaded);
   AddTest(tests, "WorkspaceShell/WorkingTreeCompareSharesTheEditorTabsBuffer",

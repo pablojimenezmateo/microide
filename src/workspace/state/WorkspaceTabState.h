@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <type_traits>
 #include <unordered_map>
@@ -565,6 +566,17 @@ static_assert(std::is_default_constructible_v<TabEntry::DeferredTabHandle>);
 [[nodiscard]] inline editor::TextViewport* SavedViewOf(TabEntry& tab) {
   return const_cast<editor::TextViewport*>(SavedViewOf(std::as_const(tab)));
 }
+
+class DocumentsSeen {
+ public:
+  [[nodiscard]] bool Add(const TabEntry& tab) {
+    const editor::TextViewport* view = LoadedBufferViewOf(tab);
+    return view == nullptr || seen_.insert(view->document_identity()).second;
+  }
+
+ private:
+  std::set<const void*> seen_;
+};
 
 [[nodiscard]] inline bool TabSavePending(const TabEntry& tab) {
   if (tab.kind == TabEntry::Kind::Editor && tab.editor_state.has_value()) {

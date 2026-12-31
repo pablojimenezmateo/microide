@@ -85,7 +85,7 @@ class TabCoordinator {
   bool SaveGroupTabAs(std::size_t group_index, std::size_t index,
                       const std::filesystem::path& path, std::string* error);
   bool IsDirty(std::size_t index) const;
-  bool CloseWouldDiscardEdits(std::size_t index) const;
+  std::vector<std::size_t> TabsWhoseEditsAreLostByClosing(const std::vector<std::size_t>& closing) const;
   bool HasDirtyTabForProject(std::size_t project_index) const;
   static bool ProjectHasDirtyTab(const ProjectCatalogState& catalog,
                                  const ProjectWorkspaceState& current_project,

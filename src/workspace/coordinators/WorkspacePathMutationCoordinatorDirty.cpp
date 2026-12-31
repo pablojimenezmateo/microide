@@ -116,6 +116,7 @@ bool PathMutationCoordinator::ResolveDirtyTabsForPath(
   if (resolution == DirtyPathResolution::Save) {
     bool saved_any = false;
     std::vector<std::uint64_t> deferred_tab_ids;
+    DocumentsSeen saved;
     for (const DirtyPathTarget& target : dirty_targets) {
       if (target.group_index >= state.editor_groups.size() ||
           target.tab_index >= state.editor_groups[target.group_index].open_tabs.size()) {
@@ -124,6 +125,9 @@ bool PathMutationCoordinator::ResolveDirtyTabsForPath(
 
       auto& group = state.editor_groups[target.group_index];
       auto& tab = group.open_tabs[target.tab_index];
+      if (!saved.Add(tab)) {
+        continue;
+      }
       if (target.kind == DirtyPathTarget::Kind::CompareTab) {
         if (tab.kind != TabEntry::Kind::Compare || !tab.compare.has_value() ||
             !tab.compare->right_viewport.dirty()) {

@@ -15,24 +15,31 @@ bool TabCoordinator::IsDirty(std::size_t index) const {
          TabCountsAsUnsaved(state_.focused_group().open_tabs[index]);
 }
 
-bool TabCoordinator::CloseWouldDiscardEdits(std::size_t index) const {
-  if (!IsDirty(index)) {
-    return false;
-  }
-  const TabEntry& closing = state_.focused_group().open_tabs[index];
-  const editor::TextViewport* closing_view = LoadedBufferViewOf(closing);
-  if (closing_view == nullptr) {
-    return true;
-  }
-  for (const EditorGroup& group : state_.editor_groups) {
-    for (const TabEntry& tab : group.open_tabs) {
-      const editor::TextViewport* view = &tab == &closing ? nullptr : LoadedBufferViewOf(tab);
-      if (view != nullptr && view->SharesDocumentWith(*closing_view)) {
-        return false;
-      }
+std::vector<std::size_t> TabCoordinator::TabsWhoseEditsAreLostByClosing(const std::vector<std::size_t>& closing) const {
+  const std::vector<TabEntry>& tabs = state_.focused_group().open_tabs;
+  const auto stays_open = [&](const TabEntry& tab) {
+    return std::ranges::none_of(closing, [&](std::size_t index) { return index < tabs.size() && &tabs[index] == &tab; });
+  };
+  const auto shown_elsewhere = [&](const editor::TextViewport& closing_view) {
+    return std::ranges::any_of(state_.editor_groups, [&](const EditorGroup& group) {
+      return std::ranges::any_of(group.open_tabs, [&](const TabEntry& tab) {
+        const editor::TextViewport* view = LoadedBufferViewOf(tab);
+        return view != nullptr && view->SharesDocumentWith(closing_view) && stays_open(tab);
+      });
+    });
+  };
+  std::vector<std::size_t> lost;
+  DocumentsSeen seen;
+  for (const std::size_t index : closing) {
+    if (!IsDirty(index)) {
+      continue;
+    }
+    const editor::TextViewport* view = LoadedBufferViewOf(tabs[index]);
+    if ((view == nullptr || !shown_elsewhere(*view)) && seen.Add(tabs[index])) {
+      lost.push_back(index);
     }
   }
-  return true;
+  return lost;
 }
 
 bool TabCoordinator::HasDirtyTabForProject(std::size_t project_index) const {
@@ -89,18 +96,11 @@ std::vector<GroupTabRef> TabCoordinator::ModifiedGroupTabs() const {
 }
 
 void TabCoordinator::SaveModifiedTabs(SaveMode mode, const std::function<bool(const TabEntry&)>& selects) {
-  std::vector<const void*> saved_documents;
+  DocumentsSeen saved;
   for (const GroupTabRef& ref : ModifiedGroupTabs()) {
     const TabEntry& tab = state_.editor_groups[ref.group_index].open_tabs[ref.tab_index];
-    if (!selects(tab)) {
+    if (!selects(tab) || !saved.Add(tab)) {
       continue;
-    }
-    if (const editor::TextViewport* view = LoadedBufferViewOf(tab); view != nullptr) {
-      if (std::find(saved_documents.begin(), saved_documents.end(), view->document_identity()) !=
-          saved_documents.end()) {
-        continue;
-      }
-      saved_documents.push_back(view->document_identity());
     }
     SaveGroupTab(ref.group_index, ref.tab_index, mode);
   }

@@ -1,4 +1,5 @@
 #include <memory>
+#include <numeric>
 
 #include "workspace/shell/WorkspaceShell.h"
 #include "workspace/services/RemoteHostService.h"
@@ -871,16 +872,11 @@ bool WorkspaceShell::CloseEditorGroup() {
   if (EditorGroupCount() < 2) {
     return false;
   }
-  const std::size_t tab_count = context_.current_project_state.focused_group().open_tabs.size();
-  for (std::size_t index = 0; index < tab_count; ++index) {
-    if (MakeEditorTabService().CloseWouldDiscardEdits(index)) {
-      std::vector<std::size_t> indices(tab_count);
-      for (std::size_t i = 0; i < tab_count; ++i) {
-        indices[i] = i;
-      }
-      RequestCloseTabs(std::move(indices));
-      return true;
-    }
+  std::vector<std::size_t> indices(context_.current_project_state.focused_group().open_tabs.size());
+  std::iota(indices.begin(), indices.end(), std::size_t{0});
+  if (!MakeEditorTabService().TabsWhoseEditsAreLostByClosing(indices).empty()) {
+    RequestCloseTabs(std::move(indices));
+    return true;
   }
   return MakeEditorTabService().CloseEditorGroup();
 }

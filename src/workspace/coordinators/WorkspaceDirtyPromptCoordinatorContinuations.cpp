@@ -317,7 +317,11 @@ void DirtyPromptCoordinator::CancelContinuation(const SaveContinuation& continua
 
 std::optional<std::vector<std::uint64_t>> DirtyPromptCoordinator::DeferSaveDirtyGroupTabs() {
   std::vector<std::uint64_t> deferred;
+  DocumentsSeen saved;
   for (const GroupTabRef& ref : editor_tabs_.DirtyGroupTabs()) {
+    if (!saved.Add(context_.current_project_state.editor_groups[ref.group_index].open_tabs[ref.tab_index])) {
+      continue;
+    }
     if (!editor_tabs_.SaveGroupTab(ref.group_index, ref.tab_index, SaveMode::Deferred)) {
       return std::nullopt;
     }
