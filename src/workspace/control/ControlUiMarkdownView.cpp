@@ -1,16 +1,20 @@
 #include "workspace/control/ControlUiMarkdownView.h"
 
-#include <algorithm>
 #include <string>
+#include <string_view>
 
 namespace microide::workspace {
 
 namespace {
 
-SDL_FRect VisiblePart(const SDL_FRect& rect, const SDL_FRect& pane) {
-  const float top = std::max(rect.y, pane.y);
-  const float bottom = std::min(rect.y + rect.h, pane.y + pane.h);
-  return SDL_FRect{rect.x, top, rect.w, std::max(0.0f, bottom - top)};
+ControlUiElement* AddVisiblePart(ControlUiElements& out, std::string_view kind, std::string_view name, const SDL_FRect& rect,
+                                 const SDL_FRect& pane, std::string_view label) {
+  SDL_FRect visible{};
+  if (!SDL_GetRectIntersectionFloat(&rect, &pane, &visible)) {
+    return nullptr;
+  }
+  AddControlUiElement(out, kind, name, visible, std::string(label));
+  return &out.back();
 }
 
 }
@@ -33,30 +37,32 @@ void AddMarkdownViewControlUiElements(ControlUiElements& out, std::size_t group,
       }
       text.append(span.text);
       if (span.link != 0 && span.width > 0.0f) {
-        AddControlUiElement(out, control_ui_kind::kLink, prefix + std::string(span.text),
-                            VisiblePart(SDL_FRect{view.content.x + span.x, top, span.width, row.height}, view.rect),
-                            std::string(layout.document->text.Destination(span.link)));
-        out.back().active = span.link == view.hovered_link;
+        if (ControlUiElement* link = AddVisiblePart(out, control_ui_kind::kLink, prefix + std::string(span.text),
+                                                    SDL_FRect{view.content.x + span.x, top, span.width, row.height},
+                                                    view.rect, layout.document->text.Destination(span.link))) {
+          link->active = span.link == view.hovered_link;
+        }
       }
     }
-    AddControlUiElement(out, control_ui_kind::kRow, prefix + std::to_string(r),
-                        VisiblePart(SDL_FRect{view.rect.x, top, view.rect.w, row.height}, view.rect), std::move(text));
-    if (row.kind == MarkdownRowKind::Image) {
-      out.back().detail = "image";
-      out.back().active = r - view.first_row < view.textures.size() && view.textures[r - view.first_row] != nullptr;
+    ControlUiElement* shown = AddVisiblePart(out, control_ui_kind::kRow, prefix + std::to_string(r),
+                                             SDL_FRect{view.rect.x, top, view.rect.w, row.height}, view.rect, text);
+    if (shown != nullptr && row.kind == MarkdownRowKind::Image) {
+      shown->detail = "image";
+      shown->active = r - view.first_row < view.textures.size() && view.textures[r - view.first_row] != nullptr;
     }
   }
   for (const PreparedFrameState::MarkdownCodeActionsPaint& actions : view.code_actions) {
     const std::string block = prefix + "code/" + std::to_string(actions.block) + "/";
-    AddControlUiElement(out, control_ui_kind::kButton, block + "copy", VisiblePart(actions.copy, view.rect),
-                        std::string(kMarkdownCopyCodeLabel));
-    out.back().enabled = true;
-    out.back().active = view.hovered_action == MarkdownCodeAction{actions.block, MarkdownCodeActionKind::Copy};
-    AddControlUiElement(out, control_ui_kind::kButton, block + "paste", VisiblePart(actions.paste, view.rect),
-                        std::string(kMarkdownPasteCodeLabel));
-    out.back().enabled = view.terminal_ready;
-    out.back().active =
-        view.hovered_action == MarkdownCodeAction{actions.block, MarkdownCodeActionKind::PasteToTerminal};
+    if (ControlUiElement* copy = AddVisiblePart(out, control_ui_kind::kButton, block + "copy", actions.copy, view.rect,
+                                                kMarkdownCopyCodeLabel)) {
+      copy->enabled = true;
+      copy->active = view.hovered_action == MarkdownCodeAction{actions.block, MarkdownCodeActionKind::Copy};
+    }
+    if (ControlUiElement* paste = AddVisiblePart(out, control_ui_kind::kButton, block + "paste", actions.paste,
+                                                 view.rect, kMarkdownPasteCodeLabel)) {
+      paste->enabled = view.terminal_ready;
+      paste->active = view.hovered_action == MarkdownCodeAction{actions.block, MarkdownCodeActionKind::PasteToTerminal};
+    }
   }
 }
 

@@ -7,6 +7,7 @@
 #include "render/PaintElement.h"
 #include "util/JsonValue.h"
 #include "workspace/control/ControlInvariantsQuery.h"
+#include "workspace/control/ControlUiMarkdownView.h"
 #include "workspace/markdown/MarkdownImages.h"
 #include "workspace/markdown/MarkdownLinks.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
@@ -1497,6 +1498,25 @@ void TestCtrlClickInTheSourceFollowsTheLinkLikeTheReadingView() {
   Expect(urls.size() == 1, "and nothing else was opened");
 }
 
+void TestTheUiQueryListsOnlyWhatThePaneShows() {
+  LinkFixture p;
+  const auto links_of = [](const PreparedFrameState::MarkdownViewPaint& view) {
+    microide::workspace::ControlUiElements elements;
+    microide::workspace::AddMarkdownViewControlUiElements(elements, 1, view);
+    std::erase_if(elements, [](const auto& element) { return element.kind != microide::workspace::control_ui_kind::kLink; });
+    return elements;
+  };
+  PreparedFrameState::MarkdownViewPaint view = p.View();
+  const auto links = links_of(view);
+  Expect(links.size() >= 3, "the line of links is shown");
+  view.rect.w = links[1].rect.x + links[1].rect.w * 0.5f - view.rect.x;
+  const auto cut = links_of(view);
+  Expect(cut.size() == 2, "a pane narrowed before its text is wrapped again lists no link beyond its edge: " +
+                              std::to_string(cut.size()));
+  Expect(cut[1].rect.x + cut[1].rect.w <= view.rect.x + view.rect.w,
+         "and of the link the edge cuts, the part that is shown");
+}
+
 void TestTheUiQueryReadsTheViewsRows() {
   LinkFixture p;
   const auto label_of = [&](std::string_view name) -> std::optional<std::string> {
@@ -1650,6 +1670,7 @@ void RegisterMarkdownViewTests(std::vector<TestCase>& tests) {
           TestTheHoveredLinkIsTheOneUnderAStillPointer);
   AddTest(tests, "MarkdownView/HoveringALinkShowsWhereItGoes", TestHoveringALinkShowsWhereItGoes);
   AddTest(tests, "MarkdownView/ClickingALinkOpensWhatItPointsAt", TestClickingALinkOpensWhatItPointsAt);
+  AddTest(tests, "MarkdownView/TheUiQueryListsOnlyWhatThePaneShows", TestTheUiQueryListsOnlyWhatThePaneShows);
   AddTest(tests, "MarkdownView/TheUiQueryReadsTheViewsRows", TestTheUiQueryReadsTheViewsRows);
   AddTest(tests, "MarkdownView/MovingToAnotherLinkAndClickingIt", TestMovingToAnotherLinkAndClickingIt);
   AddTest(tests, "MarkdownView/ACodeBlockIsCopiedWithoutAFinalNewline", TestACodeBlockIsCopiedWithoutAFinalNewline);
