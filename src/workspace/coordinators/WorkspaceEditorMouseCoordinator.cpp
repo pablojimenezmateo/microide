@@ -409,7 +409,7 @@ bool EditorMouseCoordinator::HandleButtonDown(const SDL_Event& event,
     viewport->MoveCursorToVisualHit(visual_row, hit_column, (modifiers & SDL_KMOD_SHIFT) != 0);
   }
   interaction_state_.selection_granularity = InteractionState::SelectionGranularity::Character;
-  if (!shift_alt_box) {
+  if (!shift_alt_box && event.button.button == SDL_BUTTON_LEFT) {
     selection_granularity::ApplyClick(interaction_state_, *viewport,
                                       line_number_press ? 3 : event.button.clicks);
   }
