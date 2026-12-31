@@ -199,7 +199,7 @@ bool MergeMouseCoordinator::HandleButtonDown(const SDL_Event& event,
     selection_granularity::ApplyClick(interaction_state_, merge_tab->result_viewport,
                                       event.button.clicks);
     operations_.request_frame();
-    interaction_state_.mouse_selecting = true;
+    interaction_state_.BeginTextGesture(state_.focused_group().ActiveTabId());
     return true;
   }
 

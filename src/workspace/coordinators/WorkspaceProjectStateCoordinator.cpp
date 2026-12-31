@@ -1,6 +1,5 @@
 #include "workspace/shell/ShellGlueCache.h"
 #include "workspace/services/ClosedTabHeapRelease.h"
-#include "workspace/coordinators/SelectionAutoscroll.h"
 #include "workspace/shell/WorkspaceShell.h"
 
 #include "workspace/services/TerminalPanelService.h"
@@ -217,13 +216,9 @@ void WorkspaceShell::ClearDragState() {
 
 void WorkspaceShell::ResetTransientInteractionState() {
   ClearDragState();
-  context_.interaction_state.mouse_selecting = false;
-  context_.interaction_state.text_drag = InteractionState::TextDragState::None;
-  context_.interaction_state.text_drag_has_drop = false;
-  context_.interaction_state.editor_box_selecting = false;
+  context_.interaction_state.EndTextGesture();
   context_.interaction_state.tab_drag = TabDragState{};
   context_.interaction_state.tab_slide = TabSlideState{};
-  selection_autoscroll::Disarm(context_.interaction_state);
 }
 
 void WorkspaceShell::ResetCurrentProjectStateStorage() {

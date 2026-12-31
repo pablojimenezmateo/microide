@@ -197,7 +197,7 @@ bool CompareMouseCoordinator::HandleButtonDown(const SDL_Event& event,
     selection_granularity::ApplyClick(interaction_state_, compare_tab->right_viewport,
                                       event.button.clicks);
     operations_.sync_compare_selection_from_viewport(*compare_tab, false);
-    interaction_state_.mouse_selecting = true;
+    interaction_state_.BeginTextGesture(state_.focused_group().ActiveTabId());
   } else {
     compare_tab->right_view_active = false;
   }

@@ -1139,7 +1139,9 @@
     return shell.context_.interaction_state.drag_target == WorkspaceShell::DragTarget::None;
   }
   static void SetTransientMouseSelecting(WorkspaceShell& shell, bool selecting) {
-    shell.context_.interaction_state.mouse_selecting = selecting;
+    InteractionState& interaction = shell.context_.interaction_state;
+    selecting ? interaction.BeginTextGesture(shell.context_.current_project_state.focused_group().ActiveTabId())
+              : interaction.EndTextGesture();
   }
   static bool TransientMouseSelecting(const WorkspaceShell& shell) {
     return shell.context_.interaction_state.mouse_selecting;
@@ -1166,9 +1168,6 @@
   }
   static bool FinishTextDrag(WorkspaceShell& shell, bool copy) {
     return shell.MakeEditorMouseCoordinator().FinishTextDrag(copy);
-  }
-  static void SetEditorGestureViewportToActive(WorkspaceShell& shell) {
-    shell.context_.interaction_state.editor_gesture_viewport = shell.ActiveEditorViewport();
   }
   static InteractionState& InteractionState_(WorkspaceShell& shell) {
     return shell.context_.interaction_state;

@@ -1469,6 +1469,33 @@ void TestWorkspaceShellCompareClickTogglesEditablePaneFocus() {
          "clicking the compare right pane should reactivate the editable pane");
 }
 
+void TestWorkspaceShellASelectionDragStaysInItsTab() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  const std::filesystem::path source = root / "src" / "main.cpp";
+  WriteFile(source, "one\ntwo\nthree\nfour\n");
+  InitializeGitRepo(root);
+  CommitAll(root, "Add selection drag fixture", "selection drag fixture");
+  WriteFile(source, "one\nTWO\nthree\nfour\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::OpenFile(shell, source);
+  Expect(SendMouseDown(shell, 600.0f, 200.0f, SDL_BUTTON_LEFT), "a press in the editor starts a selection");
+  Expect(WorkspaceShellTestAccess::TransientMouseSelecting(shell), "the editor's selection is being dragged");
+
+  Expect(WorkspaceShellTestAccess::OpenWorkingTreeComparison(shell, source, "HEAD", "HEAD"),
+         "a comparison comes to the front with the button still held");
+  const auto surface = WorkspaceShellTestAccess::ActiveCompareSurfaceLayout(shell);
+  const float drag_x = surface.right_x + surface.gutter_width + 40.0f;
+  const float drag_y = surface.rows_y + surface.line_height * 2.5f;
+  SendMouseMotion(shell, drag_x, drag_y, SDL_BUTTON_LMASK);
+  Expect(!WorkspaceShellTestAccess::ActiveCompare(shell).right_viewport.has_selection(),
+         "the drag selects nothing in a comparison it did not start in");
+  Expect(!WorkspaceShellTestAccess::TransientMouseSelecting(shell), "and it is over");
+}
+
 void TestWorkspaceShellCompareClickAboveFirstRowIsNotHandled() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "repo";
@@ -4302,6 +4329,7 @@ AddTest(tests, "WorkspaceShell/AComparisonReadyOnAWorkerIsNotCountedAgainOnTheMa
           TestWorkspaceShellCompareWheelScrollsLeftDominatedColumns);
   AddTest(tests, "WorkspaceShell/CompareHorizontalNavigationInvalidatesEditablePane",
           TestWorkspaceShellCompareHorizontalNavigationInvalidatesEditablePane);
+  AddTest(tests, "WorkspaceShell/ASelectionDragStaysInItsTab", TestWorkspaceShellASelectionDragStaysInItsTab);
   AddTest(tests, "WorkspaceShell/CompareSelectionStepInvalidatesRowBand",
           TestWorkspaceShellCompareSelectionStepInvalidatesRowBand);
   AddTest(tests, "WorkspaceShell/CompareRenderPaintsDiagnosticGutterMarkers",

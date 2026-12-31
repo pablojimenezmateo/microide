@@ -838,7 +838,7 @@ WorkspaceShell::EventResult WorkspaceShell::HandleScheduledWakeSources() {
       return selection_autoscroll::FinishStep(context_.interaction_state,
                                               terminal_tab->scroll_row != before_row);
     }
-    if (!context_.interaction_state.mouse_selecting) {
+    if (!context_.interaction_state.KeepTextGestureIn(context_.current_project_state.focused_group().ActiveTabId())) {
       selection_autoscroll::Disarm(context_.interaction_state);
       return false;
     }

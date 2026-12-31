@@ -17,7 +17,6 @@
 #include "workspace/SettingFlags.h"
 #include "workspace/actions/WorkspaceActionCoordinator.h"
 #include "workspace/coordinators/EditorPointerHit.h"
-#include "workspace/coordinators/SelectionAutoscroll.h"
 #include "workspace/coordinators/WorkspaceCompareMouseCoordinator.h"
 #include "workspace/coordinators/WorkspaceChromeMouseCoordinator.h"
 #include "workspace/coordinators/WorkspaceEditorMouseCoordinator.h"
@@ -175,10 +174,7 @@ std::optional<bool> WorkspaceShell::MouseDownOnModals(const SDL_Event& event, co
     }
   }
 
-  context_.interaction_state.mouse_selecting = false;
-  context_.interaction_state.text_drag = InteractionState::TextDragState::None;
-  context_.interaction_state.text_drag_has_drop = false;
-  selection_autoscroll::Disarm(context_.interaction_state);
+  context_.interaction_state.EndTextGesture();
   return std::nullopt;
 }
 
@@ -669,11 +665,7 @@ void WorkspaceShell::AbandonPointerGestures() {
   MakePanelMouseCoordinator().ReleaseProgramButtons();
   ClearDragState();
   context_.interaction_state.single_line_drag_surface = TextInputSurface::None;
-  context_.interaction_state.mouse_selecting = false;
-  context_.interaction_state.text_drag = InteractionState::TextDragState::None;
-  context_.interaction_state.text_drag_has_drop = false;
-  context_.interaction_state.editor_box_selecting = false;
-  selection_autoscroll::Disarm(context_.interaction_state);
+  context_.interaction_state.EndTextGesture();
   if (TerminalPaneState* terminal = ActiveTerminalPane(); terminal != nullptr) {
     terminal->mouse_selecting = false;
   }
@@ -734,20 +726,16 @@ bool WorkspaceShell::HandleMouseButtonUp(const SDL_Event& event) {
   }
   if (context_.interaction_state.drag_target != DragTarget::None) {
     ClearDragState();
-    context_.interaction_state.mouse_selecting = false;
-    context_.interaction_state.text_drag = InteractionState::TextDragState::None;
-    context_.interaction_state.text_drag_has_drop = false;
-    selection_autoscroll::Disarm(context_.interaction_state);
+    context_.interaction_state.EndTextGesture();
     UpdateMouseCursor(static_cast<float>(event.button.x), static_cast<float>(event.button.y));
     EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
     return true;
   }
-  const bool was_selecting = context_.interaction_state.mouse_selecting;
+  const bool was_selecting =
+      context_.interaction_state.KeepTextGestureIn(context_.current_project_state.focused_group().ActiveTabId());
   const bool finished_text_drag = MakeEditorMouseCoordinator().FinishTextDrag(
       (context_.interaction_state.key_modifiers & SDL_KMOD_CTRL) != 0);
-  context_.interaction_state.mouse_selecting = false;
-  context_.interaction_state.editor_box_selecting = false;
-  selection_autoscroll::Disarm(context_.interaction_state);
+  context_.interaction_state.EndTextGesture();
   if (was_selecting) {
     SyncPrimarySelectionWithActiveEditor();
     EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });

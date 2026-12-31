@@ -310,7 +310,8 @@ std::optional<bool> WorkspaceShell::MotionDuringPointerGesture(const SDL_Event& 
     return handled;
   }
 
-  if (context_.interaction_state.mouse_selecting && (event.motion.state & SDL_BUTTON_LMASK) != 0) {
+  if ((event.motion.state & SDL_BUTTON_LMASK) != 0 &&
+      context_.interaction_state.KeepTextGestureIn(context_.current_project_state.focused_group().ActiveTabId())) {
     if (ActiveTabIsCompare()) {
       const bool handled = MakeCompareMouseCoordinator().HandleSelectionMotion(event, ActiveTabSurface(layout));
       if (handled) {

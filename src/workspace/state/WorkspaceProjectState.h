@@ -588,11 +588,12 @@ struct EditorGroup {
   std::vector<std::uint64_t> recent_tab_ids;
 
   bool has_active_tab() const { return active_tab_index < open_tabs.size(); }
+  std::uint64_t ActiveTabId() { return has_active_tab() ? EnsureTabStableId(active_tab()) : 0; }
   void NoteActiveTabUse() {
-    if (!has_active_tab()) {
+    const std::uint64_t id = ActiveTabId();
+    if (id == 0) {
       return;
     }
-    const std::uint64_t id = EnsureTabStableId(active_tab());
     if (!recent_tab_ids.empty() && recent_tab_ids.front() == id &&
         recent_tab_ids.size() <= open_tabs.size()) {
       return;

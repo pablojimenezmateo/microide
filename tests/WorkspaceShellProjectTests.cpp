@@ -4098,7 +4098,6 @@ void TestWorkspaceShellEditorGestureEndsWhenItsBufferLeavesTheFront() {
 
   WorkspaceShellTestAccess::SetTransientMouseSelecting(shell, true);
   WorkspaceShellTestAccess::SetTransientBoxSelecting(shell);
-  WorkspaceShellTestAccess::SetEditorGestureViewportToActive(shell);
   Expect(WorkspaceShellTestAccess::TransientBoxSelecting(shell), "the gesture is armed");
 
   WorkspaceShellTestAccess::OpenFile(shell, second);

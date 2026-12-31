@@ -212,7 +212,7 @@ struct InteractionState {
   std::size_t text_drag_source_end_column = 0;
   const void* text_drag_viewport = nullptr;
   std::uint64_t text_drag_content_revision = 0;
-  const void* editor_gesture_viewport = nullptr;
+  std::uint64_t text_gesture_tab = 0;
   std::size_t text_drag_drop_line = 0;
   std::size_t text_drag_drop_column = 0;
   bool text_drag_has_drop = false;
@@ -229,6 +229,25 @@ struct InteractionState {
   std::size_t selection_seed_start_column = 0;
   std::size_t selection_seed_end_line = 0;
   std::size_t selection_seed_end_column = 0;
+  void BeginTextGesture(std::uint64_t tab) {
+    mouse_selecting = true;
+    text_gesture_tab = tab;
+  }
+  void EndTextGesture() {
+    mouse_selecting = false;
+    editor_box_selecting = false;
+    text_drag = TextDragState::None;
+    text_drag_has_drop = false;
+    selection_autoscroll_rows = 0;
+    selection_autoscroll_columns = 0;
+    selection_autoscroll_owner = SelectionAutoscrollOwner::None;
+  }
+  bool KeepTextGestureIn(std::uint64_t tab) {
+    if (mouse_selecting && text_gesture_tab != tab) {
+      EndTextGesture();
+    }
+    return mouse_selecting;
+  }
   bool selection_autoscroll_active() const {
     return selection_autoscroll_owner != SelectionAutoscrollOwner::None &&
            (selection_autoscroll_rows != 0 || selection_autoscroll_columns != 0);

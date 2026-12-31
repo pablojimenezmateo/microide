@@ -364,7 +364,6 @@ bool EditorMouseCoordinator::HandleButtonDown(const SDL_Event& event,
   interaction_state_.editor_box_selecting = false;
   interaction_state_.text_drag = InteractionState::TextDragState::None;
   interaction_state_.text_drag_has_drop = false;
-  interaction_state_.editor_gesture_viewport = viewport;
 
   if (plain_left_click && !line_number_press && event.button.clicks == 1 &&
       !viewport->has_multiple_carets() && SettingOnByDefault(operations_.get_setting_value, "editor.drag_and_drop")) {
@@ -384,7 +383,7 @@ bool EditorMouseCoordinator::HandleButtonDown(const SDL_Event& event,
       interaction_state_.text_drag_source_end_column = source.end.column;
       interaction_state_.text_drag_viewport = viewport;
       interaction_state_.text_drag_content_revision = viewport->content_revision();
-      interaction_state_.mouse_selecting = true;
+      interaction_state_.BeginTextGesture(state_.focused_group().ActiveTabId());
       operations_.reset_caret_blink();
       state_.surface.focus = FocusTarget::Editor;
       return true;
@@ -435,7 +434,7 @@ bool EditorMouseCoordinator::HandleButtonDown(const SDL_Event& event,
   if (alt_left_click && !shift_alt_box) {
     return true;
   }
-  interaction_state_.mouse_selecting = true;
+  interaction_state_.BeginTextGesture(state_.focused_group().ActiveTabId());
   return true;
 }
 
@@ -497,14 +496,6 @@ bool EditorMouseCoordinator::HandleSelectionMotion(const SDL_Event& event,
       active_pane != panes.end() ? active_pane->rect : layout.editor_surface;
   editor::TextViewport* viewport = operations_.active_editor_viewport();
   if (viewport == nullptr) {
-    return false;
-  }
-  if (interaction_state_.editor_gesture_viewport != nullptr &&
-      interaction_state_.editor_gesture_viewport != static_cast<const void*>(viewport)) {
-    interaction_state_.mouse_selecting = false;
-    interaction_state_.editor_box_selecting = false;
-    interaction_state_.text_drag = InteractionState::TextDragState::None;
-    interaction_state_.text_drag_has_drop = false;
     return false;
   }
 
