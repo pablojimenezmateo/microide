@@ -177,6 +177,10 @@ void CommandLineCoordinator::CompleteInput(editor::SingleLineEditor& input) {
 
 bool CommandLineCoordinator::ExecuteCommandLine(const std::string& command_line) {
   const ParsedCommandLine parsed = ParseCommandLine(command_line);
+  if (parsed.too_long) {
+    SetFeedback("The command is too long: at most 64 KB and 4096 words, where a quoted text is one word");
+    return false;
+  }
   if (parsed.dangling_escape) {
     SetFeedback("Command parse error: trailing escape");
     return false;

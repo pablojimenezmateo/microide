@@ -65,6 +65,7 @@ ParsedCommandLine ParseCommandLine(std::string_view input) {
   constexpr std::size_t kMaxCommandTokens = 4096;
   if (input.size() > kMaxCommandInputBytes) {
     input = input.substr(0, kMaxCommandInputBytes);
+    parsed.too_long = true;
   }
   std::string current;
   std::size_t token_start = 0;
@@ -84,6 +85,8 @@ ParsedCommandLine ParseCommandLine(std::string_view input) {
     }
     if (parsed.tokens.size() < kMaxCommandTokens) {
       parsed.tokens.push_back(ParsedCommandToken{current, token_start});
+    } else {
+      parsed.too_long = true;
     }
     current.clear();
     token_active = false;

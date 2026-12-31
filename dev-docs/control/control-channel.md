@@ -176,6 +176,9 @@ Newline-delimited JSON, one object per line.
 | ready (stdout)    | `{"event":"ready","pid":..,"socket":"..","project_root":".."}` |
 | applied (stdout)  | `{"applied":"breakpoint-set ..","ok":true}` |
 
+A command line is read whole or refused with `ok:false`: at most 64 KiB and 4096
+words, where a quoted text is one word.
+
 Query verbs: `debug-state`, `breakpoints`, `function-breakpoints`,
 `exception-filters`, `tabs`, `projects`, `status`, `launch-configs`, `adapters`,
 `editor`, `commands`, `terminals`, `terminal-output`, `notifications`,

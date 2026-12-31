@@ -21,6 +21,7 @@ struct ParsedCommandLine {
   bool trailing_space = false;
   bool dangling_escape = false;
   char open_quote = '\0';
+  bool too_long = false;
 };
 
 struct CommandCompletionCandidate {
