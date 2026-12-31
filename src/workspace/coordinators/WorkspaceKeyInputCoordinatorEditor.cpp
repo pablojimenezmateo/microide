@@ -206,7 +206,7 @@ bool KeyInputCoordinator::HandleCompareKeyDown(const SDL_KeyboardEvent& event,
     }
 
     if (event.key == SDLK_ESCAPE) {
-      operations_.request_close_active_tab();
+      CloseFindWidgetOrTab();
       return true;
     }
 
@@ -227,7 +227,7 @@ bool KeyInputCoordinator::HandleCompareKeyDown(const SDL_KeyboardEvent& event,
 
   switch (event.key) {
     case SDLK_ESCAPE:
-      operations_.request_close_active_tab();
+      CloseFindWidgetOrTab();
       return true;
     case SDLK_UP:
       services_.compare_merge.interactions().MoveCompareSelection(-1);
@@ -375,7 +375,7 @@ bool KeyInputCoordinator::HandleMergeKeyDown(const SDL_KeyboardEvent& event,
   }
 
   if (event.key == SDLK_ESCAPE) {
-    operations_.request_close_active_tab();
+    CloseFindWidgetOrTab();
     return true;
   }
 
@@ -447,6 +447,21 @@ bool KeyInputCoordinator::HandleCommitBodyKeyDown(const SDL_KeyboardEvent& event
          operations_.keycode_to_ascii(event.key, modifiers) != '\0';
 }
 
+bool KeyInputCoordinator::CloseFindWidget() {
+  if (!state_.overlay.visible || (state_.overlay.mode != OverlayMode::BufferSearch &&
+                                  state_.overlay.mode != OverlayMode::BufferReplace)) {
+    return false;
+  }
+  operations_.dismiss_overlay(true);
+  return true;
+}
+
+void KeyInputCoordinator::CloseFindWidgetOrTab() {
+  if (!CloseFindWidget()) {
+    operations_.request_close_active_tab();
+  }
+}
+
 bool KeyInputCoordinator::HandleDefaultEditorKeyDown(const SDL_KeyboardEvent& event,
                                                      SDL_Keymod modifiers) {
   editor::TextViewport* viewport = operations_.active_editor_viewport();
@@ -456,10 +471,7 @@ bool KeyInputCoordinator::HandleDefaultEditorKeyDown(const SDL_KeyboardEvent& ev
   }
 
   if (event.key == SDLK_ESCAPE) {
-    if (state_.overlay.visible &&
-        (state_.overlay.mode == OverlayMode::BufferSearch ||
-         state_.overlay.mode == OverlayMode::BufferReplace)) {
-      operations_.dismiss_overlay(true);
+    if (CloseFindWidget()) {
       return true;
     }
     if (services_.assist.snippets().TryEscape()) {

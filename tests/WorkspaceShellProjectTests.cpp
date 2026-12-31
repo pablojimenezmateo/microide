@@ -2889,6 +2889,87 @@ void TestWorkspaceShellWheelDoesNotStealKeyboardFocus() {
          "scrolling the sidebar must leave keyboard focus in the editor");
 }
 
+void TestWheelOverAnotherPanesTabsLeavesTheKeyboard() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  WorkspaceShell shell;
+  for (int i = 0; i < 20; ++i) {
+    WriteFile(root / ("a_long_file_name_" + std::to_string(i) + ".txt"), "line\n");
+  }
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  for (int i = 0; i < 20; ++i) {
+    WorkspaceShellTestAccess::OpenFileInNewTab(shell, root / ("a_long_file_name_" + std::to_string(i) + ".txt"));
+  }
+  Expect(WorkspaceShellTestAccess::SplitEditorGroup(shell, microide::workspace::EditorSplitOrientation::Vertical),
+         "the editor splits");
+  const std::size_t focused = WorkspaceShellTestAccess::FocusedGroupIndex(shell);
+  const std::size_t other = focused == 0 ? 1 : 0;
+  const int before = WorkspaceShellTestAccess::GroupTabScrollIndex(shell, other);
+  const SDL_FRect strip = WorkspaceShellTestAccess::GroupTabStripRect(shell, other);
+  const int towards_hidden = before > 0 ? 1 : -1;
+  Expect(SendMouseWheel(shell, strip.x + strip.w * 0.4f, strip.y + strip.h * 0.5f, towards_hidden),
+         "the wheel over the other pane's tabs is handled");
+  Expect(WorkspaceShellTestAccess::GroupTabScrollIndex(shell, other) != before, "and scrolls them");
+  Expect(WorkspaceShellTestAccess::FocusedGroupIndex(shell) == focused, "the keyboard stays in the pane it was in");
+}
+
+void TestOtherButtonsDoNotReachWhatAPaletteCovers() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  WriteFile(root / "a.txt", "text\n");
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::OpenFile(shell, root / "a.txt");
+  WorkspaceShellTestAccess::SetPrimarySelectionTextReader(shell, [] { return std::optional<std::string>("PASTED"); });
+  const SDL_FRect surface = WorkspaceShellTestAccess::GroupEditorSurfaceRect(shell, 0);
+  for (const Uint8 button : {SDL_BUTTON_MIDDLE, SDL_BUTTON_RIGHT}) {
+    WorkspaceShellTestAccess::OpenCommandPalette(shell);
+    Expect(SendMouseDown(shell, surface.x + 60.0f, surface.y + surface.h - 20.0f, button), "the click is taken");
+    Expect(!WorkspaceShellTestAccess::OverlayVisible(shell), "a click beside the palette closes it");
+    Expect(WorkspaceShellTestAccess::ActiveEditor(shell).SerializeDocumentText() == "text\n",
+           "and types nothing into the file below");
+    Expect(!WorkspaceShellTestAccess::MenuBarOpen(shell), "nor opens the file's menu");
+  }
+}
+
+void TestEscapeInADiffClosesTheFindWidgetFirst() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  WriteFile(root / "a.txt", "one\n");
+  WriteFile(root / "b.txt", "two\n");
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(
+             shell, "compare-files " + (root / "a.txt").string() + " " + (root / "b.txt").string()),
+         "the diff opens");
+  WorkspaceShellTestAccess::ShowOverlay(shell, WorkspaceShell::OverlayMode::BufferSearch);
+  WorkspaceShellTestAccess::SetFocusEditor(shell);
+  Expect(SendKeyDown(shell, SDLK_ESCAPE, SDL_KMOD_NONE), "Escape is handled");
+  Expect(!WorkspaceShellTestAccess::OverlayVisible(shell) && WorkspaceShellTestAccess::ActiveTabIsCompare(shell),
+         "it closes the find widget and leaves the diff open");
+  Expect(SendKeyDown(shell, SDLK_ESCAPE, SDL_KMOD_NONE) && !WorkspaceShellTestAccess::ActiveTabIsCompare(shell),
+         "a second one closes the diff");
+}
+
+void TestUndoWorksWhileTheCompletionListIsOpen() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  WriteFile(root / "a.txt", "text\n");
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::OpenFile(shell, root / "a.txt");
+  WorkspaceShellTestAccess::SetFocusEditor(shell);
+  WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("typed ");
+  WorkspaceShellTestAccess::ShowOverlay(shell, WorkspaceShell::OverlayMode::Completion);
+  Expect(SendKeyDown(shell, SDLK_Z, SDL_KMOD_CTRL), "Ctrl+Z is handled");
+  Expect(WorkspaceShellTestAccess::ActiveEditor(shell).SerializeDocumentText() == "text\n", "it takes the text back");
+  Expect(!WorkspaceShellTestAccess::OverlayVisible(shell) && WorkspaceShellTestAccess::FocusIsEditor(shell),
+         "and closes the list");
+}
+
 void TestWorkspaceShellWheelStepMatchesEditorAcrossSurfaces() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -10010,6 +10091,14 @@ void TestWorkspaceShellRegexReplaceAllInvalidReplacementAborts() {
 }
 
 void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "WorkspaceShell/WheelOverAnotherPanesTabsLeavesTheKeyboard",
+          TestWheelOverAnotherPanesTabsLeavesTheKeyboard);
+  AddTest(tests, "WorkspaceShell/OtherButtonsDoNotReachWhatAPaletteCovers",
+          TestOtherButtonsDoNotReachWhatAPaletteCovers);
+  AddTest(tests, "WorkspaceShell/EscapeInADiffClosesTheFindWidgetFirst",
+          TestEscapeInADiffClosesTheFindWidgetFirst);
+  AddTest(tests, "WorkspaceShell/UndoWorksWhileTheCompletionListIsOpen",
+          TestUndoWorksWhileTheCompletionListIsOpen);
   AddTest(tests, "WorkspaceShell/SettingsPickerRowsBelowTheCardStillPick",
           TestWorkspaceShellSettingsPickerRowsBelowTheCardStillPick);
   AddTest(tests, "WorkspaceShell/RevealOpensAndCentresTheLine",

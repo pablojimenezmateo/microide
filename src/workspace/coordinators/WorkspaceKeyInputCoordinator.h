@@ -208,6 +208,8 @@ class KeyInputCoordinator {
   bool HandleDebugWatchKeyDown(const SDL_KeyboardEvent& event, SDL_Keymod modifiers);
   bool HandleDebugCallStackKeyDown(const SDL_KeyboardEvent& event);
   bool HandleDebugBreakpointsKeyDown(const SDL_KeyboardEvent& event);
+  bool CloseFindWidget();
+  void CloseFindWidgetOrTab();
   bool HandleDefaultEditorKeyDown(const SDL_KeyboardEvent& event, SDL_Keymod modifiers);
   bool HandleNotificationFocusKeyDown(const SDL_KeyboardEvent& event, SDL_Keymod modifiers);
 

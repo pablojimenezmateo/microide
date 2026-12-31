@@ -327,19 +327,15 @@ bool TabMouseCoordinator::HandleWheel(const SDL_Event& event,
           state_.editor_groups[group_index].open_tabs.empty()) {
         continue;
       }
-      if (!operations_.scroll_editor_tab_strip || !operations_.compute_tab_overflow_controls) {
+      if (!operations_.scroll_editor_tab_strip_for_group || !operations_.compute_tab_overflow_controls_for_group) {
         return false;
       }
-      if (group_index != state_.focused_group_index && operations_.focus_editor_group) {
-        operations_.focus_editor_group(group_index);
-      }
-      const SDL_FRect strip = group_strip;
       return step_while_hidden(
           [&]() {
-            return operations_.compute_tab_overflow_controls(
-                strip, operations_.compute_visible_tabs(strip));
+            return operations_.compute_tab_overflow_controls_for_group(
+                group_index, group_strip, operations_.compute_visible_tabs_for_group(group_index, group_strip));
           },
-          [&](int direction) { return operations_.scroll_editor_tab_strip(direction); });
+          [&](int direction) { return operations_.scroll_editor_tab_strip_for_group(group_index, direction); });
     }
   }
 

@@ -340,7 +340,8 @@ bool ChromeMouseCoordinator::HandleMenuMotion(const SDL_Event& event,
 
 bool ChromeMouseCoordinator::HandleOverlayButtonDown(const SDL_Event& event,
                                                      const WorkspaceLayout& layout) {
-  if (!state_.overlay.visible || event.button.button != SDL_BUTTON_LEFT) {
+  const bool left = event.button.button == SDL_BUTTON_LEFT;
+  if (!state_.overlay.visible || (!left && !OverlayIsModal(state_.overlay.mode))) {
     return false;
   }
 
@@ -394,6 +395,10 @@ bool ChromeMouseCoordinator::HandleOverlayButtonDown(const SDL_Event& event,
     }
     operations_.dismiss_overlay(false);
     operations_.request_frame();
+    return true;
+  }
+
+  if (!left) {
     return true;
   }
 

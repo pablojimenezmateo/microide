@@ -4,6 +4,16 @@
 
 namespace microide::workspace {
 
+namespace {
+
+bool IsEditorShortcut(ActionId action) {
+  return action == ActionId::SelectAll || action == ActionId::Undo || action == ActionId::Redo ||
+         action == ActionId::CopySelection || action == ActionId::CutSelection ||
+         action == ActionId::PasteClipboard || action == ActionId::Search || action == ActionId::ReplaceInBuffer;
+}
+
+}
+
 bool KeyInputCoordinator::HandleGlobalKeyDown(const SDL_KeyboardEvent& event,
                                               SDL_Keymod modifiers,
                                               bool active_merge_tab) {
@@ -52,15 +62,21 @@ bool KeyInputCoordinator::HandleGlobalKeyDown(const SDL_KeyboardEvent& event,
 
   const ResolvedKeybinding* binding =
       FindKeybinding(bindings, event.key, modifiers, key_ctx, ActionEnabledPredicate());
+  if (state_.overlay.visible && OverlayIsCaretPopup(state_.overlay.mode)) {
+    const ResolvedKeybinding* below =
+        FindKeybinding(bindings, event.key, modifiers, KeybindingContext::Editor, ActionEnabledPredicate());
+    if (below != nullptr && IsEditorShortcut(below->action)) {
+      if (!dispatch_probe_.record_only) {
+        operations_.dismiss_overlay(true);
+      }
+      return DispatchResolvedKeybinding(*below, ActionSource::Shortcut);
+    }
+  }
   if (binding == nullptr) {
     return false;
   }
 
-  const bool editor_shortcut =
-      binding->action == ActionId::SelectAll || binding->action == ActionId::Undo ||
-      binding->action == ActionId::Redo || binding->action == ActionId::CopySelection ||
-      binding->action == ActionId::CutSelection || binding->action == ActionId::PasteClipboard ||
-      binding->action == ActionId::Search || binding->action == ActionId::ReplaceInBuffer;
+  const bool editor_shortcut = IsEditorShortcut(binding->action);
 
   if (binding->action == ActionId::Tab && binding->args.empty() &&
       binding->command_name.empty() && state_.overlay.visible) {
