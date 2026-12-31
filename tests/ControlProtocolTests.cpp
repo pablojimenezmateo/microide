@@ -6,6 +6,7 @@
 #include <string>
 
 #include "util/JsonValue.h"
+#include "util/StringUtil.h"
 #include "workspace/control/ControlProtocol.h"
 #include "workspace/control/ControlSpec.h"
 #include "workspace/ManPage.h"
@@ -20,6 +21,7 @@ using microide::workspace::ControlRequest;
 using microide::workspace::ControlResponse;
 using microide::workspace::ControlSpecKeys;
 using microide::workspace::ParseControlRequest;
+using microide::workspace::SerializeControlEvent;
 using microide::workspace::SerializeControlResponse;
 using microide::workspace::SerializeControlResponseWithin;
 using microide::util::JsonValue;
@@ -176,6 +178,18 @@ void TestSerializeResponseRoundTrips() {
   Expect(line.find('\n') == std::string::npos, "serialized response must be a single line");
 }
 
+void TestTextThatIsNotUtf8IsSentWithReplacementCharacters() {
+  ControlResponse response;
+  response.ok = true;
+  response.result = JsonValue(std::string("caf\xE9 \xF0\x9F"));
+  const std::string line = SerializeControlResponse(response);
+  Expect(util::IsValidUtf8(line), "a reply is JSON a strict client reads");
+  const auto parsed = util::ParseJson(line);
+  Expect(parsed.has_value() && (*parsed)["result"].AsString().starts_with("caf\xEF\xBF\xBD "),
+         "with U+FFFD where the bytes were no text");
+  Expect(util::IsValidUtf8(SerializeControlEvent(JsonValue(std::string("\"\xFF")))), "and so is an event");
+}
+
 void TestOversizedResponseBecomesAnErrorReply() {
   ControlResponse response;
   response.id = 9800;
@@ -272,6 +286,8 @@ void RegisterControlProtocolTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ControlProtocol/ParseQueryRequest", TestParseQueryRequest);
   AddTest(tests, "ControlProtocol/ParseRejectsMalformed", TestParseRejectsMalformed);
   AddTest(tests, "ControlProtocol/SerializeResponseRoundTrips", TestSerializeResponseRoundTrips);
+  AddTest(tests, "ControlProtocol/TextThatIsNotUtf8IsSentWithReplacementCharacters",
+          TestTextThatIsNotUtf8IsSentWithReplacementCharacters);
   AddTest(tests, "ControlProtocol/OversizedResponseBecomesAnErrorReply", TestOversizedResponseBecomesAnErrorReply);
   AddTest(tests, "ControlProtocol/AnOversizedReplyNamesWhereItsBytesAre", TestAnOversizedReplyNamesWhereItsBytesAre);
   AddTest(tests, "ControlProtocol/HelpTextListsVerbsAndSpecKeys",

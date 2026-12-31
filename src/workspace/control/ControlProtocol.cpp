@@ -2,6 +2,8 @@
 
 #include <array>
 
+#include "util/StringUtil.h"
+
 namespace microide::workspace {
 
 namespace {
@@ -73,6 +75,16 @@ ControlRequest ParseControlRequest(std::string_view json_line) {
   return request;
 }
 
+namespace {
+
+std::string ControlLine(const util::JsonValue& message) {
+  std::string line = util::SerializeJson(message);
+  (void)util::ReplaceInvalidUtf8WithReplacementCharacter(line);
+  return line;
+}
+
+}
+
 std::string SerializeControlResponse(const ControlResponse& response) {
   util::JsonObject object;
   if (response.id) {
@@ -88,7 +100,7 @@ std::string SerializeControlResponse(const ControlResponse& response) {
   if (response.result) {
     object["result"] = *response.result;
   }
-  return util::SerializeJson(util::JsonValue(std::move(object)));
+  return ControlLine(util::JsonValue(std::move(object)));
 }
 
 namespace {
@@ -149,7 +161,7 @@ std::string SerializeControlResponseWithin(const ControlResponse& response, std:
 }
 
 std::string SerializeControlEvent(const util::JsonValue& event) {
-  return util::SerializeJson(event);
+  return ControlLine(event);
 }
 
 std::string ControlChannelHelpText() {

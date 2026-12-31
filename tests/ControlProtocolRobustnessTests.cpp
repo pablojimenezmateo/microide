@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "util/JsonValue.h"
+#include "util/StringUtil.h"
 #include "workspace/control/ControlProtocol.h"
 
 namespace microide::tests {
@@ -117,7 +118,9 @@ void TestResponseFieldsSurviveTheRoundTrip() {
     if (!feedback.IsString()) {
       continue;
     }
-    Expect(feedback.AsString() == text,
+    std::string readable = text;
+    (void)util::ReplaceInvalidUtf8WithReplacementCharacter(readable);
+    Expect(feedback.AsString() == readable,
            "feedback must survive the round trip: sent " + Render(text) + ", got " +
                Render(feedback.AsString()));
   }
