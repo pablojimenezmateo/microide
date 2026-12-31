@@ -273,8 +273,8 @@ int RunControlSend(int argc, char** argv) {
           wait_seen = true;
         }
       }
-    } else if (parsed->HasKey("ok") && (*parsed)["id"].IsInt() &&
-               (*parsed)["id"].AsInt(-1) == response_id) {
+    } else if (parsed->HasKey("ok") &&
+               (!(*parsed)["id"].IsInt() || (*parsed)["id"].AsInt(-1) == response_id)) {
       response_seen = true;
       response_ok = (*parsed)["ok"].AsBool(false);
     }

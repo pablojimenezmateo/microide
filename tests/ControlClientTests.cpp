@@ -239,6 +239,21 @@ void TestRunControlSendFailureExitsOne() {
   Expect(code == 1, "an ok:false reply should exit 1");
 }
 
+void TestRunControlSendTakesAReplyWithoutAnIdAsItsOwn() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path socket_path = temp_dir.path() / "control.sock";
+  ControlSocketServer server;
+  Expect(server.Start(socket_path), "server should start");
+  ScopedDriver driver(server, [](int) {
+    return std::vector<std::string>{R"({"ok":false,"error":"the id must be an integer"})"};
+  });
+  std::string out;
+  std::string err;
+  const int code =
+      RunCaptured({"--socket", socket_path.string(), "--json", R"({"id":"a","query":"tabs"})"}, &out, &err);
+  Expect(code == 1 && err.empty(), "a refused request exits 1 and reports no lost reply: " + err);
+}
+
 void TestRunControlSendWaitsForResolvedStop() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path socket_path = temp_dir.path() / "control.sock";
@@ -444,6 +459,8 @@ void RegisterControlClientTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ControlClient/RunControlSendQuerySucceeds", TestRunControlSendQuerySucceeds);
   AddTest(tests, "ControlClient/AnAppThatHangsUpIsNotCalledATimeout", TestAnAppThatHangsUpIsNotCalledATimeout);
   AddTest(tests, "ControlClient/RunControlSendFailureExitsOne", TestRunControlSendFailureExitsOne);
+  AddTest(tests, "ControlClient/RunControlSendTakesAReplyWithoutAnIdAsItsOwn",
+          TestRunControlSendTakesAReplyWithoutAnIdAsItsOwn);
   AddTest(tests, "ControlClient/RunControlSendWaitsForResolvedStop",
           TestRunControlSendWaitsForResolvedStop);
   AddTest(tests, "ControlClient/RunControlSendWaitTimesOut", TestRunControlSendWaitTimesOut);
