@@ -10,6 +10,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "project/remote/RemoteConnection.h"
@@ -72,6 +73,7 @@ class RemoteTerminalChannel final : public terminal::TerminalHostChannel,
                 const terminal::HostTerminalSource::OpenRequest& request);
   bool FallBackToOpen(const std::shared_ptr<RemoteServerClient>& client);
   void Ended(terminal::HostReattach outcome, const std::string& reason);
+  void LinkLost(std::string_view reason, std::optional<std::chrono::steady_clock::time_point> last_heard);
   void OpenFailed(const std::string& error);
   void ApplyFrame(std::string_view bytes);
   static void SendResize(const std::shared_ptr<RemoteServerClient>& client, std::uint64_t handle,

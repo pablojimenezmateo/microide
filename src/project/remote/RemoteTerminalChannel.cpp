@@ -240,10 +240,14 @@ bool RemoteTerminalChannel::SendAttach(
                }
                const std::optional<std::size_t> credit = result.has_value() ? CreditFromJson(*result) : std::nullopt;
                if (!credit.has_value()) {
+                 if (!client->connected()) {
+                   channel->LinkLost(error.has_value() ? error->message : std::string(), {});
+                   return;
+                 }
                  if (!reattach && channel->FallBackToOpen(client)) {
                    return;
                  }
-                 if (reattach && client->connected()) {
+                 if (reattach) {
                    channel->Ended(terminal::HostReattach::Gone,
                                   "the host no longer has this terminal (" +
                                       (error.has_value() ? error->message : std::string("refused")) + ")");
@@ -364,14 +368,19 @@ void RemoteTerminalChannel::Attached(const std::shared_ptr<RemoteServerClient>& 
   };
   events->lost = [weak](std::string_view reason, std::chrono::steady_clock::time_point last_heard) {
     if (const auto channel = weak.lock()) {
-      std::lock_guard lock(channel->mutex_);
-      channel->attached_ = false;
-      if (channel->session_ != nullptr) {
-        channel->session_->HostEnded(terminal::HostEnd::LinkLost, PlainOutageCause(reason), last_heard);
-      }
+      channel->LinkLost(reason, last_heard);
     }
   };
   client->RegisterTerminal(handle, std::move(events));
+}
+
+void RemoteTerminalChannel::LinkLost(std::string_view reason,
+                                     std::optional<std::chrono::steady_clock::time_point> last_heard) {
+  std::lock_guard lock(mutex_);
+  attached_ = false;
+  if (session_ != nullptr) {
+    session_->HostEnded(terminal::HostEnd::LinkLost, PlainOutageCause(reason), last_heard);
+  }
 }
 
 void RemoteTerminalChannel::OpenFailed(const std::string& error) {

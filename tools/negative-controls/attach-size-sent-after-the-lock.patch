@@ -1,7 +1,7 @@
 diff --git a/src/project/remote/RemoteTerminalChannel.cpp b/src/project/remote/RemoteTerminalChannel.cpp
 --- a/src/project/remote/RemoteTerminalChannel.cpp
 +++ b/src/project/remote/RemoteTerminalChannel.cpp
-@@ -312,6 +312,8 @@ RemoteTerminalChannel::~RemoteTerminalChannel() { Close(); }
+@@ -320,6 +320,8 @@ RemoteTerminalChannel::~RemoteTerminalChannel() { Leave(terminal::HostLeave::End
  void RemoteTerminalChannel::Attached(const std::shared_ptr<RemoteServerClient>& client,
                                       std::uint64_t handle, std::size_t credit_bytes,
                                       bool reattach) {
@@ -10,7 +10,7 @@ diff --git a/src/project/remote/RemoteTerminalChannel.cpp b/src/project/remote/R
    {
      std::lock_guard lock(mutex_);
      if (session_ == nullptr || client_ != client) {
-@@ -339,7 +341,8 @@ void RemoteTerminalChannel::Attached(const std::shared_ptr<RemoteServerClient>&
+@@ -347,7 +349,8 @@ void RemoteTerminalChannel::Attached(const std::shared_ptr<RemoteServerClient>&
      if (pending_rows_ != sent_rows_ || pending_columns_ != sent_columns_) {
        sent_rows_ = pending_rows_;
        sent_columns_ = pending_columns_;
@@ -20,7 +20,7 @@ diff --git a/src/project/remote/RemoteTerminalChannel.cpp b/src/project/remote/R
      }
      if (std::exchange(claim_pending_, false)) {
        client->peer().Notify(method::kTermClaimSize, HandleParams(handle));
-@@ -368,6 +371,9 @@ void RemoteTerminalChannel::Attached(const std::shared_ptr<RemoteServerClient>&
+@@ -372,6 +375,9 @@ void RemoteTerminalChannel::Attached(const std::shared_ptr<RemoteServerClient>&
      }
    };
    client->RegisterTerminal(handle, std::move(events));
@@ -29,4 +29,4 @@ diff --git a/src/project/remote/RemoteTerminalChannel.cpp b/src/project/remote/R
 +  }
  }
  
- void RemoteTerminalChannel::OpenFailed(const std::string& error) {
+ void RemoteTerminalChannel::LinkLost(std::string_view reason,

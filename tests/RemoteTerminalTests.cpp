@@ -1604,6 +1604,48 @@ void TestATerminalLeftBeforeTheHostNamesItIsLeftTheSameWay() {
   }
 }
 
+void TestALinkThatDiesBeforeARecordedTerminalIsAttachedKeepsIt() {
+  std::atomic<int> attaches{0};
+  std::atomic<int> opens{0};
+  const auto connect = [&](remote::RemotePeer& server, bool answers) {
+    server.OnRequest(remote::method::kServerHello, [&server](std::uint64_t id, const util::JsonValue&) {
+      server.Reply(id, remote::ToJson(remote::HelloReply{.release = "test", .daemon_epoch = "one"}));
+    });
+    server.OnRequest(remote::method::kTermOpen, [&](std::uint64_t, const util::JsonValue&) { ++opens; });
+    server.OnRequest(remote::method::kTermAttach, [&, answers](std::uint64_t id, const util::JsonValue&) {
+      ++attaches;
+      if (answers) {
+        server.Reply(id, util::JsonValue(util::JsonObject{{"credit_bytes", util::JsonValue(kFakeHostCredit)}}));
+      } else {
+        server.Fail("the link dropped");
+      }
+    });
+    SocketPair pair = MakeSocketPair();
+    const int server_fd = pair.far.Release();
+    Expect(server.Start(server_fd, server_fd, {}), "the fake server starts");
+    auto client = remote::RemoteServerClient::Create();
+    const int client_fd = pair.near.Release();
+    std::string error;
+    Expect(client->ConnectFds(client_fd, client_fd, remote::HelloRequest{.release = "test"}, &error),
+           "connects to the fake server: " + error);
+    return client;
+  };
+  remote::RemotePeer first;
+  remote::RemotePeer second;
+  auto connection = std::make_shared<remote::RemoteConnection>(connect(first, false));
+  const remote::RemoteProcessLauncher launcher(connection, remote::RemotePathMap({}, {}), {});
+  TerminalSession session;
+  const terminal::HostIdentity recorded{.epoch = "one", .handle = 7};
+  Expect(session.Start(launcher, {}, {}, "sh", terminal::RecordedTerminal{recorded}) &&
+             session.StartPendingOnHost(launcher),
+         "the recorded terminal is asked for");
+  Await([&] { return !session.running(); }, "the link drops before the host answers");
+  Expect(session.host_identity() == recorded, "the tab still knows its terminal");
+  connection->Replace(connect(second, true));
+  Await([&] { return session.running(); }, "and has it back over the next link");
+  Expect(opens == 0 && attaches == 2, "with no second shell started");
+}
+
 void TestAMalformedTerminalFrameDropsTheLinkWithoutHangingTheSession() {
   int fds[2];
   Expect(::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, fds) == 0, "socketpair");
@@ -1745,6 +1787,8 @@ void TestAnEditorRequestFollowsItsTerminalToTheNextConnection() {
 }
 
 void RegisterRemoteTerminalTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "RemoteTerminal/ALinkThatDiesBeforeARecordedTerminalIsAttachedKeepsIt",
+          TestALinkThatDiesBeforeARecordedTerminalIsAttachedKeepsIt);
   AddTest(tests, "RemoteTerminal/AnEditorRequestFollowsItsTerminalToTheNextConnection",
           TestAnEditorRequestFollowsItsTerminalToTheNextConnection);
   AddTest(tests, "RemoteTerminal/RequestsOfOneTerminalMadeTogetherAllReachItsClient",
