@@ -244,6 +244,37 @@ bool RenameReplacing(const std::filesystem::path& from, const std::filesystem::p
   return !error;
 }
 
+int RenameEntryNoReplace(int from_dir, const char* from, int to_dir, const char* to) {
+  int refused = FaultPoint("durable.renaming-exclusively", to);
+#if defined(RENAME_NOREPLACE)
+  if (refused == 0) {
+    if (::renameat2(from_dir, from, to_dir, to, RENAME_NOREPLACE) == 0) {
+      return 0;
+    }
+    refused = errno;
+  }
+#else
+  refused = refused != 0 ? refused : ENOSYS;
+#endif
+  if (refused != EINVAL && refused != ENOSYS) {
+    errno = refused;
+    return -1;
+  }
+  if (::linkat(from_dir, from, to_dir, to, 0) == 0) {
+    ::unlinkat(from_dir, from, 0);
+    return 0;
+  }
+  if (errno != EPERM && errno != EOPNOTSUPP && errno != ENOSYS) {
+    return -1;
+  }
+  struct stat there {};
+  if (::fstatat(to_dir, to, &there, AT_SYMLINK_NOFOLLOW) == 0) {
+    errno = EEXIST;
+    return -1;
+  }
+  return errno == ENOENT ? ::renameat(from_dir, from, to_dir, to) : -1;
+}
+
 bool RenameNoReplace(const std::filesystem::path& from, const std::filesystem::path& to,
                      std::error_code* error_out) {
   const auto fail = [error_out](int code) {
@@ -256,19 +287,9 @@ bool RenameNoReplace(const std::filesystem::path& from, const std::filesystem::p
   if (const int code = FaultPoint("durable.renaming", to.native()); code != 0) {
     return fail(code);
   }
-#if defined(RENAME_NOREPLACE)
-  if (::renameat2(AT_FDCWD, from.c_str(), AT_FDCWD, to.c_str(), RENAME_NOREPLACE) == 0) {
-    CrashPoint("durable.renamed", to.native());
-    return true;
-  }
-  if (errno != EINVAL && errno != ENOSYS) {
+  if (RenameEntryNoReplace(AT_FDCWD, from.c_str(), AT_FDCWD, to.c_str()) != 0) {
     return fail(errno);
   }
-#endif
-  if (::linkat(AT_FDCWD, from.c_str(), AT_FDCWD, to.c_str(), 0) != 0) {
-    return fail(errno);
-  }
-  ::unlink(from.c_str());
   CrashPoint("durable.renamed", to.native());
   return true;
 }

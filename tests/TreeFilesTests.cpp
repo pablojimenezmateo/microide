@@ -4,6 +4,8 @@
 #include "project/remote/TreeFiles.h"
 #include "util/DurableFile.h"
 
+#include "util/CrashPoint.h"
+#include <cerrno>
 #include <unistd.h>
 
 #include <cstdint>
@@ -187,6 +189,36 @@ void TestTreeFilesTreeOps() {
          "an empty directory is deleted under Any");
 }
 
+int RefuseRenamesThatNeverReplaceAsNfsDoes(const char* site, std::string_view) {
+  return std::string_view(site) == "durable.renaming-exclusively" ? EINVAL : 0;
+}
+
+void TestAFolderIsRenamedWhereTheFilesystemHasNoExclusiveRename() {
+  struct ScopedHook {
+    ScopedHook() { util::SetCrashPointHook(&RefuseRenamesThatNeverReplaceAsNfsDoes); }
+    ~ScopedHook() { util::SetCrashPointHook(nullptr); }
+  } hook;
+  TemporaryDirectory temp;
+  const auto root = temp.path();
+  WriteFile(root / "folder/a.txt", "a");
+  WriteFile(root / "taken/b.txt", "b");
+  WriteFile(root / "file.txt", "f");
+  const FileOpResult renamed =
+      project::remote::RenameTreeEntry(root, "folder", "renamed", Precondition::Anything());
+  Expect(renamed.ok() && ReadFile(root / "renamed/a.txt") == "a" && !std::filesystem::exists(root / "folder"),
+         "a folder of a remote project is renamed: " + renamed.error);
+  std::error_code error;
+  Expect(util::RenameNoReplace(root / "renamed", root / "again", &error) && ReadFile(root / "again/a.txt") == "a",
+         "and so is a folder of notes: " + error.message());
+  std::filesystem::create_directories(root / "empty");
+  for (const char* occupied : {"taken", "empty", "file.txt"}) {
+    Expect(!util::RenameNoReplace(root / "again", root / occupied, &error) && error == std::errc::file_exists,
+           std::string("nothing is replaced: ") + occupied);
+  }
+  Expect(util::RenameNoReplace(root / "file.txt", root / "moved.txt", &error) && ReadFile(root / "moved.txt") == "f",
+         "a file is renamed as before");
+}
+
 void TestTreeFilesAMissingDirectoryIsNothingThere() {
   TemporaryDirectory temp;
   const auto root = temp.path();
@@ -255,6 +287,8 @@ void TestTreeFilesWriteTemporaries() {
 }
 
 void RegisterTreeFilesTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "TreeFiles/AFolderIsRenamedWhereTheFilesystemHasNoExclusiveRename",
+          TestAFolderIsRenamedWhereTheFilesystemHasNoExclusiveRename);
   AddTest(tests, "TreeFiles/WriteIsCompareAndSwap", TestTreeFilesWriteIsCompareAndSwap);
   AddTest(tests, "TreeFiles/AnUpdateKeepsTheGroup", TestTreeFilesAnUpdateKeepsTheGroup);
   AddTest(tests, "TreeFiles/ARefusedPathIsBlockedAndReplaceTakesALinksPlace",

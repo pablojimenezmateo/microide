@@ -10,9 +10,12 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <ranges>
 #include <signal.h>
+#include <system_error>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "project/remote/RemoteManifest.h"
 
@@ -190,22 +193,6 @@ bool CheckExpect(int dir, const std::string& name, const Precondition& expect, b
 
 FileOpResult AbsentVerdict(const Precondition& expect) {
   return expect.kind == Precondition::Kind::Hash ? Conflict(std::nullopt) : Ok(std::nullopt);
-}
-
-int RenameNoReplace(int from_dir, const char* from, int to_dir, const char* to) {
-#if defined(RENAME_NOREPLACE)
-  if (::renameat2(from_dir, from, to_dir, to, RENAME_NOREPLACE) == 0) {
-    return 0;
-  }
-  if (errno != EINVAL && errno != ENOSYS) {
-    return -1;
-  }
-#endif
-  if (::linkat(from_dir, from, to_dir, to, 0) != 0) {
-    return -1;
-  }
-  ::unlinkat(from_dir, from, 0);
-  return 0;
 }
 
 constexpr std::string_view kTempMarker = ".microide-";
@@ -406,7 +393,7 @@ FileOpResult WriteTreeFileFrom(const std::filesystem::path& root, std::string_vi
   util::CrashPoint(durability == Durability::Synced ? "tree.renaming" : "tree.renaming-deferred", crash_target);
   const int renamed =
       expect.kind == Precondition::Kind::Absent
-          ? RenameNoReplace(temp_dir, temp.c_str(), parent->dir.Get(), parent->name.c_str())
+          ? util::RenameEntryNoReplace(temp_dir, temp.c_str(), parent->dir.Get(), parent->name.c_str())
           : ::renameat(temp_dir, temp.c_str(), parent->dir.Get(), parent->name.c_str());
   if (renamed != 0) {
     const int saved = errno;
@@ -552,7 +539,7 @@ FileOpResult RenameTreeEntry(const std::filesystem::path& root, std::string_view
   if (!exists) {
     return Conflict(std::nullopt);
   }
-  if (RenameNoReplace(source->dir.Get(), source->name.c_str(), target->dir.Get(),
+  if (util::RenameEntryNoReplace(source->dir.Get(), source->name.c_str(), target->dir.Get(),
                       target->name.c_str()) != 0) {
     if (errno == EEXIST) {
       bool now_exists = false;
@@ -625,7 +612,7 @@ FileOpResult SetAsideTreeEntry(const std::filesystem::path& root, std::string_vi
     errno = code;
     return Error(Errno("cannot set " + std::string(path) + " aside"));
   }
-  if (RenameNoReplace(parent.dir.Get(), parent.name.c_str(), AT_FDCWD, aside.c_str()) != 0) {
+  if (util::RenameEntryNoReplace(parent.dir.Get(), parent.name.c_str(), AT_FDCWD, aside.c_str()) != 0) {
     return Error(Errno("cannot set " + std::string(path) + " aside"));
   }
   *moved = true;
@@ -640,7 +627,7 @@ FileOpResult RestoreTreeEntry(const std::filesystem::path& root, std::string_vie
   if (!parent.has_value()) {
     return Error(error);
   }
-  if (RenameNoReplace(AT_FDCWD, aside.c_str(), parent->dir.Get(), parent->name.c_str()) != 0) {
+  if (util::RenameEntryNoReplace(AT_FDCWD, aside.c_str(), parent->dir.Get(), parent->name.c_str()) != 0) {
     if (errno == EEXIST) {
       return Conflict(std::nullopt);
     }

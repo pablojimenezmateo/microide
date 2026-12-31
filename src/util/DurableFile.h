@@ -44,6 +44,7 @@ bool WriteFileBytesDurable(const std::filesystem::path& path, std::span<const st
 bool RenameReplacing(const std::filesystem::path& from, const std::filesystem::path& to,
                      std::error_code* error = nullptr);
 
+[[nodiscard]] int RenameEntryNoReplace(int from_dir, const char* from, int to_dir, const char* to);
 bool RenameNoReplace(const std::filesystem::path& from, const std::filesystem::path& to,
                      std::error_code* error = nullptr);
 

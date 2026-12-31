@@ -106,24 +106,16 @@ namespace {
 enum class Renamed : std::uint8_t { Yes, Refused, AnotherFilesystem };
 
 Renamed RenameNoOverwrite(const std::filesystem::path& source, const std::filesystem::path& destination) {
-  if (::syscall(SYS_renameat2, AT_FDCWD, source.c_str(), AT_FDCWD, destination.c_str(), RENAME_NOREPLACE) == 0) {
+  if (util::RenameEntryNoReplace(AT_FDCWD, source.c_str(), AT_FDCWD, destination.c_str()) == 0) {
     return Renamed::Yes;
   }
-  const int err = errno;
-  if (err != EXDEV && err != EINVAL && err != ENOSYS) {
+  if (errno != EXDEV) {
     return Renamed::Refused;
   }
   std::error_code error;
-  if (std::filesystem::symlink_status(destination, error).type() != std::filesystem::file_type::not_found) {
-    return Renamed::Refused;
-  }
-  if (err == EXDEV) {
-    return Renamed::AnotherFilesystem;
-  }
-  if (::rename(source.c_str(), destination.c_str()) == 0) {
-    return Renamed::Yes;
-  }
-  return errno == EXDEV ? Renamed::AnotherFilesystem : Renamed::Refused;
+  return std::filesystem::symlink_status(destination, error).type() == std::filesystem::file_type::not_found
+             ? Renamed::AnotherFilesystem
+             : Renamed::Refused;
 }
 
 bool CopyIsOnDisk(const std::filesystem::path& copy) {
