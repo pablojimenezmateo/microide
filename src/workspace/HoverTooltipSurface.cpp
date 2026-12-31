@@ -252,7 +252,8 @@ std::optional<HoverTooltip> WorkspaceShell::HoveredTooltip(const WorkspaceLayout
       context_.prompts.dirty_visible) {
     return std::nullopt;
   }
-  if (context_.interaction_state.tab_drag.dragging) {
+  const InteractionState& interaction = context_.interaction_state;
+  if (interaction.tab_drag.dragging || interaction.path_drag.dragging || interaction.drag_target != DragTarget::None) {
     return std::nullopt;
   }
   const float x = last_mouse_x_;
@@ -321,9 +322,7 @@ std::optional<HoverTooltip> WorkspaceShell::HoveredTooltip(const WorkspaceLayout
           layout.sidebar, context_.current_project_state.overlay.workflow.project_search.options,
           ProjectSearchScopeExpanded(), x, y);
     }
-    const InteractionState& interaction = context_.interaction_state;
-    const bool dragging = interaction.drag_target != DragTarget::None || interaction.path_drag.dragging;
-    if (!found && !dragging) {
+    if (!found) {
       const SDL_FPoint point{x, y};
       std::optional<CutRowLabel> cut = CutTreeSidebarRowLabel(frame_state_.tree_sidebar, point, text_renderer_);
       if (!cut.has_value()) {
