@@ -567,6 +567,7 @@ void TestUnstagingASubmoduleLeavesItInTheIndex() {
                            "add the submodule");
   CommitAll(repo_path, "base", "base");
   WriteFile(repo_path / "sub/a.txt", "two\n");
+  NameGitCommitter(repo_path / "sub");
   CommitAll(repo_path / "sub", "two", "commit in the submodule");
   RequireGitCommandSuccess(repo_path, {"add", "sub"}, "stage the bump");
 

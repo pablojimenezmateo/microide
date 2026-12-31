@@ -271,6 +271,10 @@ int RunTestSuite(int argc, char** argv, const TestSuiteConfig& config) {
   const microide::tests::ScopedEnvVar isolated_xdg_cache("XDG_CACHE_HOME",
                                                          (user_root / "cache").string());
 
+  microide::tests::WriteFile(user_root / "gitconfig", "[user]\n\tuseConfigOnly = true\n");
+  const microide::tests::ScopedEnvVar nobodys_git_config("GIT_CONFIG_GLOBAL", (user_root / "gitconfig").string());
+  const microide::tests::ScopedEnvVar no_system_git_config("GIT_CONFIG_NOSYSTEM", "1");
+
   const microide::tests::ScopedEnvVar quick_server_samples(
       "MICROIDE_SERVER_SAMPLE_INTERVAL_MS", std::to_string(microide::tests::kServerSampleInterval.count()));
 

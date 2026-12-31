@@ -396,6 +396,10 @@ void RequireGitCommandSuccess(const std::filesystem::path& repo_path,
 void InitializeGitRepo(const std::filesystem::path& repo_path) {
   std::filesystem::create_directories(repo_path);
   RequireGitCommandSuccess(repo_path, {"-c", "init.defaultBranch=main", "init", "."}, "git init");
+  NameGitCommitter(repo_path);
+}
+
+void NameGitCommitter(const std::filesystem::path& repo_path) {
   RequireGitCommandSuccess(repo_path, {"config", "user.name", "Microide Tests"},
                            "git config user.name");
   RequireGitCommandSuccess(repo_path, {"config", "user.email", "microide-tests@example.com"},

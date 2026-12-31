@@ -109,6 +109,7 @@ void RequireGitCommandSuccess(const std::filesystem::path& repo_path,
                               const std::vector<std::string>& args,
                               std::string_view context);
 void InitializeGitRepo(const std::filesystem::path& repo_path);
+void NameGitCommitter(const std::filesystem::path& repo_path);
 void CommitAll(const std::filesystem::path& repo_path,
                std::string_view message,
                std::string_view context);
