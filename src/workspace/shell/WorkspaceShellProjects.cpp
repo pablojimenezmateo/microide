@@ -64,6 +64,13 @@ ProjectCatalogService& WorkspaceShell::MakeProjectCatalogService() {
           .clear_editor_blame = [this]() { ClearEditorBlame(); },
           .start_file_index_watcher_for_current_project =
               [this]() { return StartFileIndexWatcherForCurrentProject(); },
+          .follow_current_project_git =
+              [this]() {
+                git_repository_service_.Reset();
+                context_.current_project_state.sidebar.git.refreshing = false;
+                git_metadata_tracker_.SetProjectRoot(context_.current_project_state.root);
+                RequestAutomaticGitSidebarRefresh();
+              },
           .stop_file_index_watcher = [this]() { StopFileIndexWatcher(); },
           .rebind_project_state = [this](ProjectWorkspaceState& state) { RebindProjectState(state); },
           .reset_current_project_state_storage =
@@ -102,7 +109,6 @@ ProjectCatalogService& WorkspaceShell::MakeProjectCatalogService() {
               },
           .catch_up_background_changes =
               [this]() {
-                RequestAutomaticGitSidebarRefresh();
                 RefreshProjectFiles();
                 ReloadCleanOpenBuffersFromDisk();
                 std::vector<std::filesystem::path> compared;

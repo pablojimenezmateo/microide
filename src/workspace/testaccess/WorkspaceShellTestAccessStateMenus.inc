@@ -608,6 +608,9 @@
   static bool ProjectSearchWorkerFinished(const WorkspaceShell& shell) {
     return shell.project_search_runtime_.WorkerFinished();
   }
+  static const std::string& GitSidebarBranchLabel(const WorkspaceShell& shell) {
+    return shell.context_.current_project_state.sidebar.git.branch_label;
+  }
   static bool GitSidebarRefreshing(const WorkspaceShell& shell) {
     return shell.context_.current_project_state.sidebar.git.refreshing;
   }

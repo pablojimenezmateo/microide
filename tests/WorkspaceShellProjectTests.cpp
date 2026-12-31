@@ -1033,6 +1033,66 @@ void TestWorkspaceShellProjectSwitchDiscardsStaleGitSidebarRefreshResult() {
          "stale git refresh results from the previous project should be discarded after switch");
 }
 
+struct TwoOpenRepositories {
+  std::filesystem::path first;
+  std::filesystem::path second;
+};
+
+TwoOpenRepositories OpenTwoRepositories(WorkspaceShell& shell, const TemporaryDirectory& temp_dir) {
+  const TwoOpenRepositories roots{.first = temp_dir.path() / "first", .second = temp_dir.path() / "second"};
+  for (const std::filesystem::path& root : {roots.first, roots.second}) {
+    WriteFile(root / (root.filename().string() + ".txt"), "one\n");
+    InitializeGitRepo(root);
+    CommitAll(root, "base", "base");
+    Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false), "each repository opens");
+    WorkspaceShellTestAccess::RefreshGitSidebar(shell);
+    Expect(SettleGitSidebarRefresh(shell), "and its git state is read");
+  }
+  WriteFile(roots.first / "first.txt", "two\n");
+  return roots;
+}
+
+void TestAProjectReturnedToFollowsItsOwnRepository() {
+  TemporaryDirectory temp_dir;
+  WorkspaceShell shell;
+  const TwoOpenRepositories roots = OpenTwoRepositories(shell, temp_dir);
+  Expect(WorkspaceShellTestAccess::SwitchProject(shell, 0), "back to the first project");
+  Await([&] {
+          WorkspaceShellTestAccess::ConsumeGitSidebarRefresh(shell);
+          return !WorkspaceShellTestAccess::GitSidebarRefreshing(shell) &&
+                 WorkspaceShellTestAccess::GitSidebarEntries(shell).size() == 1;
+        },
+        "its git state is read again");
+  RequireGitCommandSuccess(roots.first, {"switch", "-c", "elsewhere"}, "a branch made in another program");
+  Await([&] {
+          (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell);
+          WorkspaceShellTestAccess::ConsumeGitSidebarRefresh(shell);
+          return WorkspaceShellTestAccess::GitSidebarBranchLabel(shell).starts_with("elsewhere");
+        },
+        [&] { return "the new branch is seen: " + WorkspaceShellTestAccess::GitSidebarBranchLabel(shell); });
+}
+
+void TestAGitAnswerStaysInTheProjectThatAsked() {
+  TemporaryDirectory temp_dir;
+  WorkspaceShell shell;
+  (void)OpenTwoRepositories(shell, temp_dir);
+  Expect(WorkspaceShellTestAccess::SwitchProject(shell, 0), "back to the first project");
+  WorkspaceShellTestAccess::RefreshGitSidebar(shell);
+  Expect(WorkspaceShellTestAccess::GitSidebarRefreshing(shell), "whose git state is being read");
+  Expect(WorkspaceShellTestAccess::SwitchProject(shell, 1), "when the second comes to the front");
+  WorkspaceShellTestAccess::DrainProjectBackgroundExecutor(shell);
+  WorkspaceShellTestAccess::ConsumeGitSidebarRefresh(shell);
+  Expect(WorkspaceShellTestAccess::GitSidebarEntries(shell).empty(),
+         "the second, which has no changes, does not list the first's");
+  Expect(WorkspaceShellTestAccess::SwitchProject(shell, 0), "back to the first again");
+  Await([&] {
+          WorkspaceShellTestAccess::ConsumeGitSidebarRefresh(shell);
+          return !WorkspaceShellTestAccess::GitSidebarRefreshing(shell) &&
+                 WorkspaceShellTestAccess::GitSidebarEntries(shell).size() == 1;
+        },
+        "it does not wait for the answer it left behind");
+}
+
 void TestWorkspaceShellUnknownCommandKeepsPromptOpenWithFeedback() {
   WorkspaceShell shell;
   WorkspaceShellTestAccess::ResetProjectScopedState(shell, true);
@@ -10007,6 +10067,9 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellTerminalWakeClearsTreeGitBadgesAfterCommit);
   AddTest(tests, "WorkspaceShell/GitSidebarRefreshDispatchIsNonBlocking",
           TestWorkspaceShellGitSidebarRefreshDispatchIsNonBlocking);
+  AddTest(tests, "WorkspaceShell/AProjectReturnedToFollowsItsOwnRepository",
+          TestAProjectReturnedToFollowsItsOwnRepository);
+  AddTest(tests, "WorkspaceShell/AGitAnswerStaysInTheProjectThatAsked", TestAGitAnswerStaysInTheProjectThatAsked);
   AddTest(tests, "WorkspaceShell/ProjectSwitchDiscardsStaleGitSidebarRefreshResult",
           TestWorkspaceShellProjectSwitchDiscardsStaleGitSidebarRefreshResult);
   AddTest(tests, "WorkspaceShell/EmptyDirectoryCreationRefreshesTree",

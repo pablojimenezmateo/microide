@@ -199,6 +199,10 @@ void ProjectCatalogService::LoadProjectState(ProjectWorkspaceState& state) {
     operations_.start_file_index_watcher_for_current_project();
   }
   {
+    util::PerformanceTrace::Scope scope("ProjectCatalogService::LoadProjectState::FollowCurrentProjectGit");
+    util::InvokeIfSet(operations_.follow_current_project_git);
+  }
+  {
     util::PerformanceTrace::Scope scope("ProjectCatalogService::LoadProjectState::ResetStoredState");
     state = ProjectWorkspaceState{};
     state.root = context_.current_project_state.root;
