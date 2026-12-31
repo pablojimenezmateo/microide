@@ -117,7 +117,8 @@ bool TabCoordinator::SaveGroupTab(std::size_t group_index, std::size_t index, Sa
     return !candidate->dirty();
   }
   const std::filesystem::path normalized_path = candidate->path().lexically_normal();
-  if (!candidate->dirty() && candidate->HasDiskSignature()) {
+  if (!candidate->dirty() && candidate->HasDiskSignature() &&
+      candidate->DetectDiskConflict() != editor::TextViewport::DiskConflict::Vanished) {
     operations_.notify_plugin_buffer_save(normalized_path);
     return true;
   }

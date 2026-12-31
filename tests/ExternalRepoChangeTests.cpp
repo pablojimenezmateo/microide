@@ -1036,6 +1036,26 @@ void TestWorkspaceShellBannerKeepMyEditsThenSaveWritesTheBuffer() {
   Expect(WorkspaceShellTestAccess::EditorBannerCount(shell) == 0, "its own write raises no banner");
 }
 
+void TestWorkspaceShellSavingAnUnchangedTabWritesItsDeletedFileAgain() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path file_path = root / "notes.txt";
+  WriteFile(file_path, "original\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::RegisterLifecycleWakeEvents(shell);
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false), "the project opens");
+  WorkspaceShellTestAccess::OpenSingleEditorTab(shell, file_path);
+  const auto written_at = std::filesystem::last_write_time(file_path);
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "save") &&
+             std::filesystem::last_write_time(file_path) == written_at,
+         "saving an unchanged file that is there writes nothing");
+  std::filesystem::remove(file_path);
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "save"), "the save is taken");
+  Expect(std::filesystem::exists(file_path) && ReadFile(file_path) == "original\n",
+         "and the file is there again");
+}
+
 void TestWorkspaceShellACompareFollowsAFileItsWriterKeepsOpen() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -1909,6 +1929,8 @@ AddTest(tests, "ExternalRepoChange/ABackgroundChangeReachesAFileOpenOnlyInDiffs"
           TestWorkspaceShellSaveThroughASymlinkIsItsOwnEcho);
   AddTest(tests, "ExternalRepoChange/ChangeReachesAViewOpenedThroughASymlinkedFolder",
           TestWorkspaceShellChangeReachesAViewOpenedThroughASymlinkedFolder);
+  AddTest(tests, "ExternalRepoChange/SavingAnUnchangedTabWritesItsDeletedFileAgain",
+          TestWorkspaceShellSavingAnUnchangedTabWritesItsDeletedFileAgain);
   AddTest(tests, "ExternalRepoChange/FloodPastTheCapReloadsAnOpenFileItDidNotName",
           TestWorkspaceShellFloodPastTheCapReloadsAnOpenFileItDidNotName);
   AddTest(tests, "ExternalRepoChange/MarksGitSnapshotStaleOnHeadChange",
