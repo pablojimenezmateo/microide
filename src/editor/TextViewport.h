@@ -857,6 +857,8 @@ class TextViewport {
   void EnsureDocument();
   void ClampCaretSetToDocument();
   TextPosition ClampedToDocument(TextPosition position) const;
+  std::size_t LineInDocumentNow(std::size_t line) const;
+  void KeepTopRowThroughEditsElsewhere();
 
   void SyncCaretsWithSharedDocument();
   void SyncCaretsIfDocumentChangedElsewhere() {

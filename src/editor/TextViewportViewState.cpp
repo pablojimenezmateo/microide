@@ -157,15 +157,13 @@ std::optional<TextViewport::RowPlace> TextViewport::TopRowPlace() const {
   if (held == document_->content_revision) {
     return place;
   }
-  const std::optional<DocumentLineSplice> splice =
-      document_->splice_log.Covering(held, document_->content_revision);
-  if (!splice.has_value()) {
+  const auto followed = document_->splice_log.LineAfterEdits(held, document_->content_revision, place.line);
+  if (!followed.has_value()) {
     return std::nullopt;
   }
-  if (place.line >= splice->start_line + splice->removed_count) {
-    place.line = place.line - splice->removed_count + splice->inserted_count;
-  } else if (place.line >= splice->start_line + std::max<std::size_t>(1, splice->inserted_count)) {
-    place = {.line = std::min(splice->start_line, document_->lines.size() - 1)};
+  place.line = std::min(followed->line, document_->lines.size() - 1);
+  if (followed->gone) {
+    place.visual_start = 0;
   }
   return place;
 }
@@ -970,11 +968,18 @@ void TextViewport::AdvanceCaretHorizontal(TextPosition& caret, int delta) const 
   }
 }
 
+std::size_t TextViewport::LineInDocumentNow(std::size_t line) const {
+  return document_->splice_log
+      .LineAfterEdits(carets_synced_content_revision_, document_->content_revision, line)
+      .value_or(DocumentLineSplice::FollowedLine{.line = line})
+      .line;
+}
+
 TextPosition TextViewport::ClampedToDocument(TextPosition position) const {
   if (document_->lines.empty()) {
     return TextPosition{0, 0};
   }
-  position.line = std::min(position.line, document_->lines.size() - 1);
+  position.line = std::min(LineInDocumentNow(position.line), document_->lines.size() - 1);
   position.column = ReadCaretNeighborhood(position.line, position.column).clamped_column;
   return position;
 }
@@ -994,10 +999,19 @@ void TextViewport::ClampCaretSetToDocument() {
       clamp_position(*caret.selection_anchor);
     }
   }
+  carets_synced_content_revision_ = document_->content_revision;
+}
+
+void TextViewport::KeepTopRowThroughEditsElsewhere() {
+  if (!soft_wrap_ && (folding_model_ == nullptr || !folding_model_->has_any_collapsed_fold())) {
+    scroll_line_ = LineInDocumentNow(scroll_line_);
+  } else if (const std::optional<RowPlace> top = TopRowPlace()) {
+    ScrollToPlace(*top);
+  }
 }
 
 void TextViewport::SyncCaretsWithSharedDocument() {
-  carets_synced_content_revision_ = document_->content_revision;
+  KeepTopRowThroughEditsElsewhere();
   ClampCaretSetToDocument();
   DedupeSecondaryCaretsAgainstPrimary();
   ClampScrollState();

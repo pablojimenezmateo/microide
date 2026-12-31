@@ -121,9 +121,9 @@ void TestTextViewportSplitSiblingCaretsSurviveAForeignEdit() {
   TextViewport pane_b = pane_a;
   pane_b.SetViewportSize(20, 200);
 
-  pane_b.MoveCursorTo(4, 3);
-  pane_b.AddSecondaryCaret(3, 2);
-  Expect(pane_b.has_multiple_carets(), "pane B starts with two carets low in the file");
+  pane_b.MoveCursorTo(2, 3);
+  pane_b.AddSecondaryCaret(1, 3);
+  Expect(pane_b.has_multiple_carets(), "pane B starts with two carets on lines pane A deletes");
 
   pane_a.MoveCursorTo(0, 0);
   pane_a.MoveCursorTo(3, 0, true);
@@ -131,13 +131,11 @@ void TestTextViewportSplitSiblingCaretsSurviveAForeignEdit() {
   Expect(pane_b.line_count() == 3, "pane B sees the shorter document");
 
   pane_b.InsertCharacter('Z');
-  Expect(pane_b.lines().LineView(0) == "delta" && pane_b.lines().LineView(1) == "echo",
-         "the surviving lines are untouched");
-  Expect(pane_b.lines().LineView(2) == "Z",
+  Expect(pane_b.lines().LineView(0) == "delZta" && pane_b.lines().LineView(1) == "echo",
          "one keystroke inserts ONE character, not one per stale caret: got \"" +
-             std::string(pane_b.lines().LineView(2)) + "\"");
+             std::string(pane_b.lines().LineView(0)) + "\"");
   Expect(!pane_b.has_multiple_carets(),
-         "the two stale carets clamped onto one position and merged into one cursor");
+         "the two carets came to one position and merged into one cursor");
   Expect(pane_b.cursor_line() < pane_b.line_count(),
          "pane B's caret is inside the document");
 }
@@ -2391,6 +2389,52 @@ void TestAViewOfASharedDocumentFollowsAnEditWithoutRebuildingItsLayout() {
     Expect(work() - before <= 1, "an edit in the other view is followed by the first the same way");
     Expect(editing.VerifyDerivedCachesForTesting().empty(),
            "the first view's layout is what a fresh build gives: " + editing.VerifyDerivedCachesForTesting());
+  }
+}
+
+void TestAViewKeepsItsPlaceThroughEditsInAnotherView() {
+  std::string content;
+  for (std::size_t i = 0; i < 200; ++i) {
+    content += "line " + std::to_string(i) + "\n";
+  }
+  for (const bool soft_wrap : {false, true}) {
+    TextViewport editing;
+    editing.LoadContent(content, "/tmp/shared-document-place.txt");
+    editing.SetViewportSize(20, 40);
+    editing.SetSoftWrap(soft_wrap);
+    TextViewport other = editing;
+    other.MoveCursorTo(100, 2);
+    other.MoveCursorTo(102, 3, true);
+    other.SetSecondaryCarets({{110, 1}});
+    other.SetScrollLine(95);
+    (void)other.visual_line_count();
+    const auto expect_place = [&](std::size_t moved, const std::string& what) {
+      const std::string where = what + (soft_wrap ? ", wrapped" : ", unwrapped");
+      const auto lagging = other.selection_range();
+      Expect(lagging.has_value() && lagging->start.line == 100 + moved && lagging->end.line == 102 + moved,
+             "the selection is over the same text before the view catches up: " + where);
+      other.ReconcileCaretsWithDocument();
+      Expect(other.cursor_line() == 102 + moved && other.cursor_column() == 3,
+             "the caret stays in its text, at line " + std::to_string(other.cursor_line()) + ": " + where);
+      Expect(other.secondary_carets().size() == 1 && other.secondary_carets()[0].line == 110 + moved,
+             "and so does the second caret: " + where);
+      Expect(other.scroll_line() == 95 + moved,
+             "the text does not move on screen, top row " + std::to_string(other.scroll_line()) + ": " + where);
+    };
+    editing.MoveCursorTo(10, 0);
+    editing.InsertText("one\ntwo\n");
+    expect_place(2, "two lines added above");
+    editing.MoveCursorTo(150, 0);
+    editing.InsertText("below\n");
+    expect_place(2, "a line added below");
+    editing.SetSecondaryCarets({});
+    editing.MoveCursorTo(20, 0);
+    editing.InsertText("a\n");
+    editing.MoveCursorTo(30, 0);
+    editing.InsertText("b\n");
+    expect_place(4, "two edits between two frames");
+    Expect(editing.Undo() && editing.Undo() && editing.Undo() && editing.Undo(), "all of it is undone");
+    expect_place(0, "undone");
   }
 }
 
@@ -7506,6 +7550,8 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverEveryEditKind",
   AddTest(tests, "TextViewport/DocumentSpliceLogCoversAnyRunOfEdits", TestDocumentSpliceLogCoversAnyRunOfEdits);
   AddTest(tests, "TextViewport/AViewOfASharedDocumentFollowsAnEditWithoutRebuildingItsLayout",
           TestAViewOfASharedDocumentFollowsAnEditWithoutRebuildingItsLayout);
+  AddTest(tests, "TextViewport/AViewKeepsItsPlaceThroughEditsInAnotherView",
+          TestAViewKeepsItsPlaceThroughEditsInAnotherView);
   AddTest(tests, "TextViewport/LineVerbsTreatACollapsedFoldAsOneLine",
           TestTextViewportLineVerbsTreatACollapsedFoldAsOneLine);
   AddTest(tests, "TextViewport/AnAppliedEditHoldsWholeCharacters", TestTextViewportAnAppliedEditHoldsWholeCharacters);

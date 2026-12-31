@@ -12,6 +12,19 @@ struct DocumentLineSplice {
   std::size_t start_line = 0;
   std::size_t removed_count = 0;
   std::size_t inserted_count = 0;
+
+  struct FollowedLine {
+    std::size_t line = 0;
+    bool gone = false;
+  };
+
+  FollowedLine Follow(FollowedLine followed) const {
+    if (followed.line >= start_line + removed_count) {
+      return {.line = followed.line - removed_count + inserted_count, .gone = followed.gone};
+    }
+    const std::size_t last_replaced = start_line + std::max<std::size_t>(1, inserted_count) - 1;
+    return {.line = std::min(followed.line, last_replaced), .gone = followed.gone || followed.line > last_replaced};
+  }
 };
 
 class DocumentSpliceLog {
@@ -53,6 +66,18 @@ class DocumentSpliceLog {
       start = std::min(start, splice.start_line);
     }
     return DocumentLineSplice{.start_line = start, .removed_count = old_end - start, .inserted_count = new_end - start};
+  }
+
+  std::optional<DocumentLineSplice::FollowedLine> LineAfterEdits(std::uint64_t base_revision, std::uint64_t revision,
+                                                                 std::size_t line) const {
+    if (!Covering(base_revision, revision).has_value()) {
+      return std::nullopt;
+    }
+    DocumentLineSplice::FollowedLine followed{.line = line};
+    for (std::uint64_t behind = revision - base_revision; behind > 0; --behind) {
+      followed = entries_[(next_ - behind) % kCapacity].splice->Follow(followed);
+    }
+    return followed;
   }
 
  private:
