@@ -578,6 +578,7 @@ void WorkspaceShell::MaybeArmSessionFlushTimer() {
       }
       mix(static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(viewport->document_identity())));
       mix(viewport->content_revision());
+      mix(viewport->dirty() ? 1u : 0u);
       any_dirty = any_dirty || viewport->dirty();
     }
   }

@@ -2492,6 +2492,13 @@ void TestWorkspaceShellADiscardedEditIsGoneAfterACrash() {
   });
 }
 
+void TestWorkspaceShellASavedEditIsNotUnsavedAfterACrash() {
+  ExpectTextUndoneIsGoneAfterACrash([](WorkspaceShell& shell) {
+    Expect(WorkspaceShellTestAccess::SaveTab(shell, 0) && !WorkspaceShellTestAccess::ActiveEditor(shell).dirty(),
+           "the save leaves the file clean");
+  });
+}
+
 void TestWorkspaceShellCrashSafetyFlushArmsForAnEditBeforeATabSwitch() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -6248,6 +6255,7 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/CrashSafetyFlushTimerArmsOnEdit",
           TestWorkspaceShellCrashSafetyFlushTimerArmsOnEdit);
   AddTest(tests, "WorkspaceShell/AnUndoneEditIsGoneAfterACrash", TestWorkspaceShellAnUndoneEditIsGoneAfterACrash);
+  AddTest(tests, "WorkspaceShell/ASavedEditIsNotUnsavedAfterACrash", TestWorkspaceShellASavedEditIsNotUnsavedAfterACrash);
   AddTest(tests, "WorkspaceShell/ADiscardedEditIsGoneAfterACrash", TestWorkspaceShellADiscardedEditIsGoneAfterACrash);
   AddTest(tests, "WorkspaceShell/CrashSafetyFlushArmsForAnEditBeforeATabSwitch",
           TestWorkspaceShellCrashSafetyFlushArmsForAnEditBeforeATabSwitch);
