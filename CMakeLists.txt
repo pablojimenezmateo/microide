@@ -707,6 +707,7 @@ set(MICROIDE_CORE_SOURCES
   src/render/ProjectAccent.cpp
   src/render/PluginDisplayList.cpp
   src/render/PluginDisplayListRenderer.cpp
+  src/render/ExifOrientation.cpp
   src/render/RasterDecode.cpp
   src/render/RasterSources.cpp
   src/render/SurfaceTextureCache.cpp
@@ -2375,6 +2376,7 @@ if(MICROIDE_FUZZ)
   microide_configure_fuzz_target(PluginDisplayListParseFuzz)
 
   add_executable(SurfaceRasterDecodeFuzz
+    src/render/ExifOrientation.cpp
     src/render/RasterDecode.cpp
     tests/fuzz/SurfaceRasterDecodeFuzz.cpp
   )

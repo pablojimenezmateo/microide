@@ -1,6 +1,6 @@
 package dev.pjimenez.microide.ui
 
-import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -59,6 +59,8 @@ import dev.pjimenez.microide.ui.theme.Palette
 import dev.pjimenez.microide.ui.theme.Tone
 import dev.pjimenez.microide.ui.theme.TouchHeight
 import dev.pjimenez.microide.ui.theme.Type
+import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -75,15 +77,15 @@ fun sampleSize(width: Int, height: Int): Int {
     return size
 }
 
-private fun loadImage(path: String): ImageBitmap? {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(path, bounds)
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-        return null
+fun loadImage(path: String): ImageBitmap? =
+    try {
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(File(path))) { decoder, picture, _ ->
+            decoder.setTargetSampleSize(sampleSize(picture.size.width, picture.size.height))
+            decoder.setOnPartialImageListener { true }
+        }.asImageBitmap()
+    } catch (_: IOException) {
+        null
     }
-    val options = BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight) }
-    return BitmapFactory.decodeFile(path, options)?.asImageBitmap()
-}
 
 @Composable
 fun NoteScreen(notes: NotesPlace, path: String) {

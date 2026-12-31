@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <cstring>
 
+#include "render/ExifOrientation.h"
+
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_NO_STDIO
 #define STBI_NO_FAILURE_STRINGS
@@ -71,8 +73,11 @@ bool DecodeRasterToRgba(std::span<const std::byte> bytes, std::vector<std::uint8
     return false;
   }
   const std::size_t byte_count = static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4;
-  out_rgba.resize(byte_count);
-  std::memcpy(out_rgba.data(), pixels, byte_count);
+  if (const ExifOrientation orientation = JpegOrientation(bytes); orientation.Upright()) {
+    out_rgba.assign(pixels, pixels + byte_count);
+  } else {
+    out_rgba = TurnedUpright(std::span(pixels, byte_count), w, h, orientation);
+  }
   stbi_image_free(pixels);
   out_width = w;
   out_height = h;

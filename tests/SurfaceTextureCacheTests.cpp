@@ -1,20 +1,25 @@
 #include "TestSupport.h"
 
 #include "support/SoftwareCanvas.h"
+#include "support/TinyPhoto.h"
 #include "support/TinyPng.h"
 
 #include "project/ProjectBackgroundExecutor.h"
+#include "render/ExifOrientation.h"
 #include "render/RasterDecode.h"
 #include "render/SurfaceTextureCache.h"
 #include "util/Waker.h"
 
 #include <future>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -89,6 +94,66 @@ void TestAPngWhoseChunkClaimsMoreThanTheInputIsRejected() {
            "a chunk longer than the bytes after its header is rejected: " + std::to_string(length));
     Expect(rgba.empty() && width == 0 && height == 0, "a rejected PNG leaves nothing behind");
   }
+}
+
+void TestAPhotoIsDecodedUpright() {
+  struct Case {
+    int orientation;
+    bool sideways;
+    std::string_view dark_side;
+    std::string_view turned;
+  };
+  constexpr std::array<Case, 8> kCases{{{1, false, "left", "abcdef"},
+                                        {2, false, "right", "cbafed"},
+                                        {3, false, "right", "fedcba"},
+                                        {4, false, "left", "defabc"},
+                                        {5, true, "top", "adbecf"},
+                                        {6, true, "top", "daebfc"},
+                                        {7, true, "bottom", "fcebda"},
+                                        {8, true, "bottom", "cfbead"}}};
+  std::vector<std::uint8_t> letters;
+  for (const char letter : std::string_view("abcdef")) {
+    letters.insert(letters.end(), 4, static_cast<std::uint8_t>(letter));
+  }
+  for (const Case& c : kCases) {
+    for (const bool little_endian : {false, true}) {
+      const std::string name = "orientation " + std::to_string(c.orientation) + (little_endian ? " (II)" : " (MM)");
+      const std::vector<std::byte> photo = TinyPhoto(c.orientation, little_endian);
+      std::vector<std::uint8_t> rgba;
+      int width = 0;
+      int height = 0;
+      Expect(render::DecodeRasterToRgba(photo, rgba, width, height), name + " decodes");
+      Expect(width == (c.sideways ? kTinyPhotoHeight : kTinyPhotoWidth) &&
+                 height == (c.sideways ? kTinyPhotoWidth : kTinyPhotoHeight),
+             name + " has its upright size: " + std::to_string(width) + "x" + std::to_string(height));
+      const auto is_dark = [&](int x, int y) { return rgba[static_cast<std::size_t>(y * width + x) * 4] < 128; };
+      const std::string_view dark = is_dark(0, 0) ? (is_dark(width - 1, 0) ? "top" : "left")
+                                                  : (is_dark(width - 1, 0) ? "right" : "bottom");
+      Expect(dark == c.dark_side, name + " has its dark half at the " + std::string(dark));
+      int columns = 3;
+      int rows = 2;
+      const std::vector<std::uint8_t> turned =
+          render::TurnedUpright(letters, columns, rows, render::JpegOrientation(photo));
+      std::string shown;
+      for (std::size_t i = 0; i < turned.size(); i += 4) {
+        shown.push_back(static_cast<char>(turned[i]));
+      }
+      Expect(shown == c.turned && columns == (c.sideways ? 2 : 3), name + " turns abc/def into " + shown);
+    }
+  }
+}
+
+void TestAPhotoWithABrokenOrientationIsShownAsItIs() {
+  for (const int orientation : {0, 9}) {
+    Expect(render::JpegOrientation(TinyPhoto(orientation, true)).Upright(), "an unknown orientation turns nothing");
+  }
+  const std::vector<std::byte> photo = TinyPhoto(6, true);
+  constexpr std::size_t kEndOfOrientation = 2 + 4 + 6 + 8 + 2 + 12;
+  for (std::size_t size = 0; size < kEndOfOrientation; ++size) {
+    Expect(render::JpegOrientation(std::span(photo).first(size)).Upright(),
+           "a photo cut short turns nothing: " + std::to_string(size));
+  }
+  Expect(render::JpegOrientation(TinyPng()).Upright(), "a PNG has none");
 }
 
 void TestPendingDecodedBytesAreBounded() {
@@ -475,6 +540,8 @@ void TestDecodeReportsTheEncodedSizeAndWakes() {
 
 void RegisterSurfaceTextureCacheTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RasterDecode/APngDecodesWhenEveryChunkFitsTheInput", TestAPngDecodesWhenEveryChunkFitsTheInput);
+  AddTest(tests, "RasterDecode/APhotoIsDecodedUpright", TestAPhotoIsDecodedUpright);
+  AddTest(tests, "RasterDecode/APhotoWithABrokenOrientationIsShownAsItIs", TestAPhotoWithABrokenOrientationIsShownAsItIs);
   AddTest(tests, "RasterDecode/APngWhoseChunkClaimsMoreThanTheInputIsRejected",
           TestAPngWhoseChunkClaimsMoreThanTheInputIsRejected);
   AddTest(tests, "SurfaceTextureCache/VramBudgetEvictsLeastRecentlyUsed",
