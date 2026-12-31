@@ -297,6 +297,10 @@ void WorkspaceShell::ApplyDeferredSaveFormat(
       const std::uint64_t tab_id = tab.stable_id;
       EditorTabService& editor_tabs = MakeEditorTabService();
       PromptSurfaceService& prompt_surfaces = MakePromptSurfaceService();
+      if (completion.superseded) {
+        MakeDirtyPromptCoordinator(editor_tabs, prompt_surfaces).SettleSave(tab_id, true);
+        return;
+      }
       if (completion.cancel_save) {
         Notify(NotificationService::Tone::Error,
                completion.error_text.empty()

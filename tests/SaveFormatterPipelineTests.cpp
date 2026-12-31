@@ -11,6 +11,7 @@
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <future>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -61,6 +62,39 @@ void TestAFlushDeliversEveryRunThatWasBegun() {
     missed += delivered == run + 1 ? 0 : 1;
   }
   Expect(missed == 0, "a flush returned before " + std::to_string(missed) + " of 4000 runs were delivered");
+}
+
+void TestARunReplacedByANewerOneIsAnsweredToo() {
+  microide::workspace::SaveFormatterService service;
+  std::promise<void> release;
+  const std::shared_future<void> released = release.get_future().share();
+  std::vector<std::string> answers;
+  int ran = 0;
+  const auto begin = [&](const std::string& file, const std::string& name, bool wait) {
+    microide::workspace::SaveFormatterService::Request request;
+    request.participants = [&ran, released, wait] {
+      if (wait) {
+        released.wait();
+      }
+      ++ran;
+      microide::plugin::PluginHost::SaveParticipantOutcome outcome;
+      outcome.ok = true;
+      return outcome;
+    };
+    (void)service.Begin(file, std::move(request), microide::platform::LocalProcessLauncher(),
+                        [&answers, name](microide::workspace::SaveFormatterService::Completion completion) {
+                          answers.push_back(name + (completion.superseded ? " replaced" : " ran"));
+                        });
+  };
+  begin("other.txt", "other", true);
+  begin("a.txt", "first", false);
+  begin("a.txt", "second", false);
+  release.set_value();
+  service.FlushPendingRuns();
+  Expect(answers == std::vector<std::string>{"other ran", "first replaced", "second ran"},
+         "every save that waits for its formatter is answered, got " + std::to_string(answers.size()));
+  Expect(ran == 2, "and the formatter is not run for a save a newer one replaced");
+  Expect(service.PendingCount() == 0, "nothing is left counted as running");
 }
 
 void TestDeferredSaveAppliesTheFormatterWhenItReturns() {
@@ -647,6 +681,24 @@ void TestQuitWaitsForFormatterSavesBehindAProgressRow() {
   Expect(RowWithKey(shell, "save.wait.quit") == nullptr, "the progress row is gone");
 }
 
+void TestAFileInTwoPanesIsFormattedOnceBeforeTheQuit() {
+  TemporaryDirectory temp_dir;
+  WorkspaceShell shell;
+  const TwoDirtyFormattedFiles files = OpenTwoDirtyFormattedFiles(shell, temp_dir);
+  Expect(WorkspaceShellTestAccess::SplitEditorGroup(shell, workspace::EditorSplitOrientation::Vertical), "the second file is shown in two panes");
+
+  WorkspaceShellTestAccess::ShowDirtyPromptForQuit(shell);
+  WorkspaceShellTestAccess::ConfirmDirtyPrompt(shell, 0);
+  Expect(WorkspaceShellTestAccess::PendingSaveFormatterCount(shell) <= 2, "each file is formatted once");
+  WorkspaceShellTestAccess::FlushPendingSaveFormatters(shell);
+  WorkspaceShellTestAccess::DrainSaveFormatterCompletions(shell);
+
+  Expect(ReadFile(files.first) == "xHELLO one\n" && ReadFile(files.second) == "yHELLO two\n",
+         "both files are written formatted: " + ReadFile(files.second));
+  Expect(RowWithKey(shell, "save.wait.quit") == nullptr && shell.ConsumeQuitRequested(),
+         "and the application quits");
+}
+
 void TestCancellingTheQuitLeavesBuffersDirty() {
   TemporaryDirectory temp_dir;
   WorkspaceShell shell;
@@ -804,6 +856,9 @@ void RegisterSaveFormatterPipelineTests(std::vector<TestCase>& tests) {
           TestAnExternalChangeDuringFormattingIsNotOverwritten);
   AddTest(tests, "SaveFormatterPipeline/AnExternalChangeDuringABlockingFormatIsNotOverwritten",
           TestAnExternalChangeDuringABlockingFormatIsNotOverwritten);
+  AddTest(tests, "SaveFormatterPipeline/ARunReplacedByANewerOneIsAnsweredToo", TestARunReplacedByANewerOneIsAnsweredToo);
+  AddTest(tests, "SaveFormatterPipeline/AFileInTwoPanesIsFormattedOnceBeforeTheQuit",
+          TestAFileInTwoPanesIsFormattedOnceBeforeTheQuit);
   AddTest(tests, "SaveFormatterPipeline/QuitWaitsForFormatterSavesBehindAProgressRow",
           TestQuitWaitsForFormatterSavesBehindAProgressRow);
   AddTest(tests, "SaveFormatterPipeline/CancellingTheQuitLeavesBuffersDirty",

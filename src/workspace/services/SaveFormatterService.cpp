@@ -54,7 +54,17 @@ void RunSaveStages(SaveFormatterService::Request& request, const platform::Proce
 
 }
 
-std::uint64_t SaveFormatterService::Begin(std::string coalesce_key,
+bool SaveFormatterService::TakeTurn(const std::string& document_key, std::uint64_t id) {
+  const std::lock_guard lock(newest_mutex_);
+  const auto newest = newest_run_.find(document_key);
+  if (newest == newest_run_.end() || newest->second != id) {
+    return false;
+  }
+  newest_run_.erase(newest);
+  return true;
+}
+
+std::uint64_t SaveFormatterService::Begin(std::string document_key,
                                           Request request,
                                           const platform::ProcessLauncher& launcher,
                                           std::function<void(Completion)> on_complete) {
@@ -64,13 +74,17 @@ std::uint64_t SaveFormatterService::Begin(std::string coalesce_key,
   const std::uint64_t id = next_id_.fetch_add(1, std::memory_order_acq_rel) + 1;
   pending_.fetch_add(1, std::memory_order_acq_rel);
 
-  executor_.Submit(std::move(coalesce_key),
-                   [this, id, request = std::move(request), on_complete = std::move(on_complete),
+  {
+    const std::lock_guard lock(newest_mutex_);
+    newest_run_[document_key] = id;
+  }
+  executor_.Submit([this, id, document_key = std::move(document_key), request = std::move(request), on_complete = std::move(on_complete),
                     &launcher](const util::CancellationToken& token) mutable {
                      Completion completion;
                      completion.id = id;
                      completion.formatter_id = request.formatter_id;
-                     if (!token.IsCancellationRequested()) {
+                     completion.superseded = !TakeTurn(document_key, id);
+                     if (!completion.superseded && !token.IsCancellationRequested()) {
                        RunSaveStages(request, launcher, completion);
                      }
                      mailbox_.Post([completion = std::move(completion),

@@ -4,7 +4,9 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <mutex>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "platform/ProcessLauncher.h"
@@ -35,6 +37,7 @@ class SaveFormatterService {
     std::string formatted_text;
     std::string error_text;
     bool cancel_save = false;
+    bool superseded = false;
     bool participants_timed_out = false;
   };
 
@@ -44,7 +47,7 @@ class SaveFormatterService {
 
   void SetWakeChannel(util::WakeChannel channel) { mailbox_.SetWakeChannel(channel); }
 
-  std::uint64_t Begin(std::string coalesce_key,
+  std::uint64_t Begin(std::string document_key,
                       Request request,
                       const platform::ProcessLauncher& launcher,
                       std::function<void(Completion)> on_complete);
@@ -60,9 +63,13 @@ class SaveFormatterService {
   int PendingCount() const { return pending_.load(std::memory_order_acquire); }
 
  private:
+  [[nodiscard]] bool TakeTurn(const std::string& document_key, std::uint64_t id);
+
   util::MainThreadMailbox mailbox_;
   std::atomic<int> pending_{0};
   std::atomic<std::uint64_t> next_id_{0};
+  std::mutex newest_mutex_;
+  std::unordered_map<std::string, std::uint64_t> newest_run_;
   util::TaskExecutor executor_{1};
 };
 
