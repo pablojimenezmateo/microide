@@ -31,8 +31,12 @@ util::JsonValue DetachParams(std::uint64_t handle, bool end_if_last) {
   return util::JsonValue(std::move(params));
 }
 
-void EndIfNobodyHasIt(RemoteServerClient& client, std::uint64_t handle) {
-  client.peer().Notify(method::kTermDetach, DetachParams(handle, true));
+void TellHostItWasLeft(RemoteServerClient& client, std::uint64_t handle, terminal::HostLeave how) {
+  if (how == terminal::HostLeave::End) {
+    client.peer().Notify(method::kTermClose, HandleParams(handle));
+  } else {
+    client.peer().Notify(method::kTermDetach, DetachParams(handle, how == terminal::HostLeave::EndIfLast));
+  }
 }
 
 void PutSize(util::JsonObject& params, std::size_t rows, std::size_t columns) {
@@ -125,7 +129,7 @@ bool RemoteTerminalChannel::SendOpen(const std::shared_ptr<RemoteServerClient>& 
   const std::weak_ptr<RemoteServerClient> weak_client = client;
   return client->RequestTerminal(
              method::kTermOpen, util::JsonValue(std::move(params)),
-             [weak, weak_client](std::optional<util::JsonValue> result,
+             [weak, weak_client, left = left_](std::optional<util::JsonValue> result,
                                  std::optional<RemotePeer::RpcError> error) {
                const std::shared_ptr<RemoteServerClient> client = weak_client.lock();
                if (client == nullptr) {
@@ -135,7 +139,7 @@ bool RemoteTerminalChannel::SendOpen(const std::shared_ptr<RemoteServerClient>& 
                const std::int64_t handle = result.has_value() ? (*result)["handle"].AsInt(0) : 0;
                if (channel == nullptr) {
                  if (handle > 0) {
-                   EndIfNobodyHasIt(*client, static_cast<std::uint64_t>(handle));
+                   TellHostItWasLeft(*client, static_cast<std::uint64_t>(handle), left->load());
                  }
                  return;
                }
@@ -316,7 +320,7 @@ void RemoteTerminalChannel::Attached(const std::shared_ptr<RemoteServerClient>& 
     std::lock_guard lock(mutex_);
     if (session_ == nullptr || client_ != client) {
       if (session_ == nullptr && handle_ == 0) {
-        EndIfNobodyHasIt(*client, handle);
+        TellHostItWasLeft(*client, handle, left_->load());
       }
       return;
     }
@@ -538,6 +542,7 @@ void RemoteTerminalChannel::Leave(terminal::HostLeave how) {
       return;
     }
     session_ = nullptr;
+    left_->store(how);
     client = client_;
     handle = handle_;
   }
@@ -545,11 +550,7 @@ void RemoteTerminalChannel::Leave(terminal::HostLeave how) {
     return;
   }
   client->UnregisterTerminal(handle);
-  if (how == terminal::HostLeave::End) {
-    client->peer().Notify(method::kTermClose, HandleParams(handle));
-  } else {
-    client->peer().Notify(method::kTermDetach, DetachParams(handle, how == terminal::HostLeave::EndIfLast));
-  }
+  TellHostItWasLeft(*client, handle, how);
 }
 
 }

@@ -1549,12 +1549,12 @@ void TestALongOutageDropsTypingAndSaysSoAtItsEnd() {
 
 constexpr std::int64_t kFakeHostCredit = 256 * 1024;
 
-void TestATerminalLeftBeforeTheHostNamesItEnds() {
-  for (const terminal::HostLeave how : {terminal::HostLeave::Detach, terminal::HostLeave::End}) {
+void TestATerminalLeftBeforeTheHostNamesItIsLeftTheSameWay() {
+  for (const terminal::HostLeave how : {terminal::HostLeave::Detach, terminal::HostLeave::EndIfLast, terminal::HostLeave::End}) {
     for (const bool channel_kept : {true, false}) {
       std::atomic<std::uint64_t> open_request{0};
       std::mutex mutex;
-      std::optional<util::JsonValue> detached;
+      std::string told;
       SocketPair pair = MakeSocketPair();
       remote::RemotePeer server;
       server.OnRequest(remote::method::kServerHello, [&server](std::uint64_t id, const util::JsonValue&) {
@@ -1564,7 +1564,11 @@ void TestATerminalLeftBeforeTheHostNamesItEnds() {
                        [&open_request](std::uint64_t id, const util::JsonValue&) { open_request = id; });
       server.OnNotification(remote::method::kTermDetach, [&](std::uint64_t, const util::JsonValue& params) {
         std::lock_guard lock(mutex);
-        detached = params;
+        told = (params["end_if_last"].AsBool() ? "end if last " : "detach ") + std::to_string(params["handle"].AsInt());
+      });
+      server.OnNotification(remote::method::kTermClose, [&](std::uint64_t, const util::JsonValue& params) {
+        std::lock_guard lock(mutex);
+        told = "end " + std::to_string(params["handle"].AsInt());
       });
       const int server_fd = pair.far.Release();
       Expect(server.Start(server_fd, server_fd, {}), "the fake server starts");
@@ -1585,17 +1589,17 @@ void TestATerminalLeftBeforeTheHostNamesItEnds() {
       }
       server.Reply(open_request, util::JsonValue(util::JsonObject{{"handle", util::JsonValue(std::int64_t{7})},
                                                                   {"credit_bytes", util::JsonValue(kFakeHostCredit)}}));
-      Expect(WaitUntil(
-                 [&] {
-                   std::lock_guard lock(mutex);
-                   return detached.has_value();
-                 },
-                 std::chrono::seconds(10)),
-             channel_kept ? "a terminal named after it was left is given up" : "also when its channel is gone");
+      const std::string expected = how == terminal::HostLeave::Detach      ? "detach 7"
+                                   : how == terminal::HostLeave::EndIfLast ? "end if last 7"
+                                                                           : "end 7";
+      Await(
+          [&] {
+            std::lock_guard lock(mutex);
+            return !told.empty();
+          },
+          "the host hears that the terminal was left");
       std::lock_guard lock(mutex);
-      Expect((*detached)["handle"].AsInt() == 7 && (*detached)["end_if_last"].AsBool(),
-             "and ends unless someone else has it, since nothing here could have recorded it: " +
-                 util::SerializeJson(*detached));
+      Expect(told == expected, "in the way it was left: " + told + " instead of " + expected);
     }
   }
 }
@@ -1764,7 +1768,7 @@ void RegisterRemoteTerminalTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteTerminal/EndingATerminalThatIgnoresAHangupEndsItForEveryClient",
           TestEndingATerminalThatIgnoresAHangupEndsItForEveryClient);
   AddTest(tests, "RemoteTerminal/ATerminalBelongsToTheRootItsOpenNames", TestATerminalBelongsToTheRootItsOpenNames);
-  AddTest(tests, "RemoteTerminal/ATerminalLeftBeforeTheHostNamesItEnds", TestATerminalLeftBeforeTheHostNamesItEnds);
+  AddTest(tests, "RemoteTerminal/ATerminalLeftBeforeTheHostNamesItIsLeftTheSameWay", TestATerminalLeftBeforeTheHostNamesItIsLeftTheSameWay);
   AddTest(tests, "RemoteTerminal/ADetachWithoutTheFlagIsIgnored", TestADetachWithoutTheFlagIsIgnored);
   AddTest(tests, "RemoteTerminal/ADetachThatKeepsTheConnectionReleasesTheTerminal",
           TestADetachThatKeepsTheConnectionReleasesTheTerminal);

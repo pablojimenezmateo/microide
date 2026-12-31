@@ -32,7 +32,7 @@ tests/RemotePeerTests.cpp	15
 tests/RemoteProcessTests.cpp	7
 tests/RemoteServerTests.cpp	27
 tests/RemoteTerminalRestoreTests.cpp	19
-tests/RemoteTerminalTests.cpp	64
+tests/RemoteTerminalTests.cpp	63
 tests/RemoteWorkspaceTests.cpp	6
 tests/ReviewSessionTests.cpp	5
 tests/SerialWorkQueueTests.cpp	19

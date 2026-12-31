@@ -1,5 +1,7 @@
 #pragma once
 
+#include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -84,6 +86,8 @@ class RemoteTerminalChannel final : public terminal::TerminalHostChannel,
   mutable std::mutex mutex_;
   std::shared_ptr<RemoteServerClient> client_;
   terminal::TerminalSession* session_ = nullptr;
+  const std::shared_ptr<std::atomic<terminal::HostLeave>> left_ =
+      std::make_shared<std::atomic<terminal::HostLeave>>(terminal::HostLeave::EndIfLast);
   std::uint64_t handle_ = 0;
   bool attached_ = false;
   bool claim_pending_ = false;
