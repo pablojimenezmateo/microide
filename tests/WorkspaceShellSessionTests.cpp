@@ -5145,6 +5145,30 @@ void TestWorkspaceShellMergeHoverPrefersIncomingAcceptButton() {
          "incoming accept button hover should advertise the incoming merge choice");
 }
 
+void TestWorkspaceShellOnlyTheLeftButtonTakesAMergeSide() {
+  TemporaryDirectory temp_dir;
+  WorkspaceShell shell;
+  OpenMergeHoverFixture(shell, temp_dir, nullptr, nullptr, nullptr, nullptr);
+  WorkspaceShellTestAccess::SetPrimarySelectionTextReader(
+      shell, []() -> std::optional<std::string> { return std::string("pasted"); });
+  const editor::TextViewport& result = WorkspaceShellTestAccess::ActiveMerge(shell).result_viewport;
+  const std::uint64_t before = result.content_revision();
+  const auto result_actions = WorkspaceShellTestAccess::MergeResultActionRects(shell, 0);
+  for (const SDL_FRect& button :
+       {WorkspaceShellTestAccess::MergeSourceAcceptRect(shell, 0, true), result_actions[3]}) {
+    const float x = button.x + button.w * 0.5f;
+    const float y = button.y + button.h * 0.5f;
+    (void)SendMouseMotion(shell, x, y, 0);
+    (void)SendMouseDown(shell, x, y, SDL_BUTTON_MIDDLE);
+    (void)SendMouseUp(shell, x, y, SDL_BUTTON_MIDDLE);
+    Expect(result.content_revision() == before, "a middle click on a merge button changes nothing");
+  }
+  const SDL_FRect accept = WorkspaceShellTestAccess::MergeSourceAcceptRect(shell, 0, true);
+  (void)SendMouseMotion(shell, accept.x + accept.w * 0.5f, accept.y + accept.h * 0.5f, 0);
+  (void)SendMouseDown(shell, accept.x + accept.w * 0.5f, accept.y + accept.h * 0.5f, SDL_BUTTON_LEFT);
+  Expect(result.content_revision() != before, "the left button takes the side");
+}
+
 void TestWorkspaceShellMergeHoverPrefersResultActionButton() {
   TemporaryDirectory temp_dir;
   WorkspaceShell shell;
@@ -6289,6 +6313,8 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellMergeEveryActionKeepsConflictTrackingHonest);
   AddTest(tests, "WorkspaceShell/MergeHoverPreviewDoesNotCommitState",
           TestWorkspaceShellMergeHoverPreviewDoesNotCommitState);
+  AddTest(tests, "WorkspaceShell/OnlyTheLeftButtonTakesAMergeSide",
+          TestWorkspaceShellOnlyTheLeftButtonTakesAMergeSide);
   AddTest(tests, "WorkspaceShell/MergeHoverPrefersIncomingAcceptButton",
           TestWorkspaceShellMergeHoverPrefersIncomingAcceptButton);
   AddTest(tests, "WorkspaceShell/MergeHoverPrefersResultActionButton",

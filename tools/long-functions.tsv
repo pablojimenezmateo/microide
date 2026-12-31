@@ -3,22 +3,22 @@ src/workspace/registries/WorkspaceKeybindingRegistry.cpp	BuiltinKeybindingSpecs	
 src/workspace/registries/WorkspaceSettingsRegistry.cpp	BuiltinSettingSpecs	1380	table
 src/editor/EditorViewRenderer.cpp	EditorViewRenderer::RunRows	609
 src/workspace/registries/WorkspaceCommandRegistry.cpp	WorkspaceCommandSpecs	592	table
-src/workspace/actions/WorkspaceActionServicesContextFactory.cpp	WorkspaceShell::MakeActionContext	385
+src/workspace/actions/WorkspaceActionServicesContextFactory.cpp	WorkspaceShell::MakeActionContext	383
 src/workspace/registries/WorkspaceMenuRegistry.cpp	WorkspaceMenuSpecs	321
 src/compare/CompareModel.cpp	BuildCompareModelProfiledInto	296
 src/workspace/coordinators/WorkspaceKeyInputCoordinator.cpp	WorkspaceShell::MakeKeyInputCoordinator	294
-src/editor/TextViewportMultiCaret.cpp	TextViewport::ApplyMultiCaretEdit	291
-src/workspace/shell/WorkspaceShellTerminalTabs.cpp	WorkspaceShell::MakeRemoteHostService	282
+src/workspace/shell/WorkspaceShellTerminalTabs.cpp	WorkspaceShell::MakeRemoteHostService	281
+src/editor/TextViewportMultiCaret.cpp	TextViewport::ApplyMultiCaretEdit	279
 src/workspace/coordinators/WorkspaceEditorMouseCoordinator.cpp	EditorMouseCoordinator::HandleButtonDown	217
 src/workspace/shell/WorkspaceShell.cpp	WorkspaceShell::MenuItems	210
 src/app/Application.cpp	Application::Render	208
-src/server/RemoteServer.cpp	RemoteServer::InstallTerminalHandlers	208
 src/workspace/control/ControlProtocol.cpp	ControlChannelHelpText	202
-src/editor/TextViewportLanguageBehavior.cpp	TextViewport::TryMultiCaretPairInsert	201
+src/server/RemoteServer.cpp	RemoteServer::InstallTerminalHandlers	201
+src/editor/TextViewportLanguageBehavior.cpp	TextViewport::TryMultiCaretPairInsert	199
 src/workspace/shell/WorkspaceShellCompareMerge.cpp	WorkspaceShell::MakeDiffTabCoordinator	199
-src/workspace/HoverTooltipSurface.cpp	WorkspaceShell::HoveredTooltip	195
+src/workspace/HoverTooltipSurface.cpp	WorkspaceShell::HoveredTooltip	194
 src/workspace/shell/WorkspaceShellBootstrapper.cpp	WorkspaceShell::Bootstrapper::BuildEventDispatcher	193
-src/workspace/coordinators/WorkspaceKeyInputCoordinatorEditor.cpp	KeyInputCoordinator::HandleDefaultEditorKeyDown	191
+src/workspace/coordinators/WorkspaceKeyInputCoordinatorEditor.cpp	KeyInputCoordinator::HandleDefaultEditorKeyDown	188
 src/workspace/coordinators/WorkspaceSidebarCoordinator.cpp	WorkspaceShell::MakeSidebarCoordinator	188
 src/workspace/control/ControlUiShellSources.cpp	WorkspaceShell::ControlUiSidebar	185
 src/terminal/TerminalSessionCsi.cpp	TerminalSession::HandleEscapeSequenceLocked	184
@@ -27,7 +27,6 @@ src/workspace/shell/WorkspaceShellBootstrapper.cpp	WorkspaceShell::Bootstrapper:
 src/workspace/shell/WorkspaceShellRedraw.cpp	WorkspaceShell::HandleScheduledWakeSources	178
 src/server/WorkspaceTree.cpp	WorkspaceTree::RowsFor	173
 src/workspace/render/WorkspaceShellRenderFrame.cpp	WorkspaceShell::PrepareHoverFrame	170
-src/workspace/coordinators/WorkspaceMergeMouseCoordinator.cpp	MergeMouseCoordinator::HandleButtonDown	169
 src/workspace/control/ControlSpec.cpp	ParseControlSpec	168
 src/project/ProjectSearchService.cpp	RunProjectSearch	167
 src/terminal/TerminalSessionHost.cpp	TerminalSession::ApplyHostFrame	166
@@ -38,7 +37,7 @@ src/workspace/render/WorkspaceShellRenderFrame.cpp	WorkspaceShell::PrepareFrameC
 src/workspace/persistence/WorkspacePersistenceBinaryInternal.h	DecodeEditorTab	158
 src/workspace/coordinators/WorkspaceKeyInputCoordinator.cpp	KeyInputCoordinator::DispatchKeyDown	158
 src/workspace/shell/WorkspaceShellTerminalTabs.cpp	WorkspaceShell::ConsumeTerminalSessionUpdates	157
-src/plugin/PluginHostCallbacks.cpp	PluginHost::Impl::BuildRoutedCallbacks	157
+src/plugin/PluginHostCallbacks.cpp	PluginHost::Impl::BuildRoutedCallbacks	156
 src/workspace/coordinators/WorkspaceKeyInputCoordinatorSurfaces.cpp	KeyInputCoordinator::HandleOverlayKeyDown	156
 src/workspace/control/ControlUiQuery.cpp	ControlUiQuery::Build	153
 src/terminal/TerminalHostWire.cpp	DecodeTerminalHostFrame	153

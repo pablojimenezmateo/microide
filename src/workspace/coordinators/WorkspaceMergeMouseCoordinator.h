@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 
 #include "workspace/shell/WorkspaceShell.h"
 
@@ -70,6 +71,10 @@ class MergeMouseCoordinator {
   };
 
   MergeTabState* ActiveMergeTab() const;
+  std::optional<compare::MergeChoice> ChoiceButtonAt(const MergeTabState& merge_tab,
+                                                     const workspace::MergeSurfaceLayout& surface_layout,
+                                                     const workspace::MergeInteractionLayout& interaction, float x,
+                                                     float y) const;
   ClampedLayout ClampScrollToLayout(const SDL_FRect& surface, MergeTabState& merge_tab) const;
   bool HoverWhatIsUnder(const SDL_FRect& surface, MergeTabState& merge_tab, float x, float y, bool pointer_hovers);
 

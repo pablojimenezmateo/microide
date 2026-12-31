@@ -14,6 +14,7 @@
 #include <array>
 #include <cmath>
 #include <optional>
+#include <tuple>
 #include <utility>
 
 #include "workspace/services/CompareMergeService.h"
@@ -62,6 +63,38 @@ MergeMouseCoordinator::ClampedLayout MergeMouseCoordinator::ClampScrollToLayout(
   return layout;
 }
 
+std::optional<compare::MergeChoice> MergeMouseCoordinator::ChoiceButtonAt(
+    const MergeTabState& merge_tab, const workspace::MergeSurfaceLayout& surface_layout,
+    const workspace::MergeInteractionLayout& interaction, float x, float y) const {
+  if (!merge_tab.hover_state.has_value() || merge_tab.hover_state->conflict_index >= merge_tab.conflicts.size()) {
+    return std::nullopt;
+  }
+  using Kind = MergeHoverState::Kind;
+  const Kind kind = merge_tab.hover_state->kind;
+  const MergeTrackedConflict conflict = MergeVisualConflicts(merge_tab)[merge_tab.hover_state->conflict_index];
+  const bool incoming = kind == Kind::IncomingConflict || kind == Kind::IncomingAccept;
+  if (incoming || kind == Kind::CurrentConflict || kind == Kind::CurrentAccept) {
+    const SDL_FRect button = operations_.build_merge_source_action_button_rect(surface_layout, interaction, merge_tab,
+                                                                               conflict, incoming);
+    return Contains(button, x, y)
+               ? std::optional(incoming ? compare::MergeChoice::Incoming : compare::MergeChoice::Current)
+               : std::nullopt;
+  }
+  if ((kind != Kind::ResultConflict && kind != Kind::ResultAction) || !conflict.valid) {
+    return std::nullopt;
+  }
+  constexpr std::array kChoices = {compare::MergeChoice::Base, compare::MergeChoice::Incoming,
+                                   compare::MergeChoice::Current, compare::MergeChoice::Both};
+  const auto buttons = operations_.build_merge_result_action_button_rects(surface_layout, interaction, conflict);
+  static_assert(kChoices.size() == std::tuple_size_v<decltype(buttons)>);
+  for (std::size_t i = 0; i < kChoices.size(); ++i) {
+    if (Contains(buttons[i], x, y)) {
+      return kChoices[i];
+    }
+  }
+  return std::nullopt;
+}
+
 bool MergeMouseCoordinator::HandleButtonDown(const SDL_Event& event,
                                              const SDL_FRect& surface) {
   MergeTabState* merge_tab = ActiveMergeTab();
@@ -100,54 +133,14 @@ bool MergeMouseCoordinator::HandleButtonDown(const SDL_Event& event,
     return true;
   }
 
-  const auto source_button_rect = [&](const MergeTrackedConflict& conflict, bool incoming) {
-    return operations_.build_merge_source_action_button_rect(surface_layout, interaction, *merge_tab, conflict,
-                                                            incoming);
-  };
-  const auto result_action_rects = [&](const MergeTrackedConflict& conflict) {
-    return operations_.build_merge_result_action_button_rects(surface_layout, interaction, conflict);
-  };
-
-  if (merge_tab->hover_state.has_value() &&
-      merge_tab->hover_state->conflict_index < merge_tab->conflicts.size()) {
-    const MergeHoverState hover = *merge_tab->hover_state;
-    const MergeTrackedConflict hovered_conflict = MergeVisualConflicts(*merge_tab)[hover.conflict_index];
-    const bool incoming = hover.kind == MergeHoverState::Kind::IncomingConflict ||
-                          hover.kind == MergeHoverState::Kind::IncomingAccept;
-    const bool current = hover.kind == MergeHoverState::Kind::CurrentConflict ||
-                         hover.kind == MergeHoverState::Kind::CurrentAccept;
-    if ((incoming || current) &&
-        Contains(source_button_rect(hovered_conflict, incoming), event.button.x, event.button.y)) {
-      merge_tab->selected_hunk = hover.conflict_index;
-      services_.compare_merge.interactions().ApplyMergeChoice(incoming ? compare::MergeChoice::Incoming
-                                                                      : compare::MergeChoice::Current);
-      return true;
+  if (const std::optional<compare::MergeChoice> choice =
+          ChoiceButtonAt(*merge_tab, surface_layout, interaction, event.button.x, event.button.y);
+      choice.has_value()) {
+    if (event.button.button == SDL_BUTTON_LEFT) {
+      merge_tab->selected_hunk = merge_tab->hover_state->conflict_index;
+      services_.compare_merge.interactions().ApplyMergeChoice(*choice);
     }
-    if ((merge_tab->hover_state->kind == MergeHoverState::Kind::ResultConflict ||
-         merge_tab->hover_state->kind == MergeHoverState::Kind::ResultAction) &&
-        hovered_conflict.valid) {
-      const auto action_rects = result_action_rects(hovered_conflict);
-      if (Contains(action_rects[0], event.button.x, event.button.y)) {
-        merge_tab->selected_hunk = merge_tab->hover_state->conflict_index;
-        services_.compare_merge.interactions().ApplyMergeChoice(compare::MergeChoice::Base);
-        return true;
-      }
-      if (Contains(action_rects[1], event.button.x, event.button.y)) {
-        merge_tab->selected_hunk = merge_tab->hover_state->conflict_index;
-        services_.compare_merge.interactions().ApplyMergeChoice(compare::MergeChoice::Incoming);
-        return true;
-      }
-      if (Contains(action_rects[2], event.button.x, event.button.y)) {
-        merge_tab->selected_hunk = merge_tab->hover_state->conflict_index;
-        services_.compare_merge.interactions().ApplyMergeChoice(compare::MergeChoice::Current);
-        return true;
-      }
-      if (Contains(action_rects[3], event.button.x, event.button.y)) {
-        merge_tab->selected_hunk = merge_tab->hover_state->conflict_index;
-        services_.compare_merge.interactions().ApplyMergeChoice(compare::MergeChoice::Both);
-        return true;
-      }
-    }
+    return true;
   }
 
   if (scroll_layout.vertical_scrollbar.has_value() &&

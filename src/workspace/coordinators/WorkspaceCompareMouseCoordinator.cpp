@@ -153,7 +153,7 @@ bool CompareMouseCoordinator::HandleButtonDown(const SDL_Event& event,
             : CollapsedContextActionRects{};
     if (const auto kind = CompareCollapsedContextActionAt(
             action_rects, static_cast<float>(event.button.x), static_cast<float>(event.button.y));
-        kind.has_value()) {
+        kind.has_value() && event.button.button == SDL_BUTTON_LEFT) {
       const CompareCollapsedContextAction action =
           *kind == CompareHoverKind::CollapsedContextPreviousAction
               ? CompareCollapsedContextAction::ShowPrevious
