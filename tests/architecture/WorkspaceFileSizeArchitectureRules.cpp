@@ -110,7 +110,7 @@ RuleResult CheckSplitPendingFilesRatchetDown(const std::filesystem::path& repo_r
              .why = "1240 is its settled size: the pass, the table's one writer with its persistence and status, and "
                     "the wiring of its units are one job on one queue, and whatever else it did is a unit it is "
                     "handed to (MirrorPusher, MirrorPuller, MirrorDeleter, MirrorConflictSettler, MirrorTreeOps, "
-                    "MirrorReconcile, HostCopies); a new job goes into a unit of its own"},
+                    "MirrorReconcile, MirrorKindChange, HostCopies); a new job goes into a unit of its own"},
   };
   RuleResult result;
   result.label = "a file over its family's size limit stays at or under its own cap, which only goes down";

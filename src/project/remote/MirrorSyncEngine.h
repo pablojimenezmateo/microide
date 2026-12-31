@@ -205,6 +205,7 @@ class MirrorSyncEngine {
   bool ForgetHostUnreadable(std::string_view path);
   void SaveIfUnsaved();
   void ReconcileRow(ManifestRow row, Plan& plan, std::uint64_t manifest_id);
+  void UnlinkWhatTheHostReplaced(const std::vector<ManifestRow>& rows);
   void ReconcileDelete(const std::string& path, Plan& plan, HostHeld host_held);
   [[nodiscard]] ReconcileInputs InputsOfReconcile() const;
   void WriteReconciled(const std::string& path, Reconciled reconciled);

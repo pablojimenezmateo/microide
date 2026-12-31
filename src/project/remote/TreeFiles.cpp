@@ -498,6 +498,27 @@ FileOpResult MakeTreeSymlink(const std::filesystem::path& root, std::string_view
   return Ok(std::nullopt);
 }
 
+bool RemoveTreeLinkTo(const std::filesystem::path& root, std::string_view path, std::string_view target) {
+  std::error_code error;
+  const std::filesystem::path link = root / path;
+  return std::filesystem::is_symlink(std::filesystem::symlink_status(link, error)) &&
+         std::filesystem::read_symlink(link, error).native() == target && ::unlink(link.c_str()) == 0;
+}
+
+void RemoveEmptyTreeFolders(const std::filesystem::path& root, std::string_view path) {
+  std::error_code error;
+  std::vector<std::filesystem::path> folders = {root / path};
+  for (std::filesystem::recursive_directory_iterator it(folders.front(), error), end; it != end && !error;
+       it.increment(error)) {
+    if (std::filesystem::is_directory(it->symlink_status(error))) {
+      folders.push_back(it->path());
+    }
+  }
+  for (const std::filesystem::path& folder : std::views::reverse(folders)) {
+    (void)::rmdir(folder.c_str());
+  }
+}
+
 FileOpResult MakeTreeDirectory(const std::filesystem::path& root, std::string_view path) {
   std::string error;
   std::optional<Parent> parent = OpenParent(root, path, true, &error);

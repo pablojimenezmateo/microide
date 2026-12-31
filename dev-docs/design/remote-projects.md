@@ -773,6 +773,10 @@ host notices when the link drops.
   link has folders above it, and no `..` after a named folder, which could itself
   be a link. The client refuses a row that breaks it, as it refuses a path outside
   the root.
+  A path that changes kind on the host (a link, a file, a folder) changes kind here:
+  the link it was goes before anything is compared, so nothing is read or written
+  through it, and emptied folders and unedited files make room. A file edited here
+  that the host made a link stays, as a save the host refuses.
 
   **The local writer resolves before it writes.** Validating the manifest row's
   path string against the mirror root is not sufficient once in-root symlinks are

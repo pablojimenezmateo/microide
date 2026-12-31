@@ -240,6 +240,7 @@ void RunWorkerRunUnitsRuleFixtures() {
         "src/project/remote/RemoteHostSession.cpp",
         "src/project/LocalTreeOps.cpp",
         "src/project/remote/MirrorTrace.cpp",
+        "src/project/remote/MirrorKindChange.cpp",
         "src/project/remote/MirrorReconcile.cpp",
         "src/project/remote/HeldDeletes.cpp",
         "src/project/remote/MirrorWriteGate.cpp",

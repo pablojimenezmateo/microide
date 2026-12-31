@@ -1,6 +1,8 @@
 #include "project/remote/MirrorReconcile.h"
 
+#include <filesystem>
 #include <format>
+#include <system_error>
 
 #include "project/remote/MirrorPush.h"
 #include "project/remote/MirrorTrace.h"
@@ -9,6 +11,11 @@ namespace microide::project::remote {
 namespace {
 
 using LocalState = MirrorStore::LocalState;
+
+std::filesystem::file_type LocalType(const ReconcileInputs& inputs, const std::string& path) {
+  std::error_code error;
+  return std::filesystem::symlink_status(inputs.store.tree() / path, error).type();
+}
 
 bool UsersState(const MirrorStore::Entry& entry) {
   return entry.push_pending || entry.conflict || entry.local_only || !entry.blocked.empty();
@@ -35,7 +42,12 @@ void ReconcileListedFile(const ReconcileInputs& inputs, const std::string& path,
     (void)inputs.store.TakeLocalIfItIsTheHosts(path, entry);
     return;
   }
-  const LocalState local = inputs.store.CheckLocal(path, entry);
+  LocalState local = inputs.store.CheckLocal(path, entry);
+  if (local == LocalState::Differs && !entry.base.has_value() &&
+      LocalType(inputs, path) == std::filesystem::file_type::directory) {
+    plan.replaced_folders.push_back(path);
+    local = LocalState::Missing;
+  }
   if (local == LocalState::Missing) {
     if (inputs.change_underway(path)) {
       return;
@@ -62,6 +74,31 @@ void ReconcileListedFile(const ReconcileInputs& inputs, const std::string& path,
   } else {
     entry.conflict = true;
   }
+}
+
+void ReconcileListedLink(const ReconcileInputs& inputs, const std::string& path, MirrorStore::Entry& entry,
+                         MirrorPlan& plan) {
+  using std::filesystem::file_type;
+  if (UsersState(entry)) {
+    return;
+  }
+  MirrorPlan::Link link{.path = path, .target = entry.remote.link_target, .replaces = std::nullopt};
+  const file_type here = LocalType(inputs, path);
+  if (here == file_type::directory) {
+    plan.replaced_folders.push_back(path);
+  } else if (here == file_type::regular && entry.base.has_value()) {
+    if (inputs.store.CheckLocal(path, entry) == LocalState::Differs) {
+      if (!inputs.save_waits(path)) {
+        entry.push_pending = true;
+        plan.pushes.push_back(path);
+      }
+      return;
+    }
+    link.replaces = entry.base;
+  }
+  entry.base.reset();
+  entry.local_known = false;
+  plan.links.push_back(std::move(link));
 }
 
 Reconciled Put(MirrorStore::Entry entry, std::optional<Reconciled::HostChanged> host_change) {
@@ -144,7 +181,7 @@ Reconciled ReconcileListedRow(const ReconcileInputs& inputs, ManifestRow row, co
   entry.remote = MirrorStore::RemoteContent(std::move(row));
   switch (entry.remote.kind) {
     case ManifestEntryKind::Symlink:
-      plan.links.emplace_back(path, entry.remote.link_target);
+      ReconcileListedLink(inputs, path, entry, plan);
       break;
     case ManifestEntryKind::Submodule:
       plan.directories.push_back(path);

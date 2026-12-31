@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "project/remote/HostListing.h"
+#include "project/remote/MirrorKindChange.h"
 #include "project/remote/MirrorTrace.h"
 #include "project/remote/TreeFiles.h"
 #include "util/InvokeIfSet.h"
@@ -828,6 +829,12 @@ void MirrorSyncEngine::ReconcileRow(ManifestRow row, Plan& plan, std::uint64_t m
                                            manifest_id, plan));
 }
 
+void MirrorSyncEngine::UnlinkWhatTheHostReplaced(const std::vector<ManifestRow>& rows) {
+  for (const std::string& path : RemoveLinksTheHostReplaced(store_, rows)) {
+    EraseEntry(path);
+  }
+}
+
 void MirrorSyncEngine::ReconcileDelete(const std::string& path, Plan& plan, HostHeld host_held) {
   ForgetHostUnreadable(path);
   if (const MirrorStore::Entry* held = store_.Find(path)) {
@@ -929,6 +936,7 @@ void MirrorSyncEngine::SyncNow(std::optional<UntrackedFiles> swept) {
     entry.pushed_manifest = 0;
     PutEntry(path, std::move(entry));
   }
+  UnlinkWhatTheHostReplaced(manifest->rows);
   for (ManifestRow& row : manifest->rows) {
     ReconcileRow(std::move(row), plan, manifest->id);
   }
@@ -1078,6 +1086,7 @@ void MirrorSyncEngine::ApplyWatchDelta(RemoteWorkspace::WatchDelta delta) {
       FollowHostRenames(delta.rows, RemovedInDelta(store_, delta.deleted));
     }
     const std::size_t previously_remote = store_.tally().remote;
+    UnlinkWhatTheHostReplaced(delta.rows);
     for (ManifestRow& row : delta.rows) {
       held_deletes_.Release(row.path);
       ReconcileRow(std::move(row), plan, delta.manifest_id);
@@ -1119,15 +1128,7 @@ void MirrorSyncEngine::SavePulled() {
 void MirrorSyncEngine::Execute(Plan plan, std::function<void()> on_done) {
   deleter_.DeleteHere(plan.deletes, true);
   deleter_.Restore(std::move(plan.restores));
-  std::vector<std::string> changed_paths;
-  for (const auto& [path, target] : plan.links) {
-    if (MakeTreeSymlink(store_.tree(), path, target).ok()) {
-      changed_paths.push_back(path);
-    }
-  }
-  for (const std::string& path : plan.directories) {
-    (void)MakeTreeDirectory(store_.tree(), path);
-  }
+  const std::vector<std::string> changed_paths = MakeLinksAndFolders(store_, plan);
   if (!changed_paths.empty() && callbacks_.materialized) {
     callbacks_.materialized(changed_paths);
   }

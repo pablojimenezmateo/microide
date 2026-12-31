@@ -895,7 +895,8 @@ void MirrorStore::RecordLocal(std::string_view path, Entry& entry) const {
 }
 
 bool MirrorStore::TakeLocalIfItIsTheHosts(std::string_view path, Entry& entry) const {
-  if (util::HashFileContent(tree_ / std::string(path)) != std::optional(entry.remote.hash)) {
+  const std::filesystem::path local = tree_ / std::string(path);
+  if (!StatNoFollow(local).regular || util::HashFileContent(local) != std::optional(entry.remote.hash)) {
     return false;
   }
   entry.push_pending = false;

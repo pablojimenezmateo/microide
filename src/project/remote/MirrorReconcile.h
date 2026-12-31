@@ -23,7 +23,13 @@ struct MirrorPlan {
   std::vector<RecentlyDeleted::Item> restores;
   std::vector<std::string> deletes;
   std::vector<std::string> pushes;
-  std::vector<std::pair<std::string, std::string>> links;
+  struct Link {
+    std::string path;
+    std::string target;
+    std::optional<util::ContentHash> replaces;
+  };
+  std::vector<Link> links;
+  std::vector<std::string> replaced_folders;
   std::vector<std::string> directories;
 };
 

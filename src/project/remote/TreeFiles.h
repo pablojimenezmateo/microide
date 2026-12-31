@@ -59,6 +59,9 @@ FileOpResult CopyFileIntoTree(const std::filesystem::path& root, std::string_vie
 FileOpResult MakeTreeSymlink(const std::filesystem::path& root, std::string_view path,
                              std::string_view target);
 
+[[nodiscard]] bool RemoveTreeLinkTo(const std::filesystem::path& root, std::string_view path, std::string_view target);
+void RemoveEmptyTreeFolders(const std::filesystem::path& root, std::string_view path);
+
 FileOpResult MakeTreeDirectory(const std::filesystem::path& root, std::string_view path);
 FileOpResult RenameTreeEntry(const std::filesystem::path& root, std::string_view from,
                                   std::string_view to, const Precondition& expect);

@@ -30,6 +30,7 @@
 #include <filesystem>
 #include <functional>
 #include <future>
+#include <map>
 #include <thread>
 #include <memory>
 #include <optional>
@@ -2019,6 +2020,125 @@ void TestMirrorASaveThroughALinkPushesTheFileItNames() {
              std::to_string(status.blocked) + " " + status.error);
 }
 
+void ExpectTheMirrorToFollowEveryChangeOfKind(bool watched) {
+  struct Case {
+    std::string name;
+    std::function<void(const std::filesystem::path&)> before;
+    std::function<void(const std::filesystem::path&)> after;
+  };
+  const auto write = [](const char* path, const char* text) {
+    return [=](const std::filesystem::path& root) { WriteFile(root / path, text); };
+  };
+  const auto link = [](const char* path, const char* target) {
+    return [=](const std::filesystem::path& root) { std::filesystem::create_symlink(target, root / path); };
+  };
+  const std::vector<Case> cases = {
+      {"a link becomes a file with the same text", link("path", "other.txt"), write("path", "other\n")},
+      {"a link becomes a file with another text", link("path", "other.txt"), write("path", "changed\n")},
+      {"a file becomes a link", write("path", "text\n"), link("path", "other.txt")},
+      {"a folder becomes a link", write("path/deep/a.txt", "a\n"), link("path", "folder")},
+      {"a link becomes a folder with the same text", link("path", "folder"), write("path/deep/a.txt", "same\n")},
+      {"a link becomes a folder with another text", link("path", "folder"), write("path/deep/a.txt", "changed\n")},
+      {"a folder becomes a file", write("path/deep/a.txt", "a\n"), write("path", "text\n")},
+      {"a file becomes a folder", write("path", "text\n"), write("path/deep/a.txt", "a\n")},
+      {"a link names another file", link("path", "other.txt"), link("path", "folder/deep/a.txt")},
+  };
+  const auto picture = [](const std::filesystem::path& root) {
+    std::map<std::string, std::string> held;
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(root)) {
+      const std::string path = entry.path().lexically_relative(root).string();
+      if (entry.is_symlink()) {
+        held[path] = "link to " + std::filesystem::read_symlink(entry.path()).string();
+      } else if (entry.is_regular_file()) {
+        held[path] = "file: " + ReadFile(entry.path());
+      }
+    }
+    return held;
+  };
+  for (const Case& c : cases) {
+    const std::string& name = c.name;
+    MirrorSession session;
+    WriteFile(session.host / "other.txt", "other\n");
+    WriteFile(session.host / "folder/deep/a.txt", "same\n");
+    c.before(session.host);
+    session.Connect();
+    bool native = false;
+    std::string error;
+    Expect(!watched || session.workspace->SubscribeWatch(session.engine->WatchSink(), &native, &error),
+           "the watch starts: " + error);
+    session.Sync();
+    Expect(picture(session.Tree("")) == picture(session.host), name + ": the mirror starts as the host is");
+    std::filesystem::remove_all(session.host / "path");
+    c.after(session.host);
+    if (!watched) {
+      session.Sync();
+    }
+    const auto what_is_here = [&] {
+      session.Settle();
+      return picture(session.Tree(""));
+    };
+    const auto describe = [&] {
+      const auto status = session.engine->status();
+      return name + ": the mirror follows; conflicts=" + std::to_string(status.conflicts) + " " + status.error;
+    };
+    if (watched) {
+      Await([&] { return what_is_here() == picture(session.host); }, describe);
+    }
+    Expect(what_is_here() == picture(session.host), describe());
+    const auto status = session.engine->status();
+    Expect(status.conflicts == 0 && status.dirty == 0 && status.blocked == 0 && status.error.empty(),
+           name + ": nothing here was edited, so nothing conflicts or waits: conflicts=" +
+               std::to_string(status.conflicts) + " dirty=" + std::to_string(status.dirty) + " " + status.error);
+  }
+}
+
+void TestMirrorASyncFollowsAPathThatBecomesAnotherKind() { ExpectTheMirrorToFollowEveryChangeOfKind(false); }
+
+void TestMirrorTheWatchFollowsAPathThatBecomesAnotherKind() { ExpectTheMirrorToFollowEveryChangeOfKind(true); }
+
+void TestMirrorComparesAPathThatChangedBetweenFileAndFolder() {
+  MirrorSession session;
+  WriteFile(session.host / "config", "file\n");
+  session.Connect();
+  session.Sync();
+  const auto compare = [&](const std::string& path) {
+    std::string shown;
+    session.engine->FetchHostCopy(path, [&](std::optional<std::filesystem::path> copy, std::string why) {
+      shown = copy.has_value() ? ReadFile(*copy) : "failed: " + why;
+    });
+    session.engine->Flush();
+    return shown;
+  };
+  Expect(compare("config") == "file\n", "the file is compared");
+  std::filesystem::remove(session.host / "config");
+  WriteFile(session.host / "config/app.yml", "inside\n");
+  session.Sync();
+  const std::string inside = compare("config/app.yml");
+  Expect(inside == "inside\n", "then a file in the folder of that name: " + inside);
+  std::filesystem::remove_all(session.host / "config");
+  WriteFile(session.host / "config", "file again\n");
+  session.Sync();
+  const std::string again = compare("config");
+  Expect(again == "file again\n", "and then the file again: " + again);
+}
+
+void TestMirrorAnEditedFileTheHostMadeALinkIsKept() {
+  MirrorSession session;
+  WriteFile(session.host / "other.txt", "other\n");
+  WriteFile(session.host / "path", "text\n");
+  session.Connect();
+  session.Sync();
+  WriteFile(session.Tree("path"), "edited here\n");
+  std::filesystem::remove(session.host / "path");
+  std::filesystem::create_symlink("other.txt", session.host / "path");
+  session.Sync();
+  session.Settle();
+  Expect(ReadFile(session.Tree("path")) == "edited here\n" && !std::filesystem::is_symlink(session.Tree("path")),
+         "the edit stays here");
+  Expect(session.engine->status().blocked == 1, "and is shown as a save the host refuses");
+  Expect(ReadFile(session.host / "other.txt") == "other\n", "the file the link names is not touched");
+}
+
 void TestMirrorASaveTheHostRefusesIsBlockedNotUnsent() {
   MirrorSession session;
   WriteFile(session.host / "locked.txt", "base\n");
@@ -3839,6 +3959,13 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
           TestMirrorAFileCreatedHereThenDeletedOnTheHostGoesFromTheMirror);
   AddTest(tests, "MirrorSyncEngine/ASaveThroughALinkPushesTheFileItNames",
           TestMirrorASaveThroughALinkPushesTheFileItNames);
+  AddTest(tests, "MirrorSyncEngine/ASyncFollowsAPathThatBecomesAnotherKind",
+          TestMirrorASyncFollowsAPathThatBecomesAnotherKind);
+  AddTest(tests, "MirrorSyncEngine/TheWatchFollowsAPathThatBecomesAnotherKind",
+          TestMirrorTheWatchFollowsAPathThatBecomesAnotherKind);
+  AddTest(tests, "MirrorSyncEngine/ComparesAPathThatChangedBetweenFileAndFolder",
+          TestMirrorComparesAPathThatChangedBetweenFileAndFolder);
+  AddTest(tests, "MirrorSyncEngine/AnEditedFileTheHostMadeALinkIsKept", TestMirrorAnEditedFileTheHostMadeALinkIsKept);
   AddTest(tests, "MirrorSyncEngine/ASaveTheHostRefusesIsBlockedNotUnsent",
           TestMirrorASaveTheHostRefusesIsBlockedNotUnsent);
   AddTest(tests, "MirrorSyncEngine/WhatWaitsToPushIsListedAsItIsCounted", TestMirrorWhatWaitsToPushIsListedAsItIsCounted);
