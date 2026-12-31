@@ -30,11 +30,34 @@ std::optional<RemoteWorkspace::FetchedObject> HostCopies::Current(const std::str
   return std::move(object);
 }
 
+namespace {
+
+void ClearTheWay(const std::filesystem::path& copies, const std::filesystem::path& path) {
+  std::error_code error;
+  std::filesystem::path above = copies;
+  for (const std::filesystem::path& folder : path.parent_path()) {
+    above /= folder;
+    const std::filesystem::file_type there = std::filesystem::symlink_status(above, error).type();
+    if (there != std::filesystem::file_type::directory) {
+      std::filesystem::remove(above, error);
+      return;
+    }
+  }
+  if (std::filesystem::is_directory(std::filesystem::symlink_status(copies / path, error))) {
+    std::filesystem::remove_all(copies / path, error);
+  }
+}
+
+}
+
 std::optional<std::filesystem::path> HostCopies::Write(std::string_view subdir, const std::string& path,
                                                       std::string_view bytes, std::string* error) {
   const std::filesystem::path copies = store_.meta() / "host-copies" / subdir;
   std::error_code ec;
   std::filesystem::create_directories(copies, ec);
+  if (IsSafeRelativePath(path)) {
+    ClearTheWay(copies, path);
+  }
   const FileOpResult written = WriteTreeFile(copies, path, bytes, Precondition::Anything(), 0444);
   if (!written.ok()) {
     *error = written.error;
