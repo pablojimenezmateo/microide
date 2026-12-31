@@ -1570,6 +1570,35 @@ void TestSdlTtfAFamilyInsideAFontCollectionOpensItsOwnFace() {
 #endif
 }
 
+void TestSdlTtfAHyphenInAFamilyNameIsPartOfIt() {
+  const std::filesystem::path fonts = "/usr/share/fonts/truetype/dejavu";
+  std::error_code missing;
+  if (!std::filesystem::exists(fonts / "DejaVuSansMono.ttf", missing) ||
+      !std::filesystem::exists(fonts / "DejaVuSansMono-Bold.ttf", missing)) {
+    std::fprintf(stderr, "skipped: this machine has no DejaVu Sans Mono files\n");
+    return;
+  }
+  EnsureDummySdlVideoInitialized();
+  TemporaryDirectory temp;
+  std::filesystem::copy_file(fonts / "DejaVuSansMono.ttf", temp.path() / "plain.ttf");
+  std::filesystem::copy_file(fonts / "DejaVuSansMono-Bold.ttf", temp.path() / "hyphen.ttf");
+  const auto renamed = [&](std::string_view file, std::string_view family) {
+    return "<match target=\"scan\"><test name=\"file\"><string>" + (temp.path() / file).string() +
+           "</string></test><edit name=\"family\" mode=\"assign_replace\"><string>" + std::string(family) +
+           "</string></edit></match>";
+  };
+  WriteFile(temp.path() / "fonts.conf",
+            "<?xml version=\"1.0\"?><!DOCTYPE fontconfig SYSTEM \"fonts.dtd\"><fontconfig><dir>" + temp.path().string() +
+                "</dir><cachedir>" + (temp.path() / "cache").string() + "</cachedir>" +
+                renamed("plain.ttf", "Probe Mono") + renamed("hyphen.ttf", "Probe Mono-g") + "</fontconfig>");
+  ScopedEnvVar config("FONTCONFIG_FILE", (temp.path() / "fonts.conf").string());
+  SoftwareCanvas canvas(160, 40);
+  auto backend = microide::render::SdlTtfTextBackend::Create(canvas.renderer());
+  Expect(backend != nullptr, "the real SDL_ttf backend builds");
+  Expect(backend->SetFontFamily("Probe Mono"), "the plain family opens");
+  Expect(backend->SetFontFamily("Probe Mono-g"), "the family with a hyphen is another font, not the plain one again");
+}
+
 void TestSdlTtfSetFontFamilyResilientToUnresolved() {
   EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(320, 160);
@@ -4624,6 +4653,7 @@ void RegisterTextRendererTests(std::vector<TestCase>& tests) {
           TestSdlTtfSetFontPointSizeResizesGlyphMetrics);
   AddTest(tests, "TextRenderer SDL_ttf a family inside a font collection opens its own face",
           TestSdlTtfAFamilyInsideAFontCollectionOpensItsOwnFace);
+  AddTest(tests, "TextRenderer SDL_ttf a hyphen in a family name is part of it", TestSdlTtfAHyphenInAFamilyNameIsPartOfIt);
   AddTest(tests,
           "TextRenderer SDL_ttf SetFontFamily resilient to unresolved family",
           TestSdlTtfSetFontFamilyResilientToUnresolved);

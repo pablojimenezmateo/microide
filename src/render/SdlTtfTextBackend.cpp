@@ -1090,6 +1090,36 @@ FontFace SdlTtfTextBackend::StyledFace(const FontFace& regular, util::FontStyle 
   return found;
 }
 
+#if MICROIDE_HAS_FONTCONFIG
+namespace {
+
+FontFace InstalledFace(FcConfig* config, FcPattern* wanted, std::string_view family) {
+  FontFace result;
+  if (wanted == nullptr) {
+    return result;
+  }
+  FcConfigSubstitute(config, wanted, FcMatchPattern);
+  FcDefaultSubstitute(wanted);
+  FcResult match_result = FcResultNoMatch;
+  if (FcPattern* const matched = FcFontMatch(config, wanted, &match_result)) {
+    const std::string needle = NormalizeFontToken(family);
+    FcChar8* candidate = nullptr;
+    for (int i = 0; result.empty() && FcPatternGetString(matched, FC_FAMILY, i, &candidate) == FcResultMatch &&
+                    candidate != nullptr;
+         ++i) {
+      if (FamilyNameMatches(needle, NormalizeFontToken(reinterpret_cast<const char*>(candidate)))) {
+        result = FaceOf(matched);
+      }
+    }
+    FcPatternDestroy(matched);
+  }
+  FcPatternDestroy(wanted);
+  return result;
+}
+
+}
+#endif
+
 FontFace SdlTtfTextBackend::ResolveFamily(std::string_view family) {
   if (family.empty()) {
     return LocateDefaultFace();
@@ -1104,32 +1134,13 @@ FontFace SdlTtfTextBackend::ResolveFamily(std::string_view family) {
 
 #if MICROIDE_HAS_FONTCONFIG
   if (FcConfig* config = FcInitLoadConfigAndFonts()) {
-    FontFace result;
-    const std::string family_str(family);
-    FcPattern* pattern = FcNameParse(reinterpret_cast<const FcChar8*>(family_str.c_str()));
-    if (pattern != nullptr) {
-      FcConfigSubstitute(config, pattern, FcMatchPattern);
-      FcDefaultSubstitute(pattern);
-      FcResult match_result = FcResultNoMatch;
-      if (FcPattern* matched = FcFontMatch(config, pattern, &match_result)) {
-        const std::string needle = NormalizeFontToken(family);
-        bool family_matches = false;
-        for (int i = 0; !family_matches && !needle.empty(); ++i) {
-          FcChar8* candidate = nullptr;
-          if (FcPatternGetString(matched, FC_FAMILY, i, &candidate) != FcResultMatch ||
-              candidate == nullptr) {
-            break;
-          }
-          const std::string cand =
-              NormalizeFontToken(reinterpret_cast<const char*>(candidate));
-          family_matches = FamilyNameMatches(needle, cand);
-        }
-        if (family_matches) {
-          result = FaceOf(matched);
-        }
-        FcPatternDestroy(matched);
-      }
-      FcPatternDestroy(pattern);
+    const std::string name(family);
+    const auto* const text = reinterpret_cast<const FcChar8*>(name.c_str());
+    FcPattern* const as_written = FcPatternCreate();
+    FcPatternAddString(as_written, FC_FAMILY, text);
+    FontFace result = InstalledFace(config, as_written, name);
+    if (result.empty()) {
+      result = InstalledFace(config, FcNameParse(text), name);
     }
     FcConfigDestroy(config);
     if (!result.empty()) {
