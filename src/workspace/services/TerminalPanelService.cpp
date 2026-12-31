@@ -812,7 +812,8 @@ void TerminalPanelService::TogglePanel() {
     HidePanel();
   } else {
     PanelContentKind content = state_.panel.restore_content;
-    if (content == PanelContentKind::None) {
+    if (content == PanelContentKind::None ||
+        (content == PanelContentKind::PluginSurface && !PanelSurfaceIsOpen(state_))) {
       content = PanelContentKind::Terminal;
     }
     if (content == PanelContentKind::Terminal) {

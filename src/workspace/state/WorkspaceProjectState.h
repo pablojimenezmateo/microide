@@ -1022,6 +1022,13 @@ inline FocusTarget FocusAfterSidePaneCloses(const ProjectWorkspaceState& state) 
   return PanelCoversEditorColumn(state) ? FocusTarget::Panel : FocusTarget::Editor;
 }
 
+inline bool PanelSurfaceIsOpen(const ProjectWorkspaceState& state) {
+  const auto* presentation = state.plugin_presentation_if_present();
+  const editor::SurfaceContent* content =
+      presentation != nullptr ? presentation->surfaces.Find(state.panel.surface_owner, state.panel.surface_id) : nullptr;
+  return content != nullptr && content->preview != editor::SurfacePreviewSlot::None;
+}
+
 inline void ClearBottomPanelContent(ProjectWorkspaceState& state) {
   state.panel.content = PanelContentKind::None;
   if (state.surface.focus == FocusTarget::Panel) {

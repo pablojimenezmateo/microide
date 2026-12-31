@@ -89,6 +89,34 @@ void TestThePanelTabOfASurfaceIsTheActiveOne() {
   expect_active(3);
 }
 
+void TestAPreviewClosedBehindAHiddenPanelIsNotBroughtBack() {
+  using microide::workspace::ActionId;
+  EnsureDummySdlVideoInitialized();
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  WriteFile(root / "file.txt", "alpha\n");
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::AddTerminalTab(shell);
+  SurfaceContent content = TallSurface(200.0f);
+  content.preview = microide::editor::SurfacePreviewSlot::Bottom;
+  ShowPreviewPanel(shell, std::move(content));
+  const auto& panel = WorkspaceShellTestAccess::CurrentProjectState(shell).panel;
+  const auto toggle = [&] {
+    Expect(WorkspaceShellTestAccess::ExecuteAction(shell, ActionId::PanelToggle, {}), "the panel toggles");
+  };
+
+  toggle();
+  Expect(panel.content == PanelContentKind::None, "the panel is hidden");
+  toggle();
+  Expect(panel.content == PanelContentKind::PluginSurface, "an open preview comes back");
+  toggle();
+  WorkspaceShellTestAccess::ClearPluginSurface(shell, "plug", "chart");
+  toggle();
+  Expect(panel.content == PanelContentKind::Terminal, "a closed preview gives way to the terminal");
+}
+
 void TestHitRegionMappingIsScrollAndPaddingAware() {
   SurfaceContent content = TallSurface(2000.0f);
   content.hit_regions.push_back(
@@ -380,6 +408,8 @@ void TestADecodedRasterReplacesItsPlaceholderFromAFrame() {
 }
 
 void RegisterPluginSurfacePreviewTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "PluginSurfacePreview/APreviewClosedBehindAHiddenPanelIsNotBroughtBack",
+          TestAPreviewClosedBehindAHiddenPanelIsNotBroughtBack);
   AddTest(tests, "PluginSurfacePreview/ThePanelTabOfASurfaceIsTheActiveOne", TestThePanelTabOfASurfaceIsTheActiveOne);
   AddTest(tests, "PluginSurfacePreview/HitRegionMappingIsScrollAndPaddingAware",
           TestHitRegionMappingIsScrollAndPaddingAware);

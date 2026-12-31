@@ -830,10 +830,7 @@ void WorkspaceShell::SyncPluginSurfacePreviewClosed() {
   if (panel.content != PanelContentKind::PluginSurface) {
     return;
   }
-  const auto* pres = context_.current_project_state.plugin_presentation_if_present();
-  const editor::SurfaceContent* content =
-      pres != nullptr ? pres->surfaces.Find(panel.surface_owner, panel.surface_id) : nullptr;
-  if (content == nullptr || content->preview == editor::SurfacePreviewSlot::None) {
+  if (!PanelSurfaceIsOpen(context_.current_project_state)) {
     ClearBottomPanelContent(context_.current_project_state);
     panel.surface_owner.clear();
     panel.surface_id.clear();
