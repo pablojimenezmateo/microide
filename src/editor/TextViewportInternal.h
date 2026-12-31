@@ -259,38 +259,7 @@ class DisjointEditCapture {
       const TextViewportUndoHistory::ViewState& before_state,
       const TextViewportUndoHistory::ViewState& after_state) {
     std::reverse(parts_.begin(), parts_.end());
-    TextViewportUndoHistory::Entry aggregate;
-    aggregate.before_state = before_state;
-    aggregate.after_state = after_state;
-    std::ptrdiff_t shift = 0;
-    bool have_primary = false;
-    for (Captured& part : parts_) {
-      TextViewportUndoHistory::Entry trimmed =
-          TextViewportUndoHistory::BuildEntryForDocumentChange(
-              std::move(part.before_lines), before_state, std::move(part.after_lines), after_state);
-      if (trimmed.before_lines.empty() && trimmed.after_lines.empty()) {
-        continue;
-      }
-      const std::size_t before_start = part.before_start + trimmed.start_line;
-      const std::ptrdiff_t part_delta = static_cast<std::ptrdiff_t>(trimmed.after_lines.size()) -
-                                        static_cast<std::ptrdiff_t>(trimmed.before_lines.size());
-      if (!have_primary) {
-        aggregate.start_line = before_start;
-        aggregate.before_lines = std::move(trimmed.before_lines);
-        aggregate.after_lines = std::move(trimmed.after_lines);
-        have_primary = true;
-      } else {
-        aggregate.extra_parts.push_back(TextViewportUndoHistory::DisjointPart{
-            .before_start = before_start,
-            .after_start = static_cast<std::size_t>(
-                static_cast<std::ptrdiff_t>(before_start) + shift),
-            .before_lines = std::move(trimmed.before_lines),
-            .after_lines = std::move(trimmed.after_lines),
-        });
-      }
-      shift += part_delta;
-    }
-    return aggregate;
+    return TextViewportUndoHistory::BuildEntryOfParts(std::move(parts_), before_state, after_state);
   }
 
  private:
@@ -312,8 +281,8 @@ class DisjointEditCapture {
     const std::size_t after_size = static_cast<std::size_t>(std::max<std::ptrdiff_t>(
         0, static_cast<std::ptrdiff_t>(open_before_size_) + delta));
     const std::size_t after_end = std::min(buffer_->size(), open_start_ + after_size);
-    parts_.push_back(Captured{
-        .before_start = open_start_,
+    parts_.push_back(TextViewportUndoHistory::ChangedLines{
+        .start_line = open_start_,
         .before_lines = std::move(open_before_lines_),
         .after_lines = buffer_->SliceLinesBlob(std::min(open_start_, after_end), after_end),
     });
@@ -329,14 +298,8 @@ class DisjointEditCapture {
   std::vector<Footprint> footprints_;
   std::vector<std::size_t> opens_at_;
   std::vector<std::size_t> closes_at_;
-  struct Captured {
-    std::size_t before_start = 0;
-    LineBlob before_lines;
-    LineBlob after_lines;
-  };
-
   const TextBuffer* buffer_;
-  std::vector<Captured> parts_;
+  std::vector<TextViewportUndoHistory::ChangedLines> parts_;
   LineBlob open_before_lines_;
   std::size_t open_start_ = 0;
   std::size_t open_before_size_ = 0;

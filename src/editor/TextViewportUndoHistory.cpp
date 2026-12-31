@@ -776,6 +776,45 @@ TextViewportUndoHistory::Entry TextViewportUndoHistory::BuildEntryForDocumentCha
   return entry;
 }
 
+TextViewportUndoHistory::Entry TextViewportUndoHistory::BuildEntryOfParts(std::vector<ChangedLines> parts_top_down,
+                                                                          const ViewState& before_state,
+                                                                          const ViewState& after_state) {
+  Entry aggregate;
+  aggregate.before_state = before_state;
+  aggregate.after_state = after_state;
+  std::ptrdiff_t shift = 0;
+  for (ChangedLines& part : parts_top_down) {
+    Entry trimmed = BuildEntryForDocumentChange(std::move(part.before_lines), {}, std::move(part.after_lines), {});
+    if (trimmed.changes_nothing()) {
+      continue;
+    }
+    const std::size_t before_start = part.start_line + trimmed.start_line;
+    const std::ptrdiff_t part_delta = static_cast<std::ptrdiff_t>(trimmed.after_lines.size()) -
+                                      static_cast<std::ptrdiff_t>(trimmed.before_lines.size());
+    if (aggregate.changes_nothing()) {
+      aggregate.start_line = before_start;
+      aggregate.before_lines = std::move(trimmed.before_lines);
+      aggregate.after_lines = std::move(trimmed.after_lines);
+    } else {
+      aggregate.extra_parts.push_back(DisjointPart{
+          .before_start = before_start,
+          .after_start = static_cast<std::size_t>(static_cast<std::ptrdiff_t>(before_start) + shift),
+          .before_lines = std::move(trimmed.before_lines),
+          .after_lines = std::move(trimmed.after_lines),
+      });
+    }
+    shift += part_delta;
+  }
+  return aggregate;
+}
+
+bool TextViewportUndoHistory::Entry::changes_line_count() const {
+  return before_line_count() != after_line_count() ||
+         std::ranges::any_of(extra_parts, [](const DisjointPart& part) {
+           return part.before_lines.size() != part.after_lines.size();
+         });
+}
+
 bool TextViewportUndoHistory::CanMergeSameShapeMultiRange(const Entry& top, const Entry& next) {
   if (top.is_inline || next.is_inline || !top.is_multi_range() ||
       top.extra_parts.size() != next.extra_parts.size() || top.start_line != next.start_line ||

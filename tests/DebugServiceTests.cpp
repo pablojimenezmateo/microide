@@ -656,6 +656,14 @@ void TestBreakpointsFollowLinesDeletedAndTypedOverAtTwoCarets() {
   expect_at(4, "after typing over them");
 }
 
+std::string JoinedBreakpointLines(const editor::BreakpointStore& store, const std::filesystem::path& path) {
+  std::string joined;
+  for (const editor::Breakpoint& breakpoint : *store.FindByPath(path)) {
+    joined += (joined.empty() ? "" : ",") + std::to_string(breakpoint.line);
+  }
+  return joined;
+}
+
 void TestBreakpointsFollowAMultiCaretEditAndItsUndo() {
   microide::workspace::WorkspaceContext context;
   microide::workspace::DebugService service;
@@ -667,13 +675,7 @@ void TestBreakpointsFollowAMultiCaretEditAndItsUndo() {
   for (const std::size_t line : {1, 2, 4}) {
     store.Set(path, line);
   }
-  const auto lines = [&] {
-    std::string joined;
-    for (const microide::editor::Breakpoint& breakpoint : *store.FindByPath(path)) {
-      joined += (joined.empty() ? "" : ",") + std::to_string(breakpoint.line);
-    }
-    return joined;
-  };
+  const auto lines = [&] { return JoinedBreakpointLines(store, path); };
   Expect(!service.ShiftBreakpointsForViewportEdit(viewport), "an unedited buffer moves no breakpoint");
 
   viewport.MoveCursorTo(1, 0);
@@ -701,6 +703,30 @@ void TestBreakpointsFollowAMultiCaretEditAndItsUndo() {
          "a split line keeps its breakpoint and the lines under it move, got " + lines());
 }
 
+void TestBreakpointsFollowAReplaceAllThatAddsLines() {
+  microide::workspace::WorkspaceContext context;
+  microide::workspace::DebugService service;
+  service.Configure(context, microide::workspace::DebugService::Operations{});
+  auto& store = context.current_project_state.breakpoint_store;
+  const std::filesystem::path path = "/p/main.cpp";
+  microide::editor::TextViewport viewport;
+  viewport.LoadContent("l0\na;b\nl2\nc;d\nl4", path);
+  for (const std::size_t line : {1, 2, 4}) {
+    store.Set(path, line);
+  }
+  const auto lines = [&] { return JoinedBreakpointLines(store, path); };
+  (void)service.ShiftBreakpointsForViewportEdit(viewport);
+
+  Expect(viewport.ReplaceAllRanges({{{1, 1}, {1, 2}}, {{3, 1}, {3, 2}}}, ";\n").has_value() &&
+             viewport.lines().size() == 7,
+         "both separators become a line break");
+  Expect(service.ShiftBreakpointsForViewportEdit(viewport) && lines() == "1,3,6",
+         "the breakpoints follow their lines, got " + lines());
+  Expect(viewport.Undo(), "the replacement is undone");
+  Expect(service.ShiftBreakpointsForViewportEdit(viewport) && lines() == "1,2,4",
+         "and come back with its undo, got " + lines());
+}
+
 void TestBreakpointsFollowCaretsOnNeighbouringLines() {
   microide::workspace::WorkspaceContext context;
   microide::workspace::DebugService service;
@@ -711,13 +737,7 @@ void TestBreakpointsFollowCaretsOnNeighbouringLines() {
   viewport.LoadContent("l0\nabcd\nefgh\nl3", path);
   store.Set(path, 1);
   store.Set(path, 2);
-  const auto lines = [&] {
-    std::string joined;
-    for (const microide::editor::Breakpoint& breakpoint : *store.FindByPath(path)) {
-      joined += (joined.empty() ? "" : ",") + std::to_string(breakpoint.line);
-    }
-    return joined;
-  };
+  const auto lines = [&] { return JoinedBreakpointLines(store, path); };
   (void)service.ShiftBreakpointsForViewportEdit(viewport);
 
   viewport.MoveCursorTo(1, 0);
@@ -748,13 +768,7 @@ void TestBreakpointsFollowTheUndoOfCaretsOnNeighbouringLines() {
   store.Set(path, 1);
   store.Set(path, 2);
   store.Set(path, 3);
-  const auto lines = [&] {
-    std::string joined;
-    for (const microide::editor::Breakpoint& breakpoint : *store.FindByPath(path)) {
-      joined += (joined.empty() ? "" : ",") + std::to_string(breakpoint.line);
-    }
-    return joined;
-  };
+  const auto lines = [&] { return JoinedBreakpointLines(store, path); };
   (void)service.ShiftBreakpointsForViewportEdit(viewport);
 
   viewport.MoveCursorTo(1, 0);
@@ -851,13 +865,7 @@ void TestBreakpointsFollowTheUndoOfDeletesAtCaretsOnNeighbouringLines() {
   viewport.LoadContent("l0\nabcd\nefgh\nl3\nl4\nl5", path);
   store.Set(path, 4);
   store.Set(path, 5);
-  const auto lines = [&] {
-    std::string joined;
-    for (const microide::editor::Breakpoint& breakpoint : *store.FindByPath(path)) {
-      joined += (joined.empty() ? "" : ",") + std::to_string(breakpoint.line);
-    }
-    return joined;
-  };
+  const auto lines = [&] { return JoinedBreakpointLines(store, path); };
   (void)service.ShiftBreakpointsForViewportEdit(viewport);
 
   viewport.MoveCursorTo(2, 1);
@@ -4290,6 +4298,8 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "DebugService/BreakpointsModelRebuildReusesRows",
           TestDebugBreakpointsModelRebuildReusesRows);
   AddTest(tests, "DebugService/BreakpointsModelBehavior", TestDebugBreakpointsModelBehavior);
+  AddTest(tests, "DebugService/BreakpointsFollowAReplaceAllThatAddsLines",
+          TestBreakpointsFollowAReplaceAllThatAddsLines);
   AddTest(tests, "DebugService/SessionVariablesTreeAndSetVariable",
           TestDebugSessionVariablesTreeAndSetVariable);
   AddTest(tests, "DebugService/SessionEvaluateHover", TestDebugSessionEvaluateHover);

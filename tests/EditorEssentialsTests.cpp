@@ -1789,6 +1789,74 @@ void TestSurroundMultiLineSelection() {
          "multi-line surround should preserve the inner selection");
 }
 
+void TestAnEditFarApartRemembersOnlyTheLinesItTouched() {
+  constexpr std::size_t kLines = 4000;
+  constexpr std::size_t kLast = kLines - 1;
+  std::string content;
+  for (std::size_t i = 0; i < kLines; ++i) {
+    content += (i == 1 || i == kLast ? "needle  " : "line ") + std::to_string(i) + (i == 1 || i == kLast ? "  \n" : "\n");
+  }
+  TemporaryDirectory folder;
+  struct Edit {
+    std::string name;
+    std::function<bool(TextViewport&)> run;
+  };
+  const std::vector<Edit> edits = {
+      {"replace all", [](TextViewport& view) {
+         return view.ReplaceAllRanges({{{1, 0}, {1, 6}}, {{kLast, 0}, {kLast, 6}}}, "a\nb") == 2;
+       }},
+      {"surround", [](TextViewport& view) {
+         view.MoveCursorTo(1, 0);
+         view.MoveCursorTo(kLast, 6, true);
+         view.InsertCharacter('(');
+         return view.lines()[1].starts_with("(needle") && view.lines()[kLast].starts_with("needle)");
+       }},
+      {"delete line", [](TextViewport& view) {
+         view.MoveCursorTo(1, 0);
+         view.SetSecondaryCarets({{kLast, 0}});
+         return view.DeleteCurrentLine() && view.lines().size() == kLines - 1;
+       }},
+      {"save cleanup", [](TextViewport& view) {
+         view.SetSaveTrimTrailingWhitespace(true);
+         return view.Save(microide::project::LocalFileWriteGate()) && view.lines()[1] == "needle  1";
+       }},
+  };
+  for (const Edit& edit : edits) {
+    const std::filesystem::path path = folder.path() / "far-apart.cpp";
+    WriteFile(path, content);
+    TextViewport viewport;
+    Expect(viewport.OpenFile(path), "the file opens");
+    viewport.SetLanguageContractView(MakeCStyleContractView());
+    const std::string before = viewport.SerializeDocumentText();
+    const std::size_t held = viewport.DerivedCacheBytes().undo_history;
+    Expect(edit.run(viewport), edit.name + " changes both ends of the file");
+    const std::size_t entry = viewport.DerivedCacheBytes().undo_history - held;
+    Expect(entry > 0 && entry < 4096,
+           edit.name + " remembers its two lines and not the ones between, " + std::to_string(entry) + " bytes");
+    const std::string after = viewport.SerializeDocumentText();
+    Expect(viewport.Undo() && viewport.SerializeDocumentText() == before, edit.name + " is undone exactly");
+    Expect(viewport.Redo() && viewport.SerializeDocumentText() == after, edit.name + " is redone exactly");
+  }
+}
+
+void TestDeletingEveryLineComesBackWithItsUndo() {
+  TextViewport viewport;
+  viewport.LoadContent("one\ntwo\nthree", "/tmp/delete-every-line.txt");
+  viewport.MoveCursorTo(0, 0);
+  viewport.SetSecondaryCarets({{1, 0}, {2, 0}});
+  Expect(viewport.DeleteCurrentLine() && viewport.lines().size() == 1 && viewport.lines()[0].empty(),
+         "an empty line is left");
+  Expect(viewport.Undo() && viewport.SerializeDocumentText() == "one\ntwo\nthree", "undo brings every line back");
+  Expect(viewport.Redo() && viewport.lines().size() == 1 && viewport.lines()[0].empty(), "redo takes them again");
+}
+
+void TestReplacingTextByItselfRecordsNoEdit() {
+  TextViewport viewport;
+  viewport.LoadContent("one two\none", "/tmp/replace-by-itself.txt");
+  (void)viewport.ReplaceAllRanges({{{0, 0}, {0, 3}}, {{1, 0}, {1, 3}}}, "one");
+  Expect(viewport.undo_depth() == 0 && !viewport.dirty(), "nothing changed, so there is nothing to undo or save");
+}
+
 void TestMultiCaretSurroundMultiLineSelections() {
   TextViewport viewport;
   viewport.LoadContent("aa\nbb\ncc\ndd\n", "/tmp/multi-caret-multi-line-surround.cpp");
@@ -2497,6 +2565,10 @@ void RegisterEditorEssentialsTests(std::vector<TestCase>& tests) {
           TestSurroundSelection);
   AddTest(tests, "EditorEssentials/Surround/MultiLineSelection",
           TestSurroundMultiLineSelection);
+  AddTest(tests, "EditorEssentials/AnEditFarApartRemembersOnlyTheLinesItTouched",
+          TestAnEditFarApartRemembersOnlyTheLinesItTouched);
+  AddTest(tests, "EditorEssentials/DeletingEveryLineComesBackWithItsUndo", TestDeletingEveryLineComesBackWithItsUndo);
+  AddTest(tests, "EditorEssentials/ReplacingTextByItselfRecordsNoEdit", TestReplacingTextByItselfRecordsNoEdit);
   AddTest(tests, "EditorEssentials/Surround/MultiCaretMultiLineSelections",
           TestMultiCaretSurroundMultiLineSelections);
   AddTest(tests, "EditorEssentials/Surround/MultiCaretAcrossADistantGap",

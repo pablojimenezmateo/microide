@@ -401,28 +401,22 @@ void TextViewport::CarryCaretsThroughReplacements(const std::vector<SelectionRan
   PruneCoincidentSecondaryCarets();
 }
 
-void TextViewport::CommitLineRangeEdit(std::size_t first_changed_line,
-                                       LineBlob before_changed_lines,
-                                       LineBlob after_changed_lines,
-                                       const ViewState& before_state) {
-  ClearLastAppliedEdit();
-  document_->lines.ReplaceLineRange(first_changed_line, before_changed_lines.size(),
-                                    after_changed_lines);
+bool TextViewport::CommitChangedLines(std::vector<ChangedLines> parts_top_down, const ViewState& before_state,
+                                      ReversibleLineMoves moves) {
+  HistoryEntry entry = TextViewportUndoHistory::BuildEntryOfParts(std::move(parts_top_down), before_state, {});
+  if (entry.changes_nothing()) {
+    return false;
+  }
+  SettleDeferredLineWidth();
+  ApplyEntryParts(entry, true);
   document_->dirty = true;
   document_->placeholder = false;
-  document_->undo_history.ClearRedo();
-  RefreshEncoding();
-  InvalidateLayoutCaches();
+  RecordLineMoves(entry, std::move(moves));
   RefreshPreferredColumns();
   EnsureCursorVisible();
-  const ViewState after_state = CaptureViewState();
-  PushHistoryEntry(HistoryEntry{
-      .start_line = first_changed_line,
-      .before_lines = std::move(before_changed_lines),
-      .after_lines = std::move(after_changed_lines),
-      .before_state = before_state,
-      .after_state = after_state,
-  });
+  entry.after_state = CaptureViewState();
+  PushHistoryEntry(std::move(entry));
+  return true;
 }
 
 std::optional<std::size_t> TextViewport::ReplaceAllRanges(
@@ -459,49 +453,41 @@ std::optional<std::size_t> TextViewport::ReplaceAllRanges(
   }
   const bool replacement_has_break = replacement.find('\n') != std::string_view::npos;
 
-  const std::size_t first_changed_line = matches.front().start.line;
-  const std::size_t last_changed_line = matches.back().start.line;
-  LineBlob before_changed_lines;
-  LineBlob after_changed_lines;
+  std::vector<ChangedLines> parts;
   std::string new_line;
-
-  std::size_t match_index = 0;
-  for (std::size_t line_index = first_changed_line; line_index <= last_changed_line; ++line_index) {
+  for (std::size_t match_index = 0; match_index < matches.size();) {
+    const std::size_t line_index = matches[match_index].start.line;
     const std::string_view current_line = document_->lines.LineView(line_index);
-    if (match_index >= matches.size() || matches[match_index].start.line != line_index) {
-      before_changed_lines.push_back(current_line);
-      after_changed_lines.push_back(current_line);
-      continue;
-    }
-
     new_line.clear();
     new_line.reserve(current_line.size());
     std::size_t copy_from = 0;
-    while (match_index < matches.size() && matches[match_index].start.line == line_index) {
+    for (; match_index < matches.size() && matches[match_index].start.line == line_index; ++match_index) {
       const SelectionRange& match = matches[match_index];
       new_line.append(current_line, copy_from, match.start.column - copy_from);
       new_line.append(replacement);
       copy_from = match.end.column;
-      ++match_index;
     }
     new_line.append(current_line, copy_from);
 
-    before_changed_lines.push_back(current_line);
+    if (parts.empty() || parts.back().start_line + parts.back().before_lines.size() != line_index) {
+      parts.push_back(ChangedLines{.start_line = line_index});
+    }
+    ChangedLines& part = parts.back();
+    part.before_lines.push_back(current_line);
     if (replacement_has_break) {
       for (std::string_view piece : util::SplitLineViews(new_line)) {
-        after_changed_lines.push_back(piece);
+        part.after_lines.push_back(piece);
       }
     } else {
-      after_changed_lines.push_back(new_line);
+      part.after_lines.push_back(new_line);
     }
   }
 
   CarryCaretsThroughReplacements(matches, replacement);
-
-  const std::size_t replacements = matches.size();
-  CommitLineRangeEdit(first_changed_line, std::move(before_changed_lines),
-                      std::move(after_changed_lines), before_state);
-  return replacements;
+  (void)CommitChangedLines(std::move(parts), before_state,
+                           replacement_has_break ? ReversibleLineMoves::OfReplacingEach(matches, replacement)
+                                                 : ReversibleLineMoves{});
+  return matches.size();
 }
 
 bool TextViewport::SurroundRangeBoundaries(const SelectionRange& norm,
@@ -515,32 +501,24 @@ bool TextViewport::SurroundRangeBoundaries(const SelectionRange& norm,
   const ViewState before_state = CaptureViewState();
   const std::size_t first = norm.start.line;
   const std::size_t last = norm.end.line;
-  const std::size_t span = last - first + 1;
-  LineBlob before_lines;
-  LineBlob after_lines;
-  before_lines.reserve_lines(span);
-  after_lines.reserve_lines(span);
-
-  for (std::size_t line_index = first; line_index <= last; ++line_index) {
-    const std::string_view original = document_->lines.LineView(line_index);
-    before_lines.push_back(original);
-    if (line_index == first && line_index == last) {
-      after_lines.push_joined(original.substr(0, norm.start.column), open,
-                              original.substr(norm.start.column,
-                                              norm.end.column - norm.start.column),
-                              close, original.substr(norm.end.column));
-    } else if (line_index == first) {
-      after_lines.push_joined(original.substr(0, norm.start.column), open,
-                              original.substr(norm.start.column));
-    } else if (line_index == last) {
-      after_lines.push_joined(original.substr(0, norm.end.column), close,
-                              original.substr(norm.end.column));
-    } else {
-      after_lines.push_back(original);
-    }
+  const auto part_with = [&](std::size_t line_index, auto&&... pieces) {
+    ChangedLines part{.start_line = line_index};
+    part.before_lines.push_back(document_->lines.LineView(line_index));
+    part.after_lines.push_joined(std::forward<decltype(pieces)>(pieces)...);
+    return part;
+  };
+  const std::string_view first_line = document_->lines.LineView(first);
+  std::vector<ChangedLines> parts;
+  if (first == last) {
+    parts.push_back(part_with(first, first_line.substr(0, norm.start.column), open,
+                              first_line.substr(norm.start.column, norm.end.column - norm.start.column), close,
+                              first_line.substr(norm.end.column)));
+  } else {
+    parts.push_back(part_with(first, first_line.substr(0, norm.start.column), open, first_line.substr(norm.start.column)));
+    const std::string_view last_line = document_->lines.LineView(last);
+    parts.push_back(part_with(last, last_line.substr(0, norm.end.column), close, last_line.substr(norm.end.column)));
   }
-
-  CommitLineRangeEdit(first, std::move(before_lines), std::move(after_lines), before_state);
+  (void)CommitChangedLines(std::move(parts), before_state, {});
   return true;
 }
 
@@ -645,6 +623,29 @@ void TextViewport::FlushActiveUndoGroup() {
   PushHistoryEntry(std::move(*aggregate));
 }
 
+void TextViewport::ApplyEntryParts(const HistoryEntry& entry, bool forward) {
+  util::PerformanceTrace::Scope scope("TextViewport::ApplyEntryParts");
+  constexpr std::size_t kMostPartsMovedInTheWidths = 64;
+  const bool widths_follow = entry.extra_parts.size() < kMostPartsMovedInTheWidths || !entry.changes_line_count();
+  const MultiSiteEdit wraps_once(*this);
+  entry.ForEachPartInApplyOrder(
+      forward, [this, widths_follow](std::size_t start, const LineBlob& removed, const LineBlob& inserted) {
+        const std::size_t clamped = std::min(start, document_->lines.size());
+        PrepareWrapSpliceAt(clamped, removed.size());
+        document_->lines.ReplaceLineRange(clamped, removed.size(), inserted);
+        UpgradeEncodingForInsertedLines(inserted);
+        InvalidateDerivedCaches(InvalidationReason::ContentEdit, clamped,
+                                ContentSplice{.removed = removed.size(), .inserted = inserted.size()});
+        if (widths_follow) {
+          UpdateVisualColumnCacheAfterEdit(clamped, removed.size(), inserted.size(), InlineLineSplice{});
+        }
+        UpdateWrappedRowsAfterEdit(clamped, removed.size(), inserted.size());
+      });
+  if (document_->lines.empty()) {
+    document_->lines.PushBackLine("");
+  }
+}
+
 void TextViewport::ApplyHistoryEntry(const HistoryEntry& entry, bool forward) {
   util::PerformanceTrace::Scope perf_scope("TextViewport::ApplyHistoryEntry");
   if (deferred_line_width_.has_value() && !(entry.is_inline && entry.start_line == deferred_line_width_->line)) {
@@ -653,26 +654,7 @@ void TextViewport::ApplyHistoryEntry(const HistoryEntry& entry, bool forward) {
 
   const ViewState& state = forward ? entry.after_state : entry.before_state;
   if (entry.is_multi_range()) {
-    {
-      util::PerformanceTrace::Scope scope("TextViewport::ApplyHistoryEntry::ApplyEntryToBuffer");
-      entry.ForEachPartInApplyOrder(
-          forward, [this](std::size_t start, const LineBlob& removed,
-                          const LineBlob& inserted) {
-            const std::size_t clamped = std::min(start, document_->lines.size());
-            PrepareWrapSpliceAt(clamped, removed.size());
-            document_->lines.ReplaceLineRange(clamped, removed.size(), inserted);
-            UpgradeEncodingForInsertedLines(inserted);
-            InvalidateDerivedCaches(
-                InvalidationReason::ContentEdit, clamped,
-                ContentSplice{.removed = removed.size(), .inserted = inserted.size()});
-            UpdateVisualColumnCacheAfterEdit(clamped, removed.size(), inserted.size(),
-                                             InlineLineSplice{});
-            UpdateWrappedRowsAfterEdit(clamped, removed.size(), inserted.size());
-          });
-      if (document_->lines.empty()) {
-        document_->lines.PushBackLine("");
-      }
-    }
+    ApplyEntryParts(entry, forward);
     RestoreViewState(state);
     ScrollToPlace(state.top);
     SettleCaretAfterEdit();

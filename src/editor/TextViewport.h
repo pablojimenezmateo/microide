@@ -728,13 +728,15 @@ class TextViewport {
   void RestoreViewState(const ViewState& state);
   bool ApplyHistoryStep(bool redo);
   void PushHistoryEntry(HistoryEntry entry, CoalesceHint hint = CoalesceHint{});
-  void CommitLineRangeEdit(std::size_t first_changed_line,
-                           LineBlob before_changed_lines,
-                           LineBlob after_changed_lines,
-                           const ViewState& before_state);
+  using ChangedLines = TextViewportUndoHistory::ChangedLines;
+  std::vector<ChangedLines> ErasedRuns(std::span<const std::size_t> ascending_lines) const;
+  std::vector<ChangedLines> LinesThatDifferFrom(std::span<const std::string> wanted) const;
+  bool CommitChangedLines(std::vector<ChangedLines> parts_top_down, const ViewState& before_state,
+                          ReversibleLineMoves moves);
   void CarryCaretsThroughReplacements(const std::vector<SelectionRange>& matches,
                                       std::string_view replacement);
   void FlushActiveUndoGroup();
+  void ApplyEntryParts(const HistoryEntry& entry, bool forward);
   void ApplyHistoryEntry(const HistoryEntry& entry, bool forward);
   std::optional<HistoryEntry> BuildRangeHistoryEntry(const SelectionRange& range,
                                                      std::string_view replacement) const;
@@ -890,7 +892,6 @@ class TextViewport {
                                       std::size_t caret_visual) const;
   void AssignPreferredColumns(std::span<SecondaryCaret> carets) const;
   void RefreshPreferredColumns();
-  void EraseLines(std::span<const std::size_t> ascending_lines);
   void SettleCaretAfterEdit();
   struct VisualColumnMark {
     std::size_t column = 0;

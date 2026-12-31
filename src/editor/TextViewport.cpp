@@ -877,41 +877,16 @@ bool TextViewport::DeleteCurrentLine() {
       return false;
     }
 
-    const std::size_t before_document_line_count = document_->lines.size();
-    const std::size_t before_lines_start = lines_to_delete.front();
-    const std::size_t before_lines_end = lines_to_delete.back() + 1;
-    LineBlob before_lines =
-        document_->lines.SliceLinesBlob(before_lines_start, before_lines_end);
     const ViewState before_state = CaptureViewState();
-    EraseLines(lines_to_delete);
     const auto deleted_above =
         std::ranges::lower_bound(lines_to_delete, cursor_line_) - lines_to_delete.begin();
     cursor_line_ = std::min(cursor_line_ - static_cast<std::size_t>(deleted_above),
-                            document_->lines.size() - 1);
+                            document_->lines.size() - std::min(lines_to_delete.size(), document_->lines.size() - 1) - 1);
     cursor_column_ = 0;
     preferred_column_ = 0;
     selection_anchor_.reset();
     secondary_carets_.clear();
-    document_->placeholder = false;
-    document_->dirty = true;
-    RefreshEncoding();
-    InvalidateVisualColumnCache();
-    EnsureCursorVisible();
-    const std::ptrdiff_t line_delta = static_cast<std::ptrdiff_t>(document_->lines.size()) -
-                                      static_cast<std::ptrdiff_t>(before_document_line_count);
-    const std::size_t after_slice_size =
-        static_cast<std::size_t>(std::max<std::ptrdiff_t>(
-            0, static_cast<std::ptrdiff_t>(before_lines.size()) + line_delta));
-    const std::size_t after_lines_start = std::min(before_lines_start, document_->lines.size());
-    const std::size_t after_lines_end =
-        std::min(document_->lines.size(), before_lines_start + after_slice_size);
-    HistoryEntry aggregate_entry = TextViewportUndoHistory::BuildEntryForDocumentChange(
-        std::move(before_lines), before_state,
-        document_->lines.SliceLinesBlob(after_lines_start, after_lines_end), CaptureViewState());
-    aggregate_entry.start_line += before_lines_start;
-    RecordLineMoves(aggregate_entry, LineMovesOfErasing(lines_to_delete));
-    PushHistoryEntry(std::move(aggregate_entry));
-    return true;
+    return CommitChangedLines(ErasedRuns(lines_to_delete), before_state, LineMovesOfErasing(lines_to_delete));
   }
 
   const std::size_t last = CollapsedFoldEndAt(cursor_line_);
@@ -970,17 +945,19 @@ ReversibleLineMoves TextViewport::LineMovesOfErasing(std::span<const std::size_t
   return moves;
 }
 
-void TextViewport::EraseLines(std::span<const std::size_t> ascending_lines) {
+std::vector<TextViewport::ChangedLines> TextViewport::ErasedRuns(std::span<const std::size_t> ascending_lines) const {
+  const bool leaves_no_line = ascending_lines.size() == document_->lines.size();
+  std::vector<ChangedLines> runs;
   while (!ascending_lines.empty()) {
     const LineRun run = TakeLastRun(ascending_lines);
-    document_->lines.ReplaceLineRange(run.first, run.count, LineBlob{});
-    InvalidateDerivedCaches(InvalidationReason::ContentEdit, run.first,
-                            ContentSplice{.removed = run.count, .inserted = 0});
+    runs.push_back(ChangedLines{.start_line = run.first,
+                                .before_lines = document_->lines.SliceLinesBlob(run.first, run.first + run.count)});
   }
-  if (document_->lines.empty()) {
-    document_->lines.PushBackLine("");
-    InvalidateDerivedCaches(InvalidationReason::ContentEdit, 0);
+  if (leaves_no_line) {
+    runs.front().after_lines.push_back("");
   }
+  std::ranges::reverse(runs);
+  return runs;
 }
 
 void TextViewport::ClearSelection() {

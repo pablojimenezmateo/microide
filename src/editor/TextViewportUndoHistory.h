@@ -47,6 +47,12 @@ class TextViewportUndoHistory {
     TextEncoding encoding = TextEncoding::ASCII;
   };
 
+  struct ChangedLines {
+    std::size_t start_line = 0;
+    LineBlob before_lines;
+    LineBlob after_lines;
+  };
+
   struct DisjointPart {
     std::size_t before_start = 0;
     std::size_t after_start = 0;
@@ -76,6 +82,8 @@ class TextViewportUndoHistory {
     std::size_t after_line_count() const { return is_inline ? 1 : after_lines.size(); }
 
     bool is_multi_range() const { return !extra_parts.empty(); }
+    bool changes_nothing() const { return !is_inline && before_lines.empty() && after_lines.empty(); }
+    bool changes_line_count() const;
 
     template <typename Fn>
     void ForEachPartInApplyOrder(bool forward, Fn&& fn) const {
@@ -130,6 +138,8 @@ class TextViewportUndoHistory {
   static std::vector<AppliedLineMove> LineMovesOf(const Entry& entry, bool forward);
   static std::optional<AppliedEditLineSpan> BuildAppliedEditLineSpan(const Entry& entry,
                                                                      bool forward);
+  static Entry BuildEntryOfParts(std::vector<ChangedLines> parts_top_down, const ViewState& before_state,
+                                 const ViewState& after_state);
   static Entry BuildEntryForDocumentChange(LineBlob before_lines,
                                             const ViewState& before_state,
                                             LineBlob after_lines,

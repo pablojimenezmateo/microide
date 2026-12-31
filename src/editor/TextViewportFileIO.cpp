@@ -376,6 +376,35 @@ TextViewport::WrittenSave TextViewport::WritePreparedSave(const PreparedSave& pr
   return written;
 }
 
+std::vector<TextViewport::ChangedLines> TextViewport::LinesThatDifferFrom(std::span<const std::string> wanted) const {
+  const std::size_t held = document_->lines.size();
+  const std::size_t in_both = std::min(held, wanted.size());
+  std::vector<ChangedLines> parts;
+  const auto part_at = [&parts](std::size_t line) -> ChangedLines& {
+    if (parts.empty() || parts.back().start_line + parts.back().before_lines.size() != line) {
+      parts.push_back(ChangedLines{.start_line = line});
+    }
+    return parts.back();
+  };
+  for (std::size_t line = 0; line < in_both; ++line) {
+    if (const std::string_view now = document_->lines.LineView(line); now != wanted[line]) {
+      ChangedLines& part = part_at(line);
+      part.before_lines.push_back(now);
+      part.after_lines.push_back(wanted[line]);
+    }
+  }
+  for (std::size_t line = in_both; line < held; ++line) {
+    part_at(line).before_lines.push_back(document_->lines.LineView(line));
+  }
+  if (in_both < wanted.size()) {
+    LineBlob& added = part_at(in_both).after_lines;
+    for (const std::string& line : wanted.subspan(in_both)) {
+      added.push_back(line);
+    }
+  }
+  return parts;
+}
+
 bool TextViewport::ApplyWrittenSave(const PreparedSave& prepared, WrittenSave written, std::error_code* error) {
   if (!IsDocumentOf(prepared)) {
     return false;
@@ -394,7 +423,7 @@ bool TextViewport::ApplyWrittenSave(const PreparedSave& prepared, WrittenSave wr
   if (unchanged && written.normalized.has_value()) {
     RetireRowInsets();
     const ViewState pre_normalize_view = CaptureViewState();
-    ReplaceLines(0, document_->lines.size(), std::move(*written.normalized), true);
+    (void)CommitChangedLines(LinesThatDifferFrom(*written.normalized), pre_normalize_view, {});
     RestoreViewState(pre_normalize_view);
     ScrollToPlace(pre_normalize_view.top);
     ClampCaretSetToDocument();

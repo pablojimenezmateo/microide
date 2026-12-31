@@ -5,7 +5,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 #include "util/StringUtil.h"
 
@@ -133,20 +135,39 @@ struct ReversibleLineMoves {
   }
   void AppendEdit(const SelectionRange& removed, std::size_t inserted_breaks, std::size_t last_inserted_columns) {
     const SelectionRange before = OrderedRange(removed);
-    const TextPosition inserted_end{before.start.line + inserted_breaks,
-                                    inserted_breaks == 0 ? before.start.column + last_inserted_columns
-                                                         : last_inserted_columns};
     const AppliedLineMove done = LineMoveOfReplacing(before, inserted_breaks);
     if (done.MovesNoLine()) {
       return;
     }
     forward.push_back(done);
-    backward.insert(backward.begin(),
-                    LineMoveOfReplacing(SelectionRange{before.start, inserted_end}, before.end.line - before.start.line));
+    backward.insert(backward.begin(), MoveTakingBack(before, inserted_breaks, last_inserted_columns));
+  }
+  static ReversibleLineMoves OfReplacingEach(std::span<const SelectionRange> ordered_top_down,
+                                             std::string_view replacement) {
+    const auto breaks = static_cast<std::size_t>(std::ranges::count(replacement, '\n'));
+    const std::size_t last_columns = replacement.size() - (replacement.rfind('\n') + 1);
+    ReversibleLineMoves moves;
+    for (const SelectionRange& range : ordered_top_down) {
+      if (const AppliedLineMove done = LineMoveOfReplacing(range, breaks); !done.MovesNoLine()) {
+        moves.forward.push_back(done);
+        moves.backward.push_back(MoveTakingBack(range, breaks, last_columns));
+      }
+    }
+    std::ranges::reverse(moves.forward);
+    return moves;
   }
   void AppendLater(const ReversibleLineMoves& later) {
     forward.insert(forward.end(), later.forward.begin(), later.forward.end());
     backward.insert(backward.begin(), later.backward.begin(), later.backward.end());
+  }
+
+ private:
+  static AppliedLineMove MoveTakingBack(const SelectionRange& before, std::size_t inserted_breaks,
+                                        std::size_t last_inserted_columns) {
+    const TextPosition inserted_end{before.start.line + inserted_breaks,
+                                    inserted_breaks == 0 ? before.start.column + last_inserted_columns
+                                                         : last_inserted_columns};
+    return LineMoveOfReplacing(SelectionRange{before.start, inserted_end}, before.end.line - before.start.line);
   }
 };
 
