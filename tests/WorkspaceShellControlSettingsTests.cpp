@@ -658,6 +658,40 @@ void TestControlCommandRepeatsTheSameRejectionMessage() {
   Expect(ok.ok && ok.feedback.empty(), "a silent success reports no feedback: " + ok.feedback);
 }
 
+void TestAControlReplyCarriesNoMessageOfAnotherProject() {
+  TemporaryDirectory temp;
+  ScopedAppHomes homes(temp.path() / "state", temp.path() / "config");
+  WorkspaceShell shell;
+  for (const char* name : {"one", "two"}) {
+    WriteFile(temp.path() / name / "a.txt", "a\n");
+    Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, temp.path() / name, false, false), "the project opens");
+  }
+  const auto run = [&](const char* command) { return WorkspaceShellTestAccess::ExecuteControlCommand(shell, command); };
+  Expect(!run("nosuchcommand").ok, "an unknown command is refused in the second project");
+  Expect(WorkspaceShellTestAccess::SwitchProject(shell, 0), "a click shows the first project");
+  const auto back = run("project-switch 2");
+  Expect(back.ok && back.feedback.empty(), "the switch back carries no old message: " + back.feedback);
+}
+
+void TestACommandTooLongToReadIsRefusedWhole() {
+  TemporaryDirectory temp;
+  ScopedAppHomes homes(temp.path() / "state", temp.path() / "config");
+  WriteFile(temp.path() / "repo" / "a.txt", "");
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, temp.path() / "repo");
+  WorkspaceShellTestAccess::OpenFile(shell, temp.path() / "repo" / "a.txt");
+  std::string words = "type";
+  for (int i = 0; i < 5000; ++i) {
+    words += " w";
+  }
+  for (const std::string& line : {words, "type " + std::string(100 * 1024, 'x'), "type '" + std::string(100 * 1024, 'x') + "'"}) {
+    const auto outcome = WorkspaceShellTestAccess::ExecuteControlCommand(shell, line);
+    Expect(!outcome.ok && outcome.error.find("too long") != std::string::npos,
+           "a command that was not read whole is refused: " + outcome.error);
+    Expect(!WorkspaceShellTestAccess::ActiveEditor(shell).dirty(), "and none of it is typed");
+  }
+}
+
 void RegisterWorkspaceShellControlSettingsTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShellControlSettings/EveryControlLineGetsOneReplyInOrder",
           TestEveryControlLineGetsOneReplyInOrder);
@@ -665,6 +699,10 @@ void RegisterWorkspaceShellControlSettingsTests(std::vector<TestCase>& tests) {
           TestAnIdleWaitIsNotAnsweredWhileBackgroundWorkRuns);
   AddTest(tests, "WorkspaceShell/AShellClosedWhileItsFileIndexIsBuiltLeavesNoBackgroundTaskCounted",
           TestAShellClosedWhileItsFileIndexIsBuiltLeavesNoBackgroundTaskCounted);
+  AddTest(tests, "WorkspaceShellControlSettings/AControlReplyCarriesNoMessageOfAnotherProject",
+          TestAControlReplyCarriesNoMessageOfAnotherProject);
+  AddTest(tests, "WorkspaceShellControlSettings/ACommandTooLongToReadIsRefusedWhole",
+          TestACommandTooLongToReadIsRefusedWhole);
   AddTest(tests, "WorkspaceShellControlSettings/ControlCommandRepeatsTheSameRejectionMessage",
           TestControlCommandRepeatsTheSameRejectionMessage);
   AddTest(tests, "WorkspaceShellControlSettings/ForceStartedControlChannelSurvivesSettingChange",

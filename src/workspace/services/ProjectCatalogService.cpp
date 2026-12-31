@@ -190,6 +190,7 @@ void ProjectCatalogService::LoadProjectState(ProjectWorkspaceState& state) {
     util::PerformanceTrace::Scope scope("ProjectCatalogService::LoadProjectState::MoveProjectState");
     context_.current_project_state = std::move(state);
     context_.current_project_state.overlay.workflow.project_search.running = false;
+    context_.current_project_state.panel.feedback.text.clear();
     operations_.rebind_project_state(context_.current_project_state);
     operations_.reset_transient_interaction_state();
   }
