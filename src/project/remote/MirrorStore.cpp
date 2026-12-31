@@ -894,6 +894,20 @@ void MirrorStore::RecordLocal(std::string_view path, Entry& entry) const {
   entry.local_ctime_ns = now.ctime_ns;
 }
 
+std::unordered_set<std::string> MirrorStore::ContentNamedHere() const {
+  std::unordered_set<std::string> hashes;
+  for (const auto& [path, entry] : entries_) {
+    (void)path;
+    if (entry.has_remote) {
+      hashes.insert(entry.remote.hash.Hex());
+    }
+    if (entry.base.has_value()) {
+      hashes.insert(entry.base->Hex());
+    }
+  }
+  return hashes;
+}
+
 bool MirrorStore::TakeLocalIfItIsTheHosts(std::string_view path, Entry& entry) const {
   const std::filesystem::path local = tree_ / std::string(path);
   if (!StatNoFollow(local).regular || util::HashFileContent(local) != std::optional(entry.remote.hash)) {

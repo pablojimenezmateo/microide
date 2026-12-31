@@ -106,8 +106,8 @@ RuleResult CheckSplitPendingFilesRatchetDown(const std::filesystem::path& repo_r
              .cap = 904,
              .why = "it waits on a split: move a job into its own unit instead of raising the cap"},
       Capped{.path = "src/project/remote/MirrorSyncEngine.cpp",
-             .cap = 1240,
-             .why = "1240 is its settled size: the pass, the table's one writer with its persistence and status, and "
+             .cap = 1233,
+             .why = "1233 is its settled size: the pass, the table's one writer with its persistence and status, and "
                     "the wiring of its units are one job on one queue, and whatever else it did is a unit it is "
                     "handed to (MirrorPusher, MirrorPuller, MirrorDeleter, MirrorConflictSettler, MirrorTreeOps, "
                     "MirrorReconcile, MirrorKindChange, HostCopies); a new job goes into a unit of its own"},

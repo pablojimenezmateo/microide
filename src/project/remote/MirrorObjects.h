@@ -7,6 +7,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_set>
+#include <vector>
 
 #include "util/ContentHash.h"
 
@@ -19,6 +20,7 @@ class MirrorObjects {
   explicit MirrorObjects(std::filesystem::path directory) : directory_(std::move(directory)) {}
 
   void Put(const util::ContentHash& hash, std::string_view bytes);
+  void PutFiles(const std::filesystem::path& tree, const std::vector<std::string>& paths);
   std::optional<std::string> Get(const util::ContentHash& hash);
   bool Has(const util::ContentHash& hash) const;
 

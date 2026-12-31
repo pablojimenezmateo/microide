@@ -1128,6 +1128,7 @@ void MirrorSyncEngine::SavePulled() {
 void MirrorSyncEngine::Execute(Plan plan, std::function<void()> on_done) {
   deleter_.DeleteHere(plan.deletes, true);
   deleter_.Restore(std::move(plan.restores));
+  objects_.PutFiles(store_.tree(), plan.agreed_files);
   const std::vector<std::string> changed_paths = MakeLinksAndFolders(store_, plan);
   if (!changed_paths.empty() && callbacks_.materialized) {
     callbacks_.materialized(changed_paths);
@@ -1151,16 +1152,7 @@ void MirrorSyncEngine::EndExternalWork() {
 }
 
 void MirrorSyncEngine::SweepObjects() {
-  std::unordered_set<std::string> reachable;
-  for (const auto& [path, entry] : store_.entries()) {
-    (void)path;
-    if (entry.has_remote) {
-      reachable.insert(entry.remote.hash.Hex());
-    }
-    if (entry.base.has_value()) {
-      reachable.insert(entry.base->Hex());
-    }
-  }
+  std::unordered_set<std::string> reachable = store_.ContentNamedHere();
   {
     std::lock_guard lock(mutex_);
     for (const auto& [path, change] : host_changes_.by_path()) {

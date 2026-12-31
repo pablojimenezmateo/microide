@@ -30,6 +30,7 @@ struct MirrorPlan {
   };
   std::vector<Link> links;
   std::vector<std::string> replaced_folders;
+  std::vector<std::string> agreed_files;
   std::vector<std::string> directories;
 };
 

@@ -21,12 +21,21 @@ bool UsersState(const MirrorStore::Entry& entry) {
   return entry.push_pending || entry.conflict || entry.local_only || !entry.blocked.empty();
 }
 
+bool AgreesWithTheHost(const ReconcileInputs& inputs, const std::string& path, MirrorStore::Entry& entry,
+                       MirrorPlan& plan) {
+  if (!inputs.store.TakeLocalIfItIsTheHosts(path, entry)) {
+    return false;
+  }
+  plan.agreed_files.push_back(path);
+  return true;
+}
+
 void ReconcileListedFile(const ReconcileInputs& inputs, const std::string& path, MirrorStore::Entry& entry,
                          bool listed_before, const MirrorStore::RemoteContent& listed_as, MirrorPlan& plan) {
   AgreeOnAPushTheHostHolds(entry);
   const bool host_moved = !entry.base.has_value() || *entry.base != entry.remote.hash;
   if (entry.push_pending) {
-    if (host_moved && inputs.store.TakeLocalIfItIsTheHosts(path, entry)) {
+    if (host_moved && AgreesWithTheHost(inputs, path, entry, plan)) {
       return;
     }
     if (!entry.blocked.empty()) {
@@ -39,7 +48,7 @@ void ReconcileListedFile(const ReconcileInputs& inputs, const std::string& path,
     return;
   }
   if (entry.conflict) {
-    (void)inputs.store.TakeLocalIfItIsTheHosts(path, entry);
+    (void)AgreesWithTheHost(inputs, path, entry, plan);
     return;
   }
   LocalState local = inputs.store.CheckLocal(path, entry);
@@ -63,7 +72,7 @@ void ReconcileListedFile(const ReconcileInputs& inputs, const std::string& path,
       plan.pulls.push_back(MirrorPullSchedule::Item{
           .path = path, .size = entry.remote.size, .base = entry.base, .want = entry.remote.hash});
     }
-  } else if (inputs.store.TakeLocalIfItIsTheHosts(path, entry)) {
+  } else if (AgreesWithTheHost(inputs, path, entry, plan)) {
     return;
   } else if (!host_moved) {
     if (inputs.save_waits(path)) {

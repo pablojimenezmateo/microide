@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <unordered_set>
 #include <vector>
 
 #include "project/remote/RemoteManifest.h"
@@ -152,6 +153,7 @@ class MirrorStore {
 
 
   const std::map<std::string, Entry, std::less<>>& entries() const { return entries_; }
+  std::unordered_set<std::string> ContentNamedHere() const;
   const Entry* Find(std::string_view path) const;
   void Put(std::string_view path, Entry entry);
   bool Erase(std::string_view path);

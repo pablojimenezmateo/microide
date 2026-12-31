@@ -8,6 +8,7 @@
 #include <system_error>
 #include <vector>
 
+#include "project/remote/TreeFiles.h"
 #include "util/CrashPoint.h"
 #include "util/TextFileIO.h"
 
@@ -61,6 +62,15 @@ void MirrorObjects::Put(const util::ContentHash& hash, std::string_view bytes) {
   }
   std::filesystem::create_directories(path.parent_path(), error);
   WriteUnflushed(path, bytes);
+}
+
+void MirrorObjects::PutFiles(const std::filesystem::path& tree, const std::vector<std::string>& paths) {
+  for (const std::string& path : paths) {
+    std::string content;
+    if (ReadTreeFile(tree, path, kMaxObjectBytes, [&](std::string_view chunk) { content.append(chunk); }).ok()) {
+      Put(util::HashContent(content), content);
+    }
+  }
 }
 
 std::optional<std::string> MirrorObjects::Get(const util::ContentHash& hash) {

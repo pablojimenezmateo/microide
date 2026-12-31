@@ -29,6 +29,7 @@ void HostHolds(MirrorStore::Entry& entry, const RemoteWorkspace::WriteResult& re
   entry.base = result.hash;
   entry.conflict = false;
   entry.renamed_from.clear();
+  entry.blocked.clear();
   entry.pushed_manifest = result.manifest_id;
   if (entry.has_remote) {
     entry.remote.hash = *result.hash;
@@ -101,13 +102,13 @@ PushSettled SettlePush(MirrorPush& push, const RemoteWorkspace::WriteResult& res
     } else {
       entry.local_only = true;
     }
-    entry.blocked.clear();
     entry.local_known = false;
     if (store.CheckLocal(push.path, entry) != MirrorStore::LocalState::MatchesBase) {
       entry.push_pending = true;
       settled.push_again = true;
     }
   } else if (result.status == Status::Conflict && result.hash == std::optional(push.sent)) {
+    objects.Put(push.sent, push.content);
     HostHolds(entry, result);
     entry.push_pending = false;
   } else if (result.status == Status::Conflict && own_unacknowledged) {

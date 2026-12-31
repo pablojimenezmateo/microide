@@ -2122,6 +2122,49 @@ void TestMirrorComparesAPathThatChangedBetweenFileAndFolder() {
   Expect(again == "file again\n", "and then the file again: " + again);
 }
 
+void TestMirrorTheTextBothSidesReachedOnTheirOwnIsTheBaseOfTheNextMerge() {
+  const auto merge_base = [](MirrorSession& session, const std::string& path) {
+    WriteFile(session.host / path, "ONE\ntwo\nthree\n");
+    WriteFile(session.Tree(path), "one\ntwo\nTHREE\n");
+    session.engine->NotifyLocalWrite(path);
+    session.engine->Flush();
+    Expect(session.engine->Conflicts() == std::vector<std::string>{path}, path + ": both sides moved");
+    std::string base;
+    session.engine->FetchMergeSides(path, [&](std::optional<remote::MergeSides> sides, std::string why) {
+      base = sides.has_value() ? ReadFile(sides->base) : "failed: " + why;
+    });
+    session.engine->Flush();
+    return base;
+  };
+  const std::string agreed = "one\ntwo\nthree\n";
+  {
+    MirrorSession session;
+    WriteFile(session.host / "pulled.txt", "old\n");
+    session.Connect();
+    session.Sync();
+    WriteFile(session.host / "pulled.txt", agreed);
+    WriteFile(session.Tree("pulled.txt"), agreed);
+    session.Sync();
+    session.Settle();
+    Expect(session.engine->Conflicts().empty(), "the same change on both sides is no conflict");
+    const std::string base = merge_base(session, "pulled.txt");
+    Expect(base == agreed, "a sync that finds both sides equal keeps what they agree on: " + base);
+  }
+  {
+    MirrorSession session;
+    WriteFile(session.host / "pushed.txt", "old\n");
+    session.Connect();
+    session.Sync();
+    WriteFile(session.host / "pushed.txt", agreed);
+    WriteFile(session.Tree("pushed.txt"), agreed);
+    session.engine->NotifyLocalWrite("pushed.txt");
+    session.engine->Flush();
+    Expect(session.engine->Conflicts().empty(), "a save the host already holds is no conflict");
+    const std::string base = merge_base(session, "pushed.txt");
+    Expect(base == agreed, "and so does a save the host already holds: " + base);
+  }
+}
+
 void TestMirrorAnEditedFileTheHostMadeALinkIsKept() {
   MirrorSession session;
   WriteFile(session.host / "other.txt", "other\n");
@@ -3965,6 +4008,8 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
           TestMirrorTheWatchFollowsAPathThatBecomesAnotherKind);
   AddTest(tests, "MirrorSyncEngine/ComparesAPathThatChangedBetweenFileAndFolder",
           TestMirrorComparesAPathThatChangedBetweenFileAndFolder);
+  AddTest(tests, "MirrorSyncEngine/TheTextBothSidesReachedOnTheirOwnIsTheBaseOfTheNextMerge",
+          TestMirrorTheTextBothSidesReachedOnTheirOwnIsTheBaseOfTheNextMerge);
   AddTest(tests, "MirrorSyncEngine/AnEditedFileTheHostMadeALinkIsKept", TestMirrorAnEditedFileTheHostMadeALinkIsKept);
   AddTest(tests, "MirrorSyncEngine/ASaveTheHostRefusesIsBlockedNotUnsent",
           TestMirrorASaveTheHostRefusesIsBlockedNotUnsent);
