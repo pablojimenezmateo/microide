@@ -201,7 +201,7 @@ TabMouseCoordinator::DragStrip TabMouseCoordinator::ResolveBottomPanelDragStrip(
     return d;
   }
 
-  if (state_.terminal_tabs.empty()) {
+  if (state_.panel.content == PanelContentKind::PluginSurface || state_.terminal_tabs.empty()) {
     return d;
   }
   d.count = terminal_count;

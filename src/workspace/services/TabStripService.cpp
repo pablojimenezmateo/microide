@@ -521,6 +521,19 @@ bool TerminalTabMarksAttention(const TerminalTabState& tab) {
   return tab.has_unseen_output || TerminalTabWantsAttention(tab);
 }
 
+bool ShowsPanelTab(const ProjectWorkspaceState& state, const BottomPanelTabModel& tab) {
+  switch (tab.kind) {
+    case BottomPanelTabKind::Terminal:
+      return state.panel.content == PanelContentKind::Terminal && tab.terminal_index == state.active_terminal_tab_index;
+    case BottomPanelTabKind::Output:
+      return state.panel.content == PanelContentKind::Output && tab.output_channel_id == state.panel.output.channel_id;
+    case BottomPanelTabKind::PluginSurface:
+      return state.panel.content == PanelContentKind::PluginSurface && tab.surface_owner == state.panel.surface_owner &&
+             tab.surface_id == state.panel.surface_id;
+  }
+  return false;
+}
+
 std::size_t OutputGroupStart(const std::vector<BottomPanelTabModel>& tabs) {
   const auto first = std::find_if(tabs.begin(), tabs.end(),
                                   [](const BottomPanelTabModel& tab) { return tab.kind == BottomPanelTabKind::Output; });
@@ -582,6 +595,8 @@ std::uint64_t TabStripService::ComputeBottomPanelTabsFingerprint(
   }
   hash = HashMix(hash, static_cast<std::uint64_t>(state.panel.content));
   hash = HashMix(hash, std::string_view{state.panel.output.channel_id});
+  hash = HashMix(hash, std::string_view{state.panel.surface_owner});
+  hash = HashMix(hash, std::string_view{state.panel.surface_id});
   hash = HashMix(hash, state.panel.output.open_channel_ids.size());
   for (const std::string& id : state.panel.output.open_channel_ids) {
     hash = HashMix(hash, std::string_view{id});
@@ -728,13 +743,7 @@ const std::vector<VisibleStripTab>& TabStripService::ComputeVisibleBottomPanelTa
     widths[i] = TerminalTabWidth(measure_width, display_titles[i], tabs[i].attention, tabs[i].failed_exit_code) +
                 (output ? kStripTabLeadingGlyphAdvance : 0.0f) + (i == first_output ? kStripGroupDividerCell : 0.0f);
 
-    if (state.panel.content == PanelContentKind::Terminal &&
-        tabs[i].kind == BottomPanelTabKind::Terminal &&
-        tabs[i].terminal_index == state.active_terminal_tab_index) {
-      active_model_index = i;
-    } else if (state.panel.content == PanelContentKind::Output &&
-               tabs[i].kind == BottomPanelTabKind::Output &&
-               tabs[i].output_channel_id == state.panel.output.channel_id) {
+    if (ShowsPanelTab(state, tabs[i])) {
       active_model_index = i;
     }
   }

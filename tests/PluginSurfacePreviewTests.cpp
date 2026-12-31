@@ -52,6 +52,43 @@ void ShowPreviewPanel(WorkspaceShell& shell, SurfaceContent content) {
   state.panel.surface_scroll_y = 0;
 }
 
+void TestThePanelTabOfASurfaceIsTheActiveOne() {
+  EnsureDummySdlVideoInitialized();
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::AddTerminalTab(shell);
+  WorkspaceShellTestAccess::AddTerminalTab(shell);
+  auto& state = WorkspaceShellTestAccess::CurrentProjectState(shell);
+  const auto* const second_terminal = state.terminal_tabs[1].get();
+  for (const char* id : {"chart", "table"}) {
+    SurfaceContent content = TallSurface(200.0f);
+    content.preview = microide::editor::SurfacePreviewSlot::Bottom;
+    state.EnsurePluginPresentation().surfaces.ReplaceForOwnerSurface("plug", id, std::move(content));
+  }
+
+  const auto press = [&](std::size_t index) {
+    const SDL_FRect rect = WorkspaceShellTestAccess::VisibleBottomPanelTabs(shell).at(index).rect;
+    Expect(SendMouseDown(shell, rect.x + rect.w * 0.3f, rect.y + rect.h * 0.5f, SDL_BUTTON_LEFT),
+           "a press on a panel tab is handled");
+    return rect;
+  };
+  const auto expect_active = [&](std::size_t active) {
+    const auto tabs = WorkspaceShellTestAccess::VisibleBottomPanelTabs(shell);
+    Expect(tabs.size() == 4, "two terminals and two surfaces have a tab");
+    for (std::size_t i = 0; i < tabs.size(); ++i) {
+      Expect(tabs[i].active == (i == active),
+             "only the shown tab is marked: tab " + std::to_string(i) + " with " + std::to_string(active) + " shown");
+    }
+  };
+  const SDL_FRect chart = press(2);
+  expect_active(2);
+  SendMouseMotion(shell, 4.0f, chart.y + chart.h * 0.5f, SDL_BUTTON_LMASK);
+  SendMouseUp(shell, 4.0f, chart.y + chart.h * 0.5f, SDL_BUTTON_LEFT);
+  Expect(state.terminal_tabs[1].get() == second_terminal, "dragging a surface's tab moves no terminal");
+  press(3);
+  expect_active(3);
+}
+
 void TestHitRegionMappingIsScrollAndPaddingAware() {
   SurfaceContent content = TallSurface(2000.0f);
   content.hit_regions.push_back(
@@ -343,6 +380,7 @@ void TestADecodedRasterReplacesItsPlaceholderFromAFrame() {
 }
 
 void RegisterPluginSurfacePreviewTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "PluginSurfacePreview/ThePanelTabOfASurfaceIsTheActiveOne", TestThePanelTabOfASurfaceIsTheActiveOne);
   AddTest(tests, "PluginSurfacePreview/HitRegionMappingIsScrollAndPaddingAware",
           TestHitRegionMappingIsScrollAndPaddingAware);
   AddTest(tests, "PluginSurfacePreview/KeyboardScrollsAndClampsPreview",
